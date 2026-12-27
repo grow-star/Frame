@@ -55,6 +55,13 @@ CLAIM_FORMAT = "frame-claim"
 # never simulated.
 JOB_OBJECTIVES = ("repair_analysis", "quick_estimate", "carrier_comparison")
 SELECTABLE_JOB_OBJECTIVES = ("repair_analysis",)
+# FRAME ARC-07a — an ISOLATED HEADLESS capability boundary, not a widening of the above. The browser path (page 1's
+# intake, the saved-claim loader, page 4) validates with SELECTABLE_JOB_OBJECTIVES exactly as before: a project or a
+# saved claim declaring "quick_estimate" is still refused there. Only the headless workflow layer (workflow_nodes),
+# which asks for it BY NAME, may run an engine computation for a "quick_estimate" project. "carrier_comparison" is in
+# neither set: a comparison never runs the engine — it consumes a completed result (workflow_nodes).
+HEADLESS_WORKFLOW_OBJECTIVES = ("repair_analysis", "quick_estimate")
+OBJECTIVE_SCOPES = (SELECTABLE_JOB_OBJECTIVES, HEADLESS_WORKFLOW_OBJECTIVES)
 MEASUREMENT_SOURCES = ("USER_MEASURED", "USER_SELECTED_PRESET", "USER_DECLARED")
 SOURCE_KINDS = ("EAGLEVIEW_XML",)
 RESERVED_MATERIAL_LEVELS = ("by_section",)
@@ -190,8 +197,23 @@ def validate_profile(profile_id, profile) -> dict:
     return dict(resolved)
 
 
-def validate_header(cfg) -> dict:
-    """Shape-validate a ProjectConfig header (no geometry needed). Returns a deep copy. Raises ProjectConfigError."""
+def _objective_scope(allowed_objectives):
+    """FRAME ARC-07a: None -> the browser's SELECTABLE_JOB_OBJECTIVES (unchanged behaviour). Otherwise it must be ONE
+    of the two named scopes, exactly — so the reservation cannot be widened by passing an arbitrary list."""
+    if allowed_objectives is None:
+        return SELECTABLE_JOB_OBJECTIVES
+    scope = tuple(allowed_objectives)
+    if scope not in OBJECTIVE_SCOPES:
+        _fail(f"allowed objectives {list(scope)} are not a defined objective scope; the defined scopes are "
+              f"{[list(o) for o in OBJECTIVE_SCOPES]}")
+    return scope
+
+
+def validate_header(cfg, *, allowed_objectives=None) -> dict:
+    """Shape-validate a ProjectConfig header (no geometry needed). Returns a deep copy. Raises ProjectConfigError.
+    `allowed_objectives` (ARC-07a, keyword only): None = the browser's selectable objectives (unchanged);
+    HEADLESS_WORKFLOW_OBJECTIVES = the headless workflow layer's. Nothing else is accepted."""
+    selectable = _objective_scope(allowed_objectives)
     c = _require_mapping(cfg, "project_config")
     _unknown_keys(c, HEADER_KEYS + ("selection",), "project_config")
     ver = c.get("schema_version")
@@ -206,9 +228,9 @@ def validate_header(cfg) -> dict:
     obj = c.get("job_objective")
     if obj not in JOB_OBJECTIVES:
         _fail(f"job_objective must be one of {list(JOB_OBJECTIVES)}; got {obj!r}")
-    if obj not in SELECTABLE_JOB_OBJECTIVES:
+    if obj not in selectable:
         _fail(f"job_objective {obj!r} is reserved for a later slice (ARC-07) and is not available in this build; "
-              f"available: {list(SELECTABLE_JOB_OBJECTIVES)}")
+              f"available: {list(selectable)}")
     m = _require_mapping(c.get("materials"), "materials")
     _unknown_keys(m, MATERIAL_KEYS, "materials")
     profiles = _require_mapping(m.get("profiles"), "materials.profiles")
@@ -245,14 +267,14 @@ def validate_header(cfg) -> dict:
     return copy.deepcopy(dict(c))
 
 
-def validate_project_config(cfg, *, xml_text=None, geometry=None, selection=None) -> dict:
+def validate_project_config(cfg, *, xml_text=None, geometry=None, selection=None, allowed_objectives=None) -> dict:
     """FULL validation of a ProjectConfig header: shape, profiles (through each package's resolver), and — when the
     roof is given — its identity against THIS measurement: the source record id must match the XML, the facet ->
     structure map must equal the parser's, and every by_structure / by_facet key must name a structure / ROOF facet
     of this roof. With `selection`, exclusions are checked: a facet exception on an excluded facet is refused (an
     override never silently puts an excluded facet back in scope), and every in-scope roof facet must resolve.
-    Returns the validated header (deep copy, without `selection`)."""
-    c = validate_header(cfg)
+    Returns the validated header (deep copy, without `selection`). `allowed_objectives`: see validate_header."""
+    c = validate_header(cfg, allowed_objectives=allowed_objectives)
     c.pop("selection", None)
     if geometry is None and xml_text is not None:
         from eagleview_geometry_parser import parse_eagleview_geometry
@@ -433,7 +455,7 @@ LEGACY_MATERIAL_KEYS = (_RS.PREDOMINANT_SYSTEM_KEY, _RS.FACET_SYSTEMS_KEY,
                         "shake_measurements", "shakeMeasurements", "shake_profile")
 
 
-def carry_to_engine(selection, *, xml_text=None, geometry=None) -> dict:
+def carry_to_engine(selection, *, xml_text=None, geometry=None, allowed_objectives=None) -> dict:
     """The keys a schema_version 1 selection adds to the engine's confirmed selection — THE one carry, shared by the
     scope seam (workbench_seam) and the diagram conversion (workbench_diagram_data) so the two cannot drift:
       * PROJECT_CONFIG_KEY: the fully validated header (against this XML, its parser facets and the exclusions);
@@ -442,14 +464,15 @@ def carry_to_engine(selection, *, xml_text=None, geometry=None) -> dict:
       * the transitional claim-level profile projection, only when an in-scope facet carries a profile of the
         package the legacy paths were written for (legacy_profile_projection).
     A selection that also carries a legacy material key is REFUSED (two authorities). Every in-scope roof facet must
-    resolve, or MaterialDeclarationMissing is raised before anything is computed."""
+    resolve, or MaterialDeclarationMissing is raised before anything is computed. `allowed_objectives` (ARC-07a):
+    see validate_header — None (every existing caller) keeps the browser's objectives."""
     sel = selection or {}
     clash = [k for k in LEGACY_MATERIAL_KEYS if k in sel]
     if clash:
         _fail(f"the selection carries a project_config AND the legacy material key(s) {clash}. A schema_version "
               f"{SCHEMA_VERSION} project has ONE material authority; nothing is merged. Fix: remove {clash}.")
     header = validate_project_config(sel.get(_RS.PROJECT_CONFIG_KEY), xml_text=xml_text, geometry=geometry,
-                                     selection=sel)
+                                     selection=sel, allowed_objectives=allowed_objectives)
     excluded = _RS.excluded_facets(sel)
     unknown_excl = sorted(excluded - set(header["source"]["facet_structures"]), key=_id_key)
     if unknown_excl:

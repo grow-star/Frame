@@ -44,6 +44,7 @@ from roof_systems import operation_owner as _operation_owner, require_operation 
 from roof_systems import declares_operation as _declares_operation   # FRAME ARC-06a (E)
 from roof_systems import system_for_facet as _system_for_facet, system_for_facets as _system_for_facets
 from roof_systems import system_for_profile as _system_for_profile
+from roof_systems import excluded_facets as _excluded_facets   # FRAME WS03 (D7): an excluded facet is not a slope member
 from roof_systems import geometry_profile_for_facet as _geometry_profile_for_facet   # FRAME ARC-06a (B1)
 
 
@@ -85,6 +86,7 @@ def _event_piece_count(affected_sf, measured_profile, facet_id, confirmed_select
 from workbench_seam import XML_TEXT_KEYS, _selection_for_candidate_display
 from roof_systems import roof_system_keys, validate_roof_system_selection   # FRAME v104a: the per-facet system contract
 from roof_systems import PROJECT_CONFIG_KEY   # FRAME ARC-03a
+from geometry_core import exact_difference_area, exact_area_bound   # FRAME WS03e (Director v2.408): exact increment; declared bound
 
 
 _REQUIRED_CONFIRMED_KEYS = {
@@ -115,8 +117,23 @@ def build_diagram_data(geom_or_xml: EagleViewGeometry | str, ui_selection: Mappi
     emitted by run_module1_service.
     """
     selection: Mapping[str, Any] = ui_selection or {}
+    # FRAME WS03j8 (Director v2.442 D): FRAME's internal records are never taken from a caller (the scope's own refusal)
+    from module2_assembly import refuse_caller_internal_records
+    refuse_caller_internal_records(selection, caller=True)
     geom, xml_text = _resolve_geometry_and_xml(geom_or_xml, selection)
     confirmed_selection = _confirmed_selection_from_ui(geom, selection)
+    # FRAME WS03j2 (Director v2.429 D3/D5): the diagram draws, counts and shares exactly the selection the SCOPE accepts —
+    # module2_assembly's own canonical selection (one physical slope per WS-K-08, repeated compatible rows once, stale ids and
+    # partial or indeterminate picks HELD by name). A held pick is never drawn; its receipt is carried in the summary.
+    from module2_assembly import _ws08_canonical_selection
+    from notch_candidate_emitter import emit_merged_slope_candidates as _emsc
+    confirmed_selection, _held_sel, _info = _ws08_canonical_selection(
+        geom, {tuple(c.source_ids): c for c in _emsc(geom)}, confirmed_selection)
+    # FRAME WS03j5 (Director v2.436 B): an excluded facet that the selection also asks to scope is refused by the SAME check and
+    # message as the scope (module2_assembly's one authority) — never drawn while the scope refuses it.
+    from module2_assembly import _refuse_scoped_exclusions
+    _refuse_scoped_exclusions(confirmed_selection, _excluded_facets(confirmed_selection))
+    _held_receipts = [{"face_id": h[0], "component": h[1], "event": h[2], "reason": h[3]} for h in _held_sel]
 
     service_result = run_module1_service(xml_text, confirmed_selection)
 
@@ -129,6 +146,11 @@ def build_diagram_data(geom_or_xml: EagleViewGeometry | str, ui_selection: Mappi
     _unsupported: list = []
     events = _event_regions(service_result.candidate_package.geom, service_result, confirmed_selection,
                             unsupported_out=_unsupported)
+    # FRAME MB-01a r1 (MB01-G07): the valley sides page 2 must not offer as a valley repair (the membrane side of a
+    # dead-valley system boundary), from the engine's one authority. Present ONLY when non-empty, so every
+    # single-covering diagram is byte-identical.
+    from module2_assembly import boundary_valley_repair_refusals as _bvrr
+    _bv_refusals = _bvrr(service_result.candidate_package.geom, confirmed_selection)
     if not events:
         _empty = {
             "events": [],
@@ -140,6 +162,19 @@ def build_diagram_data(geom_or_xml: EagleViewGeometry | str, ui_selection: Mappi
         }
         if _unsupported:
             _empty["summary"]["unsupported_events"] = _unsupported   # FRAME ARC-06a (B1)
+        if _held_receipts:
+            _empty["summary"]["held_selection"] = _held_receipts     # FRAME WS03j2 (D3)
+        if _bv_refusals:
+            _empty["summary"]["boundary_valley_repair_refusals"] = _bv_refusals   # FRAME MB-01a r1 (G07)
+        _rpo = _repair_patch_outlines(geom, selection, confirmed_selection)    # FRAME MB-01b R4a r1
+        if _rpo:
+            _empty["repair_patch_clusters"] = _rpo
+        _fro = _field_repair_outlines(geom, selection, confirmed_selection)    # FRAME MB-01b R4b r1
+        if _fro:
+            _empty["field_repairs"] = _fro
+        _snp = _splice_not_pictured(geom, _final_authority_selection(selection, confirmed_selection), xml_text)        # FRAME MB-01b R3a-OS r1 (Q4-EDGE r1a: + the source)
+        if _snp:
+            _empty["summary"]["not_pictured"] = _snp
         return _empty
     # THE DIAGRAM READS FROM THE MATH. total_SF used to come from `service_result` — a Module-1 value
     # computed BEFORE the transition bands exist — while total_EA was summed from the events (which
@@ -177,12 +212,232 @@ def build_diagram_data(geom_or_xml: EagleViewGeometry | str, ui_selection: Mappi
             "pct_of_roof": pct,
         },
     }
+    # FRAME WS02 (Director v2.384 D7): the per-MERGED-PHYSICAL-SLOPE share and the >= 75% FULL FACET REPLACEMENT flag,
+    # for user verification and decision only. Present ONLY when a coursed slope carries affected area.
+    _shares = _slope_shares(geom, events, confirmed_selection)
+    for _e in events:                       # FRAME WS03 (D7): the raw transport never leaves this function
+        _e.pop(_RAW_KEY, None)
+    if _shares:
+        out["summary"]["slope_shares"] = _shares
     # FRAME ARC-06a: present ONLY when there is something to say, so a single-covering diagram is byte-identical.
     if _unsupported:
         out["summary"]["unsupported_events"] = _unsupported
+    if _held_receipts:
+        out["summary"]["held_selection"] = _held_receipts           # FRAME WS03j2 (D3): what was held, by name
+    if _bv_refusals:
+        out["summary"]["boundary_valley_repair_refusals"] = _bv_refusals   # FRAME MB-01a r1 (G07)
     _na = [e["event_label"] for e in events if e.get("piece_count_applicable") is False]
     if _na:
         out["summary"]["piece_count_not_applicable_events"] = _na
+    _rpo = _repair_patch_outlines(geom, selection, confirmed_selection)    # FRAME MB-01b R4a r1
+    if _rpo:
+        out["repair_patch_clusters"] = _rpo
+    _fro = _field_repair_outlines(geom, selection, confirmed_selection)    # FRAME MB-01b R4b r1
+    if _fro:
+        out["field_repairs"] = _fro
+    _snp = _splice_not_pictured(geom, _final_authority_selection(selection, confirmed_selection), xml_text)        # FRAME MB-01b R3a-OS r1 (Q4-EDGE r1a: + the source)
+    if _snp:
+        out["summary"]["not_pictured"] = _snp
+    return out
+
+
+# FRAME MB-01b Q2-VALLEY r1b (QA-Q2-r1a-F1, Director r1b contract RB03): the not-pictured receipts below name ONLY what the FULL
+# assembly releases (module2_assembly.*_final_states), and that assembly must read the SAME confirmed selection the scope seam
+# builds — otherwise a run the scope holds (e.g. VALLEY_STEEP_OR_HIGH on a facet ticked 2-story) is named as billed here. The
+# drawing's own confirmed selection is untouched (every drawn region and total is byte-identical); the final-assembly authority
+# gets each key workbench_seam.build_scope_from_ui_selection carries that the drawing conversion does not, with the seam's own
+# shape and guards (a key the confirmed selection already holds — an already-confirmed or project-config input — is kept).
+_SEAM_ROW_KEYS = ("appurtenance_components", "chimney_top_components", "repair_patch_clusters", "field_repairs",
+                  "field_repair_groups", "wall_runs",
+                  "localized_transition_repairs",    # FRAME MB-01b OS-LOCAL r1: carried exactly as the seam carries it
+                  "low_slope_components", "low_slope_marker_inventory")   # FRAME MB-01c / Q8-A r1: the same authority (no drawn region)
+
+
+def _final_authority_selection(selection: Mapping[str, Any], confirmed_selection: Mapping[str, Any]) -> Mapping[str, Any]:
+    sel, out = selection or {}, dict(confirmed_selection or {})
+    if "high_slope_facets" not in out:
+        rows = [dict(r) if isinstance(r, dict) else {"face_id": str(r), "high": True}
+                for r in (sel.get("high_slope_facets", ()) or ())]
+        if rows:
+            out["high_slope_facets"] = rows
+    if "ridge_vents" not in out:
+        rows = [dict(r) for r in (sel.get("ridge_vents", ()) or ()) if isinstance(r, dict)]
+        if rows:
+            out["ridge_vents"] = rows
+    for k in _SEAM_ROW_KEYS:
+        if k in sel and k not in out:
+            v = sel.get(k)
+            if not isinstance(v, (list, tuple)) or any(not isinstance(r, Mapping) for r in v):
+                raise TypeError(f"{k} must be a list of records")        # the scope refuses the same selection
+            if v:
+                out[k] = [dict(r) for r in v]
+    if "eave_iws" not in out:
+        e = sel.get("eave_iws")
+        if isinstance(e, Mapping) and (e.get("code") or e.get("existing")):
+            out["eave_iws"] = {"code": bool(e.get("code")), "existing": bool(e.get("existing"))}
+    if "soffit_depth_in" not in out and sel.get("soffit_depth_in") not in (None, ""):
+        out["soffit_depth_in"] = float(sel["soffit_depth_in"])
+    return out
+
+
+def _splice_not_pictured(geom: EagleViewGeometry, confirmed_selection: Mapping[str, Any],
+                         xml_text: str | None = None) -> list[dict[str, Any]]:
+    """FRAME MB-01b R3a-OS r1 (Owner build authorization 2026-11-29, OS10 / OS-LAYER-01) — a named NOT-PICTURED receipt for every
+    one-sided concave pitch-break splice core has released (transition_events.one_sided_splice_states). This diagram draws
+    affected AREA only; the splice's layers are not area and no cross-section is drawn, so nothing is invented: the receipt
+    states the run and the Owner-ruled layer order in words. Present ONLY when such a splice exists, so every other diagram is
+    byte-identical."""
+    if not confirmed_selection.get("replaced_facets"):
+        return []
+    from transition_events import one_sided_splice_states
+    out: list[dict[str, Any]] = []
+    for eid, st in sorted(one_sided_splice_states(geom, confirmed_selection).items()):
+        if not st.get("eligible") or st.get("lead") != eid:
+            continue
+        out.append({"kind": "PITCH_BREAK_SPLICE_NOT_PICTURED", "edge_id": eid, "run": list(st["run"]),
+                    "retained_face_id": st["retained"], "mode": st["mode"],
+                    "reason": (f"One-sided pitch-break splice {'+'.join(st['run'])} on retained {st['retained']} is not "
+                               f"pictured: this diagram draws affected area only. Its work is listed in the scope — the "
+                               f"existing base and cap sheets cut back 12 in from the break, the new base sheet to the cut "
+                               f"line and the new cap sheet 6 in past it; at the break the layers are the base sheet, then the "
+                               f"separate reinforcement strip, then the cap sheet.")})
+    # FRAME MB-01b R3b r1: every convex run the overlap rule released (transition_events.convex_overlap_states, the one
+    # authority, after the assembly's own safeguard: module2_assembly.convex_overlap_final_states) — named, not drawn: its four overlap layers are not area and no new drawing is generated (ARC-12).
+    from transition_events import CONVEX_OVERLAP_OK
+    from module2_assembly import convex_overlap_final_states
+    for eid, st in sorted(convex_overlap_final_states(geom, confirmed_selection).items()):
+        if st.get("status") != CONVEX_OVERLAP_OK or st.get("lead") != eid:
+            continue
+        out.append({"kind": "CONVEX_OVERLAP_NOT_PICTURED", "edge_id": eid, "run": list(st["run"]),
+                    "upper_face_id": st["upper_face_id"], "lower_face_id": st["lower_face_id"],
+                    "reason": (f"Convex pitch-break overlap {'+'.join(st['run'])} ({st['lower_face_id']} lower, "
+                               f"{st['upper_face_id']} upper) is not pictured: this diagram draws affected area only. Its four "
+                               f"layers are listed in the scope — each facet's new base sheet lapped 12 in and cap sheet lapped "
+                               f"18 in over the break onto the other facet, installed lower base, upper base, lower cap, upper "
+                               f"cap; no separate reinforcement strip.")})
+    # FRAME MB-01b R3c r1: every mixed membrane / wood-shake run the assembly releases (transition_events §1j, after the
+    # assembly's own safeguard: module2_assembly.mixed_transition_final_states) — named, not drawn: its tie-in, strip, starter and
+    # metal are not affected area, and a membrane-only run's three-course band is in the scope but no new region is drawn for it.
+    from transition_events import MIXED_OK
+    from module2_assembly import mixed_transition_final_states
+    for eid, st in sorted(mixed_transition_final_states(geom, confirmed_selection).items()):
+        if not st.get("eligible") or st.get("hold") or st.get("status") != MIXED_OK or st.get("lead") != eid:
+            continue
+        band = (f" The three shake courses opened on {st['shake_face_id']} (removed and replaced) are in the scope's area and "
+                f"count but are not drawn as a separate region here." if st["mode"] == "MODBIT_ONLY_RR" else "")
+        out.append({"kind": "MIXED_TRANSITION_NOT_PICTURED", "edge_id": eid, "run": list(st["run"]), "mode": st["mode"],
+                    "shake_face_id": st["shake_face_id"], "membrane_face_id": st["membrane_face_id"],
+                    "reason": (f"Mixed pitch transition {'+'.join(st['run'])} ({st['membrane_face_id']} membrane below, "
+                               f"{st['shake_face_id']} wood shake above) is not pictured: this diagram draws affected area "
+                               f"only. Its items are listed in the scope — "
+                               + ("the new membrane run up under the first three shake courses and the base-sheet "
+                                  "reinforcement strip (installed on the base sheet and under the cap sheet), " if st["mode"]
+                                  != "SHAKE_ONLY" else "")
+                               + "the shake-side starter course a few inches above the seam and the transition metal along "
+                                 "the full run." + band)})
+    # FRAME MB-01b Q4-EDGE r1: every perimeter edge-assembly run the assembly releases (module2_assembly.edge_assembly_final_states,
+    # the same step) — named, not drawn: its metal, mastic and any stripping ply are not affected area and no new drawing is made.
+    from module2_assembly import edge_assembly_final_states
+    # FRAME MB-01b Q4-EDGE r1a (F-Q4-DIAGRAM-01): read from the FULL assembly's own echo (a held run is never named here).
+    for rid, e in sorted(edge_assembly_final_states(geom, confirmed_selection, xml_text).items()):
+        f = e.get("facts") or {}
+        strip = (f" and a {float(f['strip_width_in']):g} in cap-sheet stripping ply over the metal flange"
+                 if f.get("method") == "METHOD_2" else "")
+        lap = "".join(f" At its common corner with run {c['with']} both stripping plies run to their own ends and overlap, "
+                      f"the eave run {c['over']}'s ply over the rake run {c['under']}'s; both are counted in full."
+                      for c in (e.get("corner_laps") or ()))
+        out.append({"kind": "EDGE_ASSEMBLY_NOT_PICTURED", "edge_id": rid, "host_face_id": e.get("host_face_id"),
+                    "method": f.get("method"),
+                    "reason": (f"Perimeter edge assembly on {str(e.get('edge_type') or '').lower()} run {rid} (facet "
+                               f"{e.get('host_face_id')}) is not pictured: this diagram draws affected area only. Its items "
+                               f"are listed in the scope — the edge metal, roofing mastic along the run{strip}.{lap}")})
+    # FRAME MB-01b Q2-VALLEY r1: every valley run the FULL assembly bills (module2_assembly.valley_assembly_final_states — a held or
+    # pending run is never named) — named, not drawn: its plies lie inside the replaced facets already drawn, and are listed in
+    # the scope; no new drawing is made and no area is summed from it.
+    from module2_assembly import valley_assembly_final_states
+    for rid, e in sorted(valley_assembly_final_states(geom, confirmed_selection, xml_text).items()):
+        f = e.get("facts") or {}
+        out.append({"kind": "VALLEY_ASSEMBLY_NOT_PICTURED", "edge_id": rid,
+                    "host_face_ids": list(e.get("host_face_ids") or ()),
+                    "reason": (f"Valley assembly on valley run {rid} (facets {'+'.join(str(h) for h in e.get('host_face_ids') or ())}"
+                               f") is not pictured as its own plies: this diagram draws affected area only, and the run lies "
+                               f"inside the replaced facets drawn here. Its plies are listed in the scope — the "
+                               f"{float(f.get('base_width_in', 0)):g} in valley base sheet, the {float(f.get('cap_width_in', 0)):g} in "
+                               f"valley cap sheet with each field cap lapped {float(f.get('lap_in', 0)):g} in over it, and the field "
+                               f"base under the exposed {float(f.get('channel_in', 0)):g} in channel.")})
+    return out
+
+
+def _field_repair_outlines(geom: EagleViewGeometry, selection: Mapping[str, Any],
+                           confirmed_selection: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """FRAME MB-01b R4b r1 — every field repair's damage / base / cap rectangle (and every confirmed continuous-removal or
+    combined-cap rectangle) as OUTLINES in the shared roof frame, from THE engine authority
+    (module2_assembly.field_repair_outline_rows, which asks the host covering's package for the Q2 footprints). They are NOT
+    events: no SF, count or percentage is summed from them, so every total above is unchanged. Present ONLY when the
+    selection carries a field repair, so every other diagram is byte-identical."""
+    keys = ("field_repairs", "field_repair_groups")
+    lkeys = keys + ("localized_transition_repairs",)    # FRAME MB-01b OS-LOCAL r1: its outlines are drawn the same way
+    if not any(selection.get(k) or confirmed_selection.get(k) for k in lkeys):
+        return []
+    from module2_assembly import field_repair_outline_rows
+    cs = {**dict(confirmed_selection), **{k: list(selection.get(k) or confirmed_selection.get(k) or ()) for k in keys}}
+    _lt = list(selection.get("localized_transition_repairs") or confirmed_selection.get("localized_transition_repairs") or ())
+    if _lt:
+        cs["localized_transition_repairs"] = _lt
+    _rows = field_repair_outline_rows(geom, cs)
+    if _lt:
+        from module2_assembly import localized_transition_outline_rows   # FRAME MB-01b OS-LOCAL r1
+        _rows = list(_rows) + localized_transition_outline_rows(geom, cs)
+    out: list[dict[str, Any]] = []
+    for row in _rows:
+        to_shared = _facet_local_to_shared(geom, str(row["host_face_id"]))
+        layers = []
+        for role, b in row["boxes"]:
+            corners = [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
+            layers.append({"role": role, "width_ft": round(b[2] - b[0], 4), "height_ft": round(b[3] - b[1], 4),
+                           "area_SF": round((b[2] - b[0]) * (b[3] - b[1]), 4),
+                           "polygon": [[round(float(v), 4) for v in to_shared(pt)] for pt in corners]})
+        out.append({"id": str(row["id"]), "host_face_id": str(row["host_face_id"]),
+                    "repair_type": str(row["repair_type"]), "layers": layers})
+    return out
+
+
+def _repair_patch_outlines(geom: EagleViewGeometry, selection: Mapping[str, Any],
+                           confirmed_selection: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """FRAME MB-01b R4a r1 — the estimator-confirmed combined repair patches, as OUTLINES in the shared roof frame (the
+    frame every event polygon uses), so what is billed is drawn (R19). They are NOT events: no SF or piece count is
+    summed from them, so every total above is unchanged. Each row is validated by THE engine authority
+    (module2_assembly.validated_repair_patch_clusters — shape, host, covering and declaration; an impossible row raises
+    there exactly as it does in the scope). Present ONLY when the selection carries one, so every other diagram is
+    byte-identical."""
+    rows = selection.get("repair_patch_clusters") or confirmed_selection.get("repair_patch_clusters") or ()
+    if not rows:
+        return []
+    from module2_assembly import validated_repair_patch_clusters
+    checked = validated_repair_patch_clusters(geom, {**dict(confirmed_selection), "repair_patch_clusters": list(rows)})
+    out: list[dict[str, Any]] = []
+    for row, _meta, _problems in checked:
+        x, y, w, h = (float(row[k]) for k in ("x", "y", "width", "height"))
+        to_shared = _facet_local_to_shared(geom, str(row["host_face_id"]))
+        corners = [(x - w / 2.0, y - h / 2.0), (x + w / 2.0, y - h / 2.0), (x + w / 2.0, y + h / 2.0),
+                   (x - w / 2.0, y + h / 2.0)]
+        out.append({
+            "cluster_id": str(row["cluster_id"]),
+            "host_face_id": str(row["host_face_id"]),
+            "members": [str(m["marker_id"]) for m in row["members"]],
+            "width_ft": round(w, 4), "height_ft": round(h, 4), "area_SF": round(w * h, 4),
+            "polygon": [[round(float(v), 4) for v in to_shared(pt)] for pt in corners],
+        })
+        # FRAME MB-01d K9 r1: the outline stays the GROSS rectangle; an unrepaired opening inside it is stated (deducted, or
+        # unresolved) by THE engine authority (module2_assembly.repair_patch_opening_basis). Absent otherwise (byte-identical).
+        from module2_assembly import repair_patch_opening_basis
+        ob = repair_patch_opening_basis(geom, confirmed_selection, str(row["host_face_id"]),
+                                        (x - w / 2.0, y - h / 2.0, x + w / 2.0, y + h / 2.0),
+                                        [(str(m["source"]), str(m["marker_id"])) for m in row["members"]])
+        if ob["status"] in ("DEDUCT", "HOLD"):
+            out[-1].update({"opening_deduction_SF": round(ob["deduction_SF"], 4),
+                            "net_SF": round(ob["net_SF"], 4) if ob["status"] == "DEDUCT" else None,
+                            "opening_hold": ob["status"] == "HOLD"})
     return out
 
 
@@ -214,11 +469,27 @@ def _confirmed_selection_from_ui(geom: EagleViewGeometry, selection: Mapping[str
     _systems = roof_system_keys(selection)
     if _systems:
         validate_roof_system_selection(_systems, geom.roof_faces)
-    if _REQUIRED_CONFIRMED_KEYS.issubset(selection.keys()):
-        return selection
+    # FRAME WS03j6 (Director v2.438 B): the scope's own shape reading - a confirmed selection with ANY repair collection present is
+    # confirmed, its absent keys empty (it used to need all five, else it fell into the page conversion and drew nothing)
+    from module2_assembly import confirmed_selection_shape
+    _confirmed = confirmed_selection_shape(selection)
+    if _confirmed is not None:
+        return _confirmed
     engine_selection = _selection_for_candidate_display(selection)
-    confirmed_candidates = confirmed_candidates_from_selection(geom, engine_selection)
+    # FRAME WS03j2 (D4) / WS03j4 (Director v2.433 A, C): the SAME conversion as the scope seam — every valley reference read once
+    # and held by name when malformed, then the merged-slope claim (which also holds a member's unknown valley pick) — so a
+    # physical valley the slope claims is claimed here too and an adjacent facet's repair of that run confirms the same way.
+    from workbench_seam import _validate_valley_fields, _claim_merged_slope_valleys
+    engine_selection = _validate_valley_fields(geom, engine_selection)
+    engine_selection = _claim_merged_slope_valleys(geom, engine_selection)
+    _vrefs = list(engine_selection.get("slope_valley_references", ()) or ())
+    # FRAME WS03j10 (Director v2.446 R4): the markers are carried below, not through candidate display (which refuses them)
+    confirmed_candidates = confirmed_candidates_from_selection(
+        geom, {k: v for k, v in dict(engine_selection).items() if k != "user_appurtenance_repairs"})
     confirmed = build_confirmation_from_selections(confirmed_candidates, geom=geom)
+    if _vrefs:
+        from module2_assembly import engine_records
+        confirmed = {**dict(confirmed), "slope_valley_references": engine_records(_vrefs)}
     # User-defined appurtenances carve directly in the engine (no candidate translation),
     # so carry them onto the confirmed selection rather than through candidate_display.
     user_rows = list(engine_selection.get("user_appurtenance_repairs", ()))
@@ -250,6 +521,12 @@ def _confirmed_selection_from_ui(geom: EagleViewGeometry, selection: Mapping[str
         confirmed = {**dict(confirmed), "shake_measurements": shake_measurements}
     if _systems:
         confirmed = {**dict(confirmed), **_systems}
+    # FRAME MB-01b Q4-EDGE r1: the confirmed application methods and edge-assembly answers, carried exactly as workbench_seam
+    # carries them (only when present), so the diagram's not-pictured receipt reads the same answers as the scope.
+    for _q4k in ("application_methods", "edge_assemblies", "valley_assemblies",   # + FRAME MB-01b Q2-VALLEY r1
+                 "layer_stacks"):                                            # + FRAME MB-01b Q5-LAYERS r1
+        if selection.get(_q4k):
+            confirmed = {**dict(confirmed), _q4k: [dict(r) for r in selection.get(_q4k)]}
     return confirmed
 
 
@@ -339,6 +616,7 @@ def _event_regions(geom: EagleViewGeometry, service_result: Any, confirmed_selec
             "affected_SF": _round_sf(_replacement_facet_area(geom, face_id)),
             "shake_count": 0,
             "kind": "replacement",              # v63: drawn as REPLACED in §4, not as a red repair zone
+            _RAW_KEY: _slope_member_net_area(geom, face_id, confirmed_selection),   # FRAME WS03 (D7): the share's own basis
         })
 
     for item in confirmed_selection.get("penetration_appurtenance_repairs", []):
@@ -374,6 +652,7 @@ def _event_regions(geom: EagleViewGeometry, service_result: Any, confirmed_selec
             affected_SF=0.0 if _union else None,
             shake_count=0 if _union else None,
             confirmed_selection=_sel,
+            share_raw=0.0 if _union else None,   # FRAME WS03a (B): unioned into the replacement, which carries the area
         ))
         if _union:
             out[-1]["kind"] = "subsumed"     # v63: inside a full replacement — not a separate §4 box
@@ -407,6 +686,7 @@ def _event_regions(geom: EagleViewGeometry, service_result: Any, confirmed_selec
             affected_SF=0.0 if _union else None,
             shake_count=0 if _union else None,
             confirmed_selection=_sel,
+            share_raw=0.0 if _union else None,   # FRAME WS03a (B): unioned into the replacement, which carries the area
         ))
         if _union:
             out[-1]["kind"] = "subsumed"     # v63: inside a full replacement — not a separate §4 box
@@ -478,37 +758,21 @@ def _transition_regions(geom: EagleViewGeometry, confirmed_selection: Mapping[st
     from module2_assembly import _confirmed_appurtenance_geometries_for_face, _penetrations_with_user_footprints
     from transition_events import engine_bands, transition_bands_by_face
 
+    # FRAME MB-01a r1 (MB01-F01 / C01): THE held-transition authority (transition_events.held_transitions) decides what
+    # is pictured, exactly as it decides what is billed. transition_bands_by_face already carves NO band for a held edge
+    # (a non-coursed system on both facets, or a non-valley SYSTEM BOUNDARY), so no wood-shake course band is ever drawn
+    # on a membrane; each held edge is listed ONCE as unsupported, in the authority's own words and kind, so the page
+    # can tell a held edge from a computed one. ARC-06a r1's cross-material case is the SYSTEM_BOUNDARY kind of the same
+    # rule (it computed its own list here; one authority now). Only on the registry-aware path (profile_for_face given).
     bands_by_face = transition_bands_by_face(geom, confirmed_selection, shake_measurements)
+    if profile_for_face is not None and unsupported_out is not None:
+        from transition_events import held_transitions
+        for _eid, _h in sorted(held_transitions(geom, confirmed_selection).items()):
+            unsupported_out.append({
+                "event_label": f"Transition {_eid}", "facet_id": f"{_h['face_a_id']}+{_h['face_b_id']}",
+                "kind": _h["kind"], "reason": _h["reason"]})
     if not bands_by_face:
         return []
-
-    # FRAME ARC-06a r1 (independent QA r0 §5, owner question Q-E3): a transition whose two facets carry DIFFERENT roof
-    # systems is a SYSTEM BOUNDARY. The scope stops on it by name (module2_assembly, v105.3) and bills neither side; the
-    # band above is a WOOD-SHAKE course band, so drawing it — on the membrane side or the shake side — would picture a
-    # repair nobody computed. It is drawn on NO facet and listed once as unsupported (kind SYSTEM_BOUNDARY); every other
-    # transition is untouched. Only on the registry-aware path (profile_for_face given) — the legacy call is unchanged.
-    if profile_for_face is not None:
-        from transition_events import active_transitions
-        from roof_systems import system_for_facet as _sys_for_facet
-        _boundary: dict[str, tuple[str, str, str, str]] = {}
-        for _tr in active_transitions(geom, confirmed_selection):
-            _sa = _sys_for_facet(str(_tr.face_a_id), confirmed_selection)
-            _sb = _sys_for_facet(str(_tr.face_b_id), confirmed_selection)
-            if _sa != _sb:
-                _boundary[str(_tr.edge_id)] = (str(_tr.face_a_id), _sa, str(_tr.face_b_id), _sb)
-        if _boundary:
-            if unsupported_out is not None:
-                for _eid, (_fa, _sa, _fb, _sb) in sorted(_boundary.items()):
-                    unsupported_out.append({
-                        "event_label": f"Transition {_eid}", "facet_id": f"{_fa}+{_fb}", "kind": "SYSTEM_BOUNDARY",
-                        "reason": (f"Transition {_eid} spans facets carrying DIFFERENT roof systems ({_fa}: {_sa}, "
-                                   f"{_fb}: {_sb}) — a SYSTEM BOUNDARY. Not computed and not drawn: what each side "
-                                   f"bills there has not been ruled on (owner question Q-E3).")})
-            bands_by_face = {f: [b for b in bs if str(b["edge_id"]) not in _boundary]
-                             for f, bs in bands_by_face.items()}
-            bands_by_face = {f: bs for f, bs in bands_by_face.items() if bs}
-            if not bands_by_face:
-                return []
 
     # The valley events the SCOPE unions the band into, per facet. Notch members are deliberately
     # absent: module2_assembly does not thread bands into a notch component either, so a banded notch
@@ -545,9 +809,14 @@ def _transition_regions(geom: EagleViewGeometry, confirmed_selection: Mapping[st
                 transition_bands=engine_bands(bands))
         except NotImplementedError:
             continue
-        net_zone = _np.asarray(zone_with, bool) & ~_np.asarray(zone_without, bool)
+        net_zone = _np.asarray(zone_with, bool) & ~_np.asarray(zone_without, bool)      # the DISPLAY region
         cell = float((gx[1] - gx[0]) * (gy[1] - gy[0]))
-        net_sf = float(net_zone.sum() * cell)
+        # FRAME WS03e (Director v2.408): the region's RAW area — its event raw, its piece count and the D7 share numerator — is
+        # the exact governed increment (the zone with the band minus the zone without it, same holes, same exclusions), not a
+        # count of display cells; the raster count stays only for a zone that carries no exact geometry.
+        _ex_w, _ex_o = getattr(zone_with, "exact", None), getattr(zone_without, "exact", None)
+        net_sf = (float(exact_difference_area(_ex_w, _ex_o)) if _ex_w is not None and _ex_o is not None
+                  else float(net_zone.sum() * cell))
         if net_sf <= 0:
             continue                          # the facet's own zone already sweeps the band: ZERO new area
         if valley_events:
@@ -628,6 +897,7 @@ def _event_dict(
     affected_SF: float | None = None,
     shake_count: int | None = None,
     confirmed_selection: Mapping[str, Any] | None = None,
+    share_raw: float | None = None,
 ) -> dict[str, Any]:
     # `affected_SF` / `shake_count` are explicit REMAINDER values, supplied ONLY by an incremental
     # transition-band region drawn on a facet whose band the scope counts INSIDE another component
@@ -655,6 +925,13 @@ def _event_dict(
         "affected_polygon": _zone_to_polygon(zone, gx, gy, to_shared, affected_sf_raw),
         "affected_SF": _round_sf(affected_sf_raw) if affected_SF is None else _round_sf(affected_SF),
         "shake_count": count,
+        # FRAME WS03 (D7 F07) / WS03a (B): the event's UNROUNDED area for the per-slope share — its own raw area, unless the
+        # caller says explicitly what it contributes (share_raw: 0 for an event unioned into a replacement). A rounded display
+        # receipt of 0.0 (a transition band's remainder) never zeroes a positive raw increment. Private: build_diagram_data
+        # strips it before returning, so page 2's diagram is unchanged. FRAME WS03d (D2): the raw is already NET of every
+        # physical opening (the one affected-area figure the scope bills), so no zone travels with it for a second subtraction.
+        _RAW_KEY: (float(share_raw) if share_raw is not None else
+                   (float(affected_sf_raw) if affected_sf_raw is not None else None)),
     }
     if not applicable:
         out["piece_count_applicable"] = False
@@ -922,6 +1199,353 @@ def _scale_polygon_to_area(poly: Sequence[Sequence[float]], target_area: float) 
 
 def _grid_res(values: Sequence[float]) -> float:
     return abs(float(values[1]) - float(values[0])) if len(values) > 1 else 0.04
+
+
+# FRAME WS02 (Director v2.384 D7) / WS03 (Director v2.391 D7 F07-F10). Formula Spec v3.4 (the percentage paragraph after the
+# per-line ceil rule) and Program Logic v2.5 (OUTPUT; step 6): "Percentage = affected_SF / slope_SF, where slope_SF is the MERGED
+# PHYSICAL SLOPE net of the same penetration holes the affected-area numerator subtracts (net/net — hidden-line separated facets
+# are artificial EagleView divisions, not separate roof planes). Displayed for user verification. At >= 75% of the merged slope,
+# flag FULL FACET REPLACEMENT for user decision."
+#   WS03/WS03a: the decision is on RAW figures — the events' unrounded post-union areas net of the laid-over holes their zones
+#   cover, over the slope's raw area net of the union of ALL its actual holes (WS03a, Director v2.393 B: the same holes on both
+#   sides) — compared across the declared precision; display rounding is separate. The share threshold is the WOOD SHAKE package's
+#   own declaration (FULL_FACET_REPLACEMENT_FLAG_SHARE in its module), found through its registry entry; a package that declares
+#   none (MODBIT, any future package) is never flagged. Incomplete attribution or an unavailable denominator is reported as
+#   such, never as an authoritative share or flag.
+_RAW_KEY = "_affected_SF_raw_ws03"
+from fractions import Fraction as _Fraction
+
+
+def _declared_flag_share(system_id):
+    """The full-facet-replacement share a roof-system package DECLARES for itself, or None. Read from the package module that
+    registered the system's own expand_scope (the registry entry, unchanged): no new registry field, no operation type, no
+    package name in core. A value outside (0, 1] is treated as no declaration."""
+    import sys as _sys
+    try:
+        from roof_systems import get as _rs_get
+        entry = _rs_get(system_id)
+    except Exception:                                         # an unregistered or unresolved system declares nothing
+        return None
+    mod = _sys.modules.get(getattr(getattr(entry, "expand_scope", None), "__module__", "") or "")
+    v = getattr(mod, "FULL_FACET_REPLACEMENT_FLAG_SHARE", None)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0.0 < float(v) <= 1.0):
+        return None
+    return float(v)
+
+
+def _physical_slopes(geom: EagleViewGeometry, excluded=frozenset()) -> list:
+    """Merged physical slopes: the roof faces joined by HIDDEN lines on one plane, by the SAME authority that builds merged-slope
+    (notch) candidates (notch_candidate_emitter's hidden same-plane pairs and connected groups); every other roof face is its own
+    slope. FRAME WS03: a facet the claim EXCLUDES is not a member of any slope (it is not in this claim's scope). Sorted member
+    tuples, in a stable order; a group left empty by exclusion is dropped."""
+    from notch_candidate_emitter import _connected_face_groups, _hidden_same_plane_pairs
+    groups = [tuple(str(f) for f in g) for g in _connected_face_groups(_hidden_same_plane_pairs(geom, pitch_tol=1e-6,
+                                                                                                 fall_cos_tol=0.999))]
+    grouped = {f for g in groups for f in g}
+    allg = groups + [(str(f),) for f in geom.roof_faces if str(f) not in grouped]
+    out = [tuple(f for f in g if f not in excluded) for g in allg]
+    return sorted([g for g in out if g], key=lambda g: g[0])
+
+
+def _poly_area_xy(q) -> float:
+    n = len(q)
+    return abs(sum(float(q[i][0]) * float(q[(i + 1) % n][1]) - float(q[(i + 1) % n][0]) * float(q[i][1]) for i in range(n))) / 2.0
+
+
+def _hole_area_within(facet, hole) -> float:
+    """Area of a hole polygon INSIDE the facet polygon (its actual intersection). Exact (Sutherland-Hodgman) when the facet is
+    convex; otherwise a 0.01 ft sample of the hole's own bounding box, which bounds the error far below the 0.1 SF display."""
+    import numpy as _np
+    from matplotlib.path import Path as _Path
+    fp = [(float(x), float(y)) for x, y in facet]
+    def _convex(poly):
+        s = 0
+        for i in range(len(poly)):
+            (x1, y1), (x2, y2), (x3, y3) = poly[i], poly[(i + 1) % len(poly)], poly[(i + 2) % len(poly)]
+            c = (x2 - x1) * (y3 - y2) - (y2 - y1) * (x3 - x2)
+            if abs(c) > 1e-12:
+                if s == 0: s = 1 if c > 0 else -1
+                elif (c > 0) != (s > 0): return False
+        return True
+    if _convex(fp):
+        area = sum((fp[i][0] * fp[(i + 1) % len(fp)][1] - fp[(i + 1) % len(fp)][0] * fp[i][1]) for i in range(len(fp)))
+        orient = 1.0 if area > 0 else -1.0
+        out = [(float(x), float(y)) for x, y in hole]
+        for i in range(len(fp)):
+            a, b = fp[i], fp[(i + 1) % len(fp)]
+            inside = lambda p: orient * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) >= -1e-12
+            def _x(p, q):
+                dx, dy = q[0] - p[0], q[1] - p[1]; ex, ey = b[0] - a[0], b[1] - a[1]
+                den = dx * ey - dy * ex
+                if abs(den) < 1e-15: return q
+                tt = ((a[0] - p[0]) * ey - (a[1] - p[1]) * ex) / den
+                return (p[0] + tt * dx, p[1] + tt * dy)
+            src, out = out, []
+            for j in range(len(src)):
+                p, q = src[j], src[(j + 1) % len(src)]
+                if inside(q):
+                    if not inside(p): out.append(_x(p, q))
+                    out.append(q)
+                elif inside(p):
+                    out.append(_x(p, q))
+            if not out:
+                return 0.0
+        return _poly_area_xy(out)
+    hx = [float(p[0]) for p in hole]; hy = [float(p[1]) for p in hole]
+    xs = _np.arange(min(hx) + 0.005, max(hx), 0.01); ys = _np.arange(min(hy) + 0.005, max(hy), 0.01)
+    if xs.size == 0 or ys.size == 0:
+        return 0.0
+    X, Y = _np.meshgrid(xs, ys); pts = _np.column_stack([X.ravel(), Y.ravel()])
+    m = _Path(fp).contains_points(pts) & _Path([(x, y) for x, y in zip(hx, hy)]).contains_points(pts)
+    return float(m.sum()) * 0.0001
+
+
+_LATTICE_FT = 0.01      # FRAME WS03a (B): hole-union sample spacing (ft); each sample stands for 0.0001 SF
+
+
+def _is_convex_xy(poly) -> bool:
+    s = 0
+    for i in range(len(poly)):
+        (x1, y1), (x2, y2), (x3, y3) = poly[i], poly[(i + 1) % len(poly)], poly[(i + 2) % len(poly)]
+        c = (x2 - x1) * (y3 - y2) - (y2 - y1) * (x3 - x2)
+        if abs(c) > 1e-12:
+            if s == 0: s = 1 if c > 0 else -1
+            elif (c > 0) != (s > 0): return False
+    return True
+
+
+def _perimeter_xy(q) -> float:
+    import math as _m
+    n = len(q)
+    return sum(_m.hypot(float(q[(i + 1) % n][0]) - float(q[i][0]), float(q[(i + 1) % n][1]) - float(q[i][1])) for i in range(n))
+
+
+def _facet_holes(geom: EagleViewGeometry, face_id: str, confirmed_selection):
+    """FRAME WS03a (B): EVERY actual hole of a member facet, any size — the XML openings (all of them, not only the >= 0.5 SF the
+    repair zones carve) and the confirmed user footprints — each with whether it is DIMENSIONAL (the unchanged
+    module2_assembly._dimensional_pens authority). FRAME WS03d (D2): every opening with area is dimensional and every zone
+    carves it, so the flag no longer separates anything. Facet-local frame."""
+    from module2_assembly import _dimensional_pens, _user_footprints_for_face
+    ef = geom.engine_facet(str(face_id))
+    polys = [[(float(x), float(y)) for x, y in h] for h in ef.penetrations]
+    polys += [[(float(x), float(y)) for x, y in h] for h in _user_footprints_for_face(confirmed_selection or {}, str(face_id))]
+    return ef.facet, [(h, bool(_dimensional_pens([h]))) for h in polys if len(h) >= 3]
+
+
+def _lattice_samples(facet, polys, exclude=()):
+    """Sample points (facet-local) of the UNION of `polys` inside the facet and outside every polygon in `exclude`, on ONE
+    lattice (k * 0.01 + 0.005 ft), so overlapping or duplicate holes are counted once."""
+    import numpy as _np
+    from matplotlib.path import Path as _Path
+    if not polys:
+        return _np.zeros((0, 2))
+    L = _LATTICE_FT
+    keys = []
+    for h in polys:
+        hx = [p[0] for p in h]; hy = [p[1] for p in h]
+        ix = _np.arange(int(_np.floor(min(hx) / L)), int(_np.ceil(max(hx) / L)) + 1)
+        iy = _np.arange(int(_np.floor(min(hy) / L)), int(_np.ceil(max(hy) / L)) + 1)
+        X, Y = _np.meshgrid(ix, iy)
+        idx = _np.column_stack([X.ravel(), Y.ravel()])
+        pts = idx * L + L / 2.0
+        keys.append(idx[_Path(h).contains_points(pts)])
+    idx = _np.unique(_np.concatenate(keys), axis=0) if keys else _np.zeros((0, 2), dtype=int)
+    pts = idx * L + L / 2.0
+    if len(pts):
+        pts = pts[_Path([(float(x), float(y)) for x, y in facet]).contains_points(pts)]
+    for h in exclude:
+        if len(pts):
+            pts = pts[~_Path(h).contains_points(pts)]
+    return pts
+
+
+def _slope_member_hole_basis(geom: EagleViewGeometry, face_id: str, confirmed_selection, extra_holes=()):
+    """FRAME WS03a (B, Director v2.393): a member facet's RAW area net of the UNION of ALL its actual holes (XML openings of every
+    size and user footprints, a duplicate or overlapping pair counted once), each by its actual intersection with the facet —
+    and the precision of that figure. An isolated hole in a convex facet is exact (polygon clipping); a cluster of
+    overlapping holes, or a non-convex facet, is sampled at 0.01 ft and its bound is the holes' perimeters x 0.005 ft.
+    Returns (net_SF, bound_SF). Unrounded. The replacement scope and the whole-roof display keep their own basis.
+    FRAME WS03j2 (Director v2.429 D2): `extra_holes` — the OTHER members' actual holes placed in this facet's frame — join the
+    same union, so an opening that crosses the hidden line is clipped by each member it covers and counted once in all
+    (only those whose box meets this facet are kept; with none, the figure is exactly the old one)."""
+    facet, holes = _facet_holes(geom, face_id, confirmed_selection)
+    gross = _poly_area_xy(facet)
+    polys = [h for h, _c in holes]
+    if extra_holes:
+        _fx = [float(p[0]) for p in facet]; _fy = [float(p[1]) for p in facet]
+        for h in extra_holes:
+            if (min(p[0] for p in h) <= max(_fx) and max(p[0] for p in h) >= min(_fx)
+                    and min(p[1] for p in h) <= max(_fy) and max(p[1] for p in h) >= min(_fy)):
+                polys.append([(float(x), float(y)) for x, y in h])
+    def _bb(h):
+        return (min(p[0] for p in h), min(p[1] for p in h), max(p[0] for p in h), max(p[1] for p in h))
+    bbs = [_bb(h) for h in polys]
+    parent = list(range(len(polys)))
+    def _find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]; i = parent[i]
+        return i
+    for i in range(len(polys)):
+        for j in range(i + 1, len(polys)):
+            a, b = bbs[i], bbs[j]
+            if a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]:
+                parent[_find(i)] = _find(j)
+    clusters: dict = {}
+    for i in range(len(polys)):
+        clusters.setdefault(_find(i), []).append(polys[i])
+    convex = _is_convex_xy([(float(x), float(y)) for x, y in facet])
+    hole_sf, bound = 0.0, 0.0
+    for members in clusters.values():
+        if len(members) == 1 and convex:
+            hole_sf += _hole_area_within(facet, members[0])
+        else:
+            hole_sf += len(_lattice_samples(facet, members)) * _LATTICE_FT * _LATTICE_FT
+            bound += sum(_perimeter_xy(h) for h in members) * _LATTICE_FT / 2.0
+    return max(gross - hole_sf, 0.0), bound
+
+
+def _slope_member_net_area(geom: EagleViewGeometry, face_id: str, confirmed_selection) -> float:
+    """FRAME WS03 (D7 F07), basis corrected by WS03a (B): the member facet's raw area net of the union of ALL its actual holes
+    (see _slope_member_hole_basis). Also the raw a full replacement of the facet contributes to its slope's numerator."""
+    return _slope_member_hole_basis(geom, face_id, confirmed_selection)[0]
+
+
+def _share_decision(a, a_bound, d, d_bound, share) -> str:
+    """FRAME WS03a (B): FLAG / NO_FLAG only when the raw comparison holds across the declared precision of both figures; else
+    WITHIN_PRECISION (never a guessed side). With no hole approximation (both bounds 0) the comparison is the exact WS03 one.
+    FRAME WS03e (D7b): the numerator's bound is the declared exact-integration rounding bound, so it is no longer 0."""
+    s = _Fraction(str(share)); A = _Fraction(a); D = _Fraction(d); BN = _Fraction(a_bound); BD = _Fraction(d_bound)
+    if BN == 0 and BD == 0:
+        return "FLAG" if A >= s * D else "NO_FLAG"
+    if A - BN >= s * (D + BD):
+        return "FLAG"
+    if A + BN < s * (D - BD):
+        return "NO_FLAG"
+    return "WITHIN_PRECISION"
+
+
+def _slope_shares(geom: EagleViewGeometry, events, confirmed_selection: Mapping[str, Any]) -> list:
+    """Per merged physical slope that carries affected area, on a package that DECLARES the share. FRAME WS03a (Director v2.393
+    B/C; corrected by WS03d D2): the NUMERATOR is the events' raw post-union area as billed (each event already the union
+    increment its component billed, so a coverage union contributes once, and already net of every physical opening); the
+    DENOMINATOR is the members' raw area net of the union of ALL their actual holes — the same holes on both sides, once. A flag is information for the user's decision: it
+    changes no selection, no scope and no saved state; a slope already fully replaced has no decision pending.
+    NO authoritative flag or boolean without COMPLETE attribution, a usable denominator and an eligible slope:
+      * an event whose facets do not fall in exactly one slope, or whose raw area is absent, is never attributed by guess — it is reported (even when it is the only thing to report), and while one exists
+        every slope's share is a LOWER BOUND: state PROVISIONAL (reason incomplete_attribution), flag False, with
+        lower_bound_reaches_share saying whether the attributed area alone already reaches the share;
+      * a complete share whose comparison falls within the declared precision of the denominator's hole figure is PROVISIONAL (reason
+        within_precision), flag False — never a guessed side;
+      * a zero / unavailable denominator is UNAVAILABLE."""
+    excluded = frozenset(str(f) for f in (_excluded_facets(confirmed_selection) or ()))
+    slopes = _physical_slopes(geom, excluded)
+    slope_of = {f: g for g in slopes for f in g}
+    replaced = {str(_confirmed_mapping(_it)["face_id"]) for _it in confirmed_selection.get("replaced_facets", [])}
+    affected: dict = {}
+    n_events: dict = {}                               # FRAME WS03e (D7b): area terms behind each slope's numerator
+    unattributed: list = []
+    reasons: dict = {}
+    for e in events:
+        ids = _facet_ids_of(e.get("facet_id"))
+        if ids and all(i in excluded for i in ids):
+            continue                                  # an excluded facet carries no in-scope event; nothing to attribute
+        owners = {slope_of.get(i) for i in ids}
+        label = str(e.get("event_label"))
+        if not ids or None in owners or len(owners) != 1:
+            unattributed.append(label); reasons[label] = "not_in_one_slope"
+            continue
+        raw = e.get(_RAW_KEY)
+        if raw is None:                               # WS03a (B): never the display value in its place
+            unattributed.append(label); reasons[label] = "raw_area_unavailable"
+            continue
+        g = owners.pop()
+        affected[g] = affected.get(g, 0.0) + float(raw)
+        n_events[g] = n_events.get(g, 0) + 1
+    complete = not unattributed
+    out = []
+    for g in slopes:
+        if affected.get(g, 0.0) <= 0:
+            continue
+        shares = {_declared_flag_share(_system_for_facet(f, confirmed_selection)) for f in g}
+        if len(shares) != 1 or None in shares:
+            continue                                  # no package-owned share (MODBIT / undeclared / mixed): no row
+        share = shares.pop()
+        # FRAME WS03j2 (Director v2.429 D2): the DENOMINATOR is the physical slope's area net of the union of EVERY actual
+        # opening (XML and user) of ANY member, clipped by each member it covers — so a hole crossing the hidden line is
+        # subtracted whole, once. Each member's holes are placed in the others' frames (one plane: module2's fitted map);
+        # frames that do not describe one plane give no denominator (never a guessed one). The numerator is untouched.
+        basis, frames_ok = [], True
+        if len(g) > 1:
+            from module2_assembly import _face_to_face_affine
+            import numpy as _np
+            own = {f: [h for h, _c in _facet_holes(geom, f, confirmed_selection)[1]] for f in g}
+            for f in g:
+                extra = []
+                _ff = geom.engine_facet(str(f)).facet
+                _bx = (min(float(p[0]) for p in _ff), min(float(p[1]) for p in _ff), max(float(p[0]) for p in _ff), max(float(p[1]) for p in _ff))
+                for o in g:
+                    if o == f or not own[o]:
+                        continue
+                    M = _face_to_face_affine(geom, o, f)
+                    if M is None:
+                        frames_ok = False
+                        continue
+                    for h in own[o]:
+                        q = [tuple(float(v) for v in (_np.array([float(x), float(y), 1.0]) @ M)) for x, y in h]
+                        if (min(p[0] for p in q) <= _bx[2] and max(p[0] for p in q) >= _bx[0]
+                                and min(p[1] for p in q) <= _bx[3] and max(p[1] for p in q) >= _bx[1]):
+                            extra.append(q)       # only a hole that can reach this member; none -> the old call, unchanged
+                basis.append(_slope_member_hole_basis(geom, f, confirmed_selection, extra) if extra
+                             else _slope_member_hole_basis(geom, f, confirmed_selection))
+        else:
+            basis = [_slope_member_hole_basis(geom, f, confirmed_selection) for f in g]
+        slope_sf = float(sum(b[0] for b in basis)) if frames_ok else 0.0
+        d_bound = float(sum(b[1] for b in basis))
+        # FRAME WS03d (Director v2.406 D2): the numerator is the events' raw post-union area AS BILLED — already net of every
+        # physical opening once and integrated exactly (D3) — so nothing is subtracted here a second time (WS03a/b did).
+        # FRAME WS03e (Director v2.408 D7b): that raw is integrated bias-free, and its precision is the DECLARED rounding bound
+        # (geometry_core.exact_area_bound: two area terms per event — an increment is a difference — on every member facet), not
+        # zero; an exact tie is therefore never decided on rounding: it is PROVISIONAL within_precision unless proved past the bound.
+        a, hole_ok = float(affected[g]), True
+        a_bound = float(n_events.get(g, 0)) * sum(exact_area_bound(geom.engine_facet(str(f)).facet, terms=2) for f in g)
+        ok = slope_sf > 0.0 and slope_sf == slope_sf and slope_sf != float("inf")
+        all_replaced = all(f in replaced for f in g)
+        decision = _share_decision(a, a_bound, slope_sf, d_bound, share) if ok else None
+        lb_reaches = None
+        reason = None
+        if not ok:
+            state = "UNAVAILABLE"
+        elif all_replaced:
+            state = "ALREADY_REPLACED"
+        elif not complete or not hole_ok:
+            state, reason = "PROVISIONAL", "incomplete_attribution"
+            lb_reaches = (decision == "FLAG") if hole_ok else None
+        elif decision == "WITHIN_PRECISION":
+            state, reason = "PROVISIONAL", "within_precision"
+        else:
+            state = decision                          # FLAG / NO_FLAG: complete, usable, eligible, decided past the bounds
+        out.append({
+            "slope_id": "+".join(g),
+            "member_face_ids": list(g),
+            "affected_SF": round(a, 1),               # DISPLAY values; the decision above used the raw ones
+            "slope_SF": round(slope_sf, 1) if ok else None,
+            "pct": (round(a / slope_sf * 100.0, 2) if ok else None),
+            "affected_SF_raw": a,
+            "slope_SF_raw": (slope_sf if ok else None),
+            "precision_SF": {"affected": a_bound, "slope": d_bound},
+            "share_threshold": share,
+            "status": ("ok" if ok else "denominator_unavailable"),
+            "complete_attribution": bool(complete and hole_ok),
+            "already_replaced": all_replaced,
+            "flag_state": state,
+            "provisional_reason": reason,
+            "lower_bound_reaches_share": lb_reaches,
+            "full_facet_replacement_flag": state == "FLAG",
+        })
+    if unattributed:
+        out.append({"slope_id": None, "status": "events_not_attributed", "event_labels": sorted(unattributed),
+                    "event_reasons": {k: reasons[k] for k in sorted(reasons)}})
+    return out
 
 
 def _round_sf(value: float) -> float:

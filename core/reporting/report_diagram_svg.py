@@ -117,6 +117,42 @@ def build_report_diagram_svg(layout: Optional[Mapping[str, Any]],
                 f"<polygon class='{cls}' points='{_points_attr(ring, project)}' />")
             affected_polys += 1
 
+    # --- FRAME MB-01b R4a r1: each estimator-confirmed COMBINED REPAIR PATCH, as a dashed outline with its size (R19: what
+    #     is billed is drawn). An outline, never a filled zone: it adds no area, and affected_SF_from_diagram (which sums
+    #     the events) never reads it. Absent from every diagram without one, so those SVGs are byte-identical.
+    for patch in (diagram or {}).get("repair_patch_clusters", []) or []:
+        ring = patch.get("polygon") or []
+        if len(ring) < 3:
+            continue
+        parts.append(f"<polygon class='rf-patch' points='{_points_attr(ring, project)}' />")
+        cx = sum(project(p)[0] for p in ring) / len(ring)
+        cy = sum(project(p)[1] for p in ring) / len(ring)
+        label = (f"{float(patch.get('width_ft', 0)):.2f} × {float(patch.get('height_ft', 0)):.2f} ft = "
+                 f"{float(patch.get('area_SF', 0)):.2f} SF combined patch ({' + '.join(str(m) for m in patch.get('members') or [])})")
+        # FRAME MB-01d K9 r1: the outline is the gross rectangle; the billed membrane is stated when an opening is left out
+        if patch.get("opening_hold"):
+            label += "; held: an item inside it is unresolved"
+        elif patch.get("net_SF") is not None and patch.get("opening_deduction_SF"):
+            label += (f"; less {float(patch['opening_deduction_SF']):.2f} SF unrepaired opening = "
+                      f"{float(patch['net_SF']):.2f} SF membrane")
+        parts.append(f"<text class='rf-patch-label' x='{cx:.2f}' y='{cy:.2f}'>{_esc(label)}</text>")
+
+    # --- FRAME MB-01b R4b r1: each field repair's damage / base / cap rectangle (and a confirmed continuous-removal or
+    #     combined-cap rectangle), as OUTLINES with their sizes — what is billed is drawn. Never filled, never counted:
+    #     affected_SF_from_diagram reads only the events. Absent from every diagram without one (byte-identical SVGs).
+    for rep in (diagram or {}).get("field_repairs", []) or []:
+        for lay in rep.get("layers") or []:
+            ring = lay.get("polygon") or []
+            if len(ring) < 3:
+                continue
+            role = str(lay.get("role") or "")
+            parts.append(f"<polygon class='rf-frepair rf-frepair-{_esc(role)}' points='{_points_attr(ring, project)}' />")
+            if role in ("cap", "confirmed_cap", "confirmed_removal"):
+                cx = sum(project(p)[0] for p in ring) / len(ring)
+                cy = sum(project(p)[1] for p in ring) / len(ring)
+                parts.append(f"<text class='rf-frepair-label' x='{cx:.2f}' y='{cy:.2f}'>"
+                             f"{_esc(str(rep.get('id')) + ' ' + role.replace('_', ' ') + ' ' + format(float(lay.get('width_ft', 0)), '.2f') + ' × ' + format(float(lay.get('height_ft', 0)), '.2f') + ' ft')}</text>")
+
     # --- valleys (solid) and transitions (dotted) — same language as page 2 ---
     for valley in layout.get("valleys", []) or []:
         line = valley.get("line") or []
@@ -140,13 +176,27 @@ def build_report_diagram_svg(layout: Optional[Mapping[str, Any]],
         f".rf-replaced{{fill:{REPLACED_FILL};fill-opacity:.42;stroke:{REPLACED_STROKE};stroke-width:1.5;}}"
         f".rf-valley{{stroke:{VALLEY_STROKE};stroke-width:2;stroke-linecap:round;}}"
         f".rf-transition{{stroke:{TRANSITION_STROKE};stroke-width:2;stroke-dasharray:6 5;stroke-linecap:round;}}"
-        "</style>"
+        + (f".rf-patch{{fill:none;stroke:{AFFECTED_STROKE};stroke-width:1.5;stroke-dasharray:4 3;}}"
+           ".rf-patch-label{font-size:9px;text-anchor:middle;fill:#333;}"
+           if (diagram or {}).get("repair_patch_clusters") else "")   # FRAME MB-01b R4a r1: only when one is drawn
+        + (f".rf-frepair{{fill:none;stroke:{AFFECTED_STROKE};stroke-width:1.2;stroke-dasharray:2 2;}}"
+           f".rf-frepair-damage{{stroke-dasharray:none;stroke-width:1.6;}}"
+           f".rf-frepair-cap,.rf-frepair-confirmed_cap,.rf-frepair-confirmed_removal{{stroke-dasharray:5 3;}}"
+           ".rf-frepair-label{font-size:8px;text-anchor:middle;fill:#333;}"
+           if (diagram or {}).get("field_repairs") else "")   # FRAME MB-01b R4b r1: only when one is drawn
+        + "</style>"
     )
 
     return (f"<svg class='roof-svg' viewBox='0 0 {VIEW_W:.0f} {VIEW_H:.0f}' "
             f"xmlns='http://www.w3.org/2000/svg' role='img' "
             f"aria-label='Roof diagram with the affected repair area shaded'>"
             f"{style}{''.join(parts)}</svg>")
+
+
+def _esc(text: str) -> str:
+    """FRAME MB-01b R4a r1: XML-escape a label (member ids are user text on a hand-placed item)."""
+    return (str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+            .replace("'", "&#39;").replace('"', "&quot;"))
 
 
 def affected_polygon_count(diagram: Optional[Mapping[str, Any]]) -> int:

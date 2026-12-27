@@ -50,6 +50,12 @@
       background: #eef2f8; color: var(--accent); font-weight: 600; }
     .cat.none { background: #f0f1f3; color: var(--off); font-weight: 500; }
     .pairnote { font-size: 12px; color: var(--muted); margin-top: 5px; font-style: italic; }
+    /* FRAME AP-04b r1b: the carrier pipe-jack size question (shown only when page 2 holds a repaired 6 / 8 in jack) */
+    .pjsize { margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line, #d9dde3); border-radius: 6px; font-size: 12.5px; }
+    .pjsize label { display: block; margin-top: 4px; }
+    .pjsize .pjstate { margin-top: 4px; font-size: 12px; color: var(--muted); }
+    .pjsize .pjstate.ok { color: #1d6b35; }
+    .pjsize .pjstate.warn { color: #8a5a00; }
     .rowacts { display: flex; gap: 6px; margin-top: 8px; }
     .rowacts button { font: inherit; font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 7px;
       border: 1px solid var(--line); background: #f4f6f9; color: var(--muted); cursor: pointer; }
@@ -79,6 +85,10 @@
     .flagmsg { font-size: 12px; font-weight: 700; color: var(--warn); margin-bottom: 6px; }
     .editacts { display: flex; gap: 8px; margin-top: 8px; }
 
+    .outsideform { margin: 6px 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+    .outsideform input { font: inherit; font-size: 14px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; }
+    #structureBanner select, .line-meta select { font: inherit; font-size: 13px; max-width: 100%; }
+    #structureBanner > div { margin-bottom: 8px; }
     .addbtn { width: 100%; padding: 12px; border: 1px dashed #b6c2d2; border-radius: 10px; background: #f6f9fc;
       color: var(--accent); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; margin-top: 4px; }
     .empty { text-align: center; color: var(--muted); font-size: 13px; padding: 18px 8px; }
@@ -110,13 +120,14 @@
 </head>
 <body>
   <div class="wrap">
-    <header class="top">
+    <header class="top" style="flex-wrap:wrap">
       <h1>Confirm the carrier estimate</h1>
+      <button class="btn small" id="newClaimButton" type="button">Start new claim</button>
       <span class="step">Step 3 of 4</span>
     </header>
 
     <div class="banner" id="parseBanner"></div>
-    <!-- Shown ONLY when the estimate names more than one structure. -->
+    <!-- Shown when a carrier line needs a confirmed building, on a multi-building roof, or after the roof changed. -->
     <div class="banner" id="structureBanner"></div>
 
     <section class="panel">
@@ -134,8 +145,16 @@
           Tick this if there is no carrier estimate to compare against: a pure repair calculation, or a
           claim whose estimate has not arrived yet. The report will show the required scope only.</span>
       </label>
+      <!-- FRAME IMPFIX5 (F05): shown only when no line applies AND the page cannot know that the whole estimate is in the list. -->
+      <label class="ack" id="wholeBox" style="display:none">
+        <input type="checkbox" id="wholeChecked" />
+        <span><strong>I checked the whole estimate, and it has no roofing line for this repair.</strong>
+          Part of the estimate may not have been read here, a line was added by hand, or a line is missing from this list, so this
+          page cannot tell on its own.</span>
+      </label>
       <div class="blockmsg" id="blockMsg"></div>
       <div class="mixedop-notice" id="mixedOpNotice" style="display:none;"></div>
+      <div class="mixedop-notice" id="reuseReview" style="display:none;"></div>
       <div class="mixedop-notice" id="categorySurfacesNotice" role="alert" style="display:none;">The category list could not be loaded from the engine, so lines cannot be categorised yet. Reload the page. (No category list is guessed.)</div>
       <div id="lineList"></div>
       <div class="batchbar" id="batchBar" style="display:none">
@@ -181,6 +200,8 @@
     const parseCarrierEstimate = bridge.parseCarrierEstimate
       || (async () => ({ status: 'TEXT_LAYER_ABSENT', lines: [], notes: [], claim_header: {} }));
     const proposeOperation = bridge.proposeOperation || (async () => null);
+    // FRAME OPFIX1 / OPFIX2: the operation with its basis. A stale bridge without it -> no basis: the line is asked for on review.
+    const proposeActivity = bridge.proposeActivity || (async (d) => ({ op: await proposeOperation(d), basis: null }));
     const carrierUnitList = bridge.carrierUnitList || (async () => null);
     // FRAME ARC-06a (B3): the category surfaces, from the engine. A stale bridge without it -> an EMPTY picker that says
     // so (data-category-surfaces="unavailable"), never a guessed list.
@@ -188,6 +209,11 @@
     // v75: flag categories the engine will split into more than one operation (Detach & Reset + new
     // material). Resilient import: a stale bridge without it simply shows no notice, never breaks page 3.
     const mixedOperationCategories = bridge.mixedOperationCategories || (async () => []);
+    // FRAME AP-04b r1b (C1): the carrier pipe-jack size question. A stale bridge without these -> the question is never
+    // shown and every carrier pipe-jack line stays UNVERIFIED (the report then holds a sized jack for review): the safe
+    // direction, never a guessed verification.
+    const pipeJackScope = bridge.pipeJackScope || (async () => ({ relevant: false, sizes: {} }));
+    const pipeJackBinding = bridge.pipeJackBinding || (async () => { throw new Error('pipeJackBinding unavailable'); });
 
     // FRAME ARC-06a (B3) — NO PAGE-SIDE CATEGORY LIST. The picker's ids, in order, and every label come from the
     // ENGINE (shared_category_registry + package content, through bridge.categorySurfaces / category_surfaces.py), so
@@ -262,7 +288,41 @@
       estimateAttached: false,
       // WHICH structure the EagleView XML represents. Null until asserted, and only ever
       // ASKED FOR when more than one structure is detected.
-      roofStructure: null
+      roofStructure: null,
+      roofKey: null,                // FRAME IMPFIX1: which measurement this page is confirming lines for (claim_codec.roofKeyOf)
+      roofChanged: false,           // the restored confirmation was made for another measurement
+      manualSeq: 0,                 // the last hand-added line number used (M1, M2 …)
+      basis: null,                  // FRAME IMPFIX2: the confirmed scope this page was loaded from (checked again on Continue)
+      confirmationRaw: undefined,   // FRAME IMPFIX3: the stored confirmation as this page read or last wrote it (undefined = not read yet)
+      droppedLines: 0,              // FRAME IMPFIX5: estimate lines deleted from the list; the rest is then not the whole estimate
+      heldSkipped: 0,               // FRAME IMPFIX10: held lines the last section or ticked-line choice left as they were
+      wholeChecked: false,          // FRAME IMPFIX5: the user's statement for an estimate this page cannot vouch for
+      readSources: null,            // FRAME IMPFIX7 (Q-01): every line the parser returned on this visit, source id -> content (null = no parse)
+      numbersRun: false,            // FRAME IMPFIX7 / IMPFIX8: the parser found no break in the estimate's line numbers
+      parsed: new Map(),            // FRAME IMPFIX9: source id -> the parser's own line, as read on this visit
+      droppedIds: [],               // FRAME IMPFIX9: which estimate lines the user deleted
+      unread: null,                 // FRAME IMPFIX8 (H1): numbered lines the parser met but could not list (null = it did not say)
+      noClaim: false,               // FRAME IMPFIX3: the session holds no confirmed scope
+      selected: new Set(),          // FRAME IMPFIX2: rows ticked for a shared choice (not saved)
+      outsideAsk: null,             // FRAME IMPFIX2: {target, name} while a structure outside this analysis is being named
+      // FRAME AP-04b r1b: is the carrier pipe-jack size question relevant (page 2's CONFIRMED selection holds a
+      // repaired 6 in or 8 in jack)? Asked of the engine on load; false until it answers.
+      pjRelevant: false,
+      pjStale: new Set()            // row ids whose earlier size verification no longer matches (not saved)
+    };
+
+    // FRAME IMPFIX3: is the session still the one this page was loaded from? The intake stamp (new on every page-1 Continue, claim load
+    // and new claim), the confirmed scope, and the carrier confirmation, which a later page 3 may have rewritten.
+    const sessionBasis = () => sessionStorage.getItem('woodShakeWorkbench.sessionStamp') + '\u0001'
+      + sessionStorage.getItem('woodShakeWorkbench.claimState');
+    let pageClosed = false;                                  // FRAME IMPFIX4: the user started a new claim here
+    const pageIsStale = () => {
+      if (pageClosed) return true;
+      if (state.basis === null) return false;
+      try {
+        return sessionBasis() !== state.basis || (state.confirmationRaw !== undefined
+          && sessionStorage.getItem('woodShakeWorkbench.carrierConfirmation') !== state.confirmationRaw);
+      } catch (_e) { return true; }                          // unreadable storage is never taken as unchanged
     };
 
     function readClaimState() {
@@ -276,8 +336,10 @@
     // A cheap synchronous djb2 signature keeps this to page3.html — no bridge import for the XML.
     function claimSignature() {
       const claim = readClaimState();
-      const text = String((claim && claim.estimateText) || '');
+      let text = String((claim && claim.estimateText) || '');
       let h = 5381;
+      // FRAME IMPFIX9: page 1's page markers have a new form; the same estimate keeps its signature
+      text = text.replace(/^(Page: \d+) of \d+ \[FRAME\]$/gm, '$1');
       for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
       return 'e' + (h >>> 0).toString(36) + ':' + text.length;
     }
@@ -302,14 +364,233 @@
       ['R_AND_R', 'R&R'], ['MATERIAL_ONLY', 'Material only'], ['INSTALL_ONLY', 'Labor / install only'],
       ['DETACH_RESET', 'Detach & reset'], ['REMOVE', 'Remove'], ['REPLACE', 'Replace'],
     ];
-    const OP_LABEL = Object.fromEntries(OPS);
+    // FRAME RB2: no activity could be read. The quantity is kept; the work is not compared. Never shown or sent as R&R.
+    const OP_UNKNOWN = 'UNKNOWN_OP';
+    const OP_LABEL = { ...Object.fromEntries(OPS), TEAR_OFF: 'Tear-off', [OP_UNKNOWN]: 'Operation not established' };
+    const canonOp = (op) => (op === 'R&R' ? 'R_AND_R' : (op || OP_UNKNOWN));   // 'R&R' = older rows' spelling
+
+    // FRAME OPFIX1 — SOURCE ACTIVITY (drip edge only; manual_carrier_entry.ACTIVITY_CATEGORIES names the same set). Each source
+    // line stays its own row and keeps {line, op, basis, qty, unit, read}: `read` is the parsed reading and never changes; op and
+    // basis are the current ones. USER = chosen or confirmed here; STATED = the parsed wording names it; TYPED = the wording or
+    // quantity was typed or edited here; UNCLEAR, BARE or null = it is not established and enters no total until it is confirmed.
+    const ACTIVITY_CATS = new Set(['DRIP_EDGE']);
+    const ACTIVITY_BASES = ['STATED', 'TYPED', 'USER', 'SIDE'];
+    // FRAME IMPFIX15: the shake covering and the tear-off also say how their activity is known (manual_carrier_entry._keeps_activity_evidence
+    // names the same items). It is evidence for the report. It adds no question and no button: the activity list under Edit is the choice.
+    const EVIDENCE_CATS = new Set(['SHAKE_FIELD_RR', 'FIELD_TEAROFF']);
+    // FRAME IMPFIX2: a row read from two estimate lines stays a fold for this purpose even after its quantity was corrected
+    const isFold = (row) => (Array.isArray(row.source_lines) && row.source_lines.length > 1)
+      || (Array.isArray(row.source) && row.source.length > 1);
+    const matchesRead = (a) => Boolean(a.read) && a.read.basis === 'STATED' && a.read.op === a.op
+      && Number(a.read.qty) === Number(a.qty) && a.read.unit === a.unit;
+    const activitySupported = (row) => {
+      const a = row.activity;
+      return Boolean(a) && ACTIVITY_BASES.includes(a.basis) && a.op === canonOp(row.op)
+        && Number(a.qty) === Number(row.qty) && a.unit === row.unit && (a.basis !== 'STATED' || matchesRead(a))
+        && (a.basis !== 'SIDE' || a.op === 'REMOVE');      // OPJOIN1: a mapped partner side is confirmed, never assumed
+    };
+
+    async function deriveActivity(desc) {                 // the same short wait as deriveOp: a save never hangs on the engine
+      const none = { op: null, basis: null };
+      try {
+        return (await Promise.race([proposeActivity(desc), new Promise((res) => setTimeout(() => res(null), 1500))])) || none;
+      } catch (e) { return none; }
+    }
+
+    // FRAME IMPFIX1: the first reading of a line, for as long as it is known: the activity record's own, the one kept when the line
+    // left a tracked category, or the line's unchanging source record. null = not known; it is never made up.
+    function firstReadOf(row) {
+      if (!row) return null;
+      if (row.activity && row.activity.read) return row.activity.read;
+      if (row.activity_read) return row.activity_read;
+      const s = Array.isArray(row.source) && row.source.length === 1 ? row.source[0] : null;
+      return s ? { op: s.op || null, basis: s.basis || null, qty: Number(s.qty), unit: s.unit } : null;
+    }
+
+    // FRAME IMPFIX23: do two wordings read the same, as to activity? null = it could not be read now, which is never taken as a yes or a no.
+    async function sameReading(before, after) {
+      if (before === after) return true;
+      const read = async (desc) => {
+        try { return (await Promise.race([proposeActivity(desc), new Promise((res) => setTimeout(() => res(null), 1500))])) || null; } catch (e) { return null; }
+      };
+      const [a, b] = await Promise.all([read(before), read(after)]);
+      return a && b ? (a.op || null) === (b.op || null) && (a.basis || null) === (b.basis || null) : null;
+    }
+
+    // The operation and record of a drip-edge line being saved. The editor preselects the current operation, so an unchanged
+    // selection is not proof of a choice; a changed one is, and an earlier USER choice stays one.
+    // FRAME IMPFIX1: an earlier USER choice stays only while the wording still reads the same way, or states the chosen activity.
+    // FRAME IMPFIX2: only for a line whose wording can be typed (added by hand, or saved before sources were recorded). A line of
+    // the estimate never comes here: its wording cannot change (interpretImported).
+    async function resolveActivity(v, prior) {
+      const kept = (prior && prior.activity) || null;
+      let op = v.op, basis = 'USER';
+      const chosenNow = Boolean(v.op) && (!prior || v.opTouched || canonOp(prior.op) !== v.op);
+      const chosenBefore = Boolean(v.op) && !chosenNow && Boolean(kept && kept.basis === 'USER');
+      if (chosenBefore && prior.desc !== v.desc) {
+        const [was, got] = await Promise.all([deriveActivity(prior.desc), deriveActivity(v.desc)]);
+        const sameReading = Boolean(got.basis) && got.basis !== 'UNCLEAR' && got.op === was.op && got.basis === was.basis;
+        if (!sameReading && !(got.basis === 'STATED' && got.op === v.op)) basis = null;
+      } else if (!chosenNow && !chosenBefore) {
+        if (v.op && kept && prior.desc === v.desc && prior.category === v.category) {
+          // same wording, same activity: the same basis, but an edited quantity or unit is no longer the parsed statement
+          const edited = Number(kept.qty) !== Number(v.qty) || kept.unit !== v.unit;
+          basis = edited && ['STATED', 'SIDE'].includes(kept.basis) ? 'TYPED' : kept.basis;
+        } else {
+          const got = await deriveActivity(v.desc);
+          // FRAME IMPFIX20: saving the same words again is not an entry; only a record made when they were typed here carries over
+          // FRAME IMPFIX23: nor is an edit of other words in it, or one whose effect on the activity could not be read
+          const again = Boolean(prior) && (prior.desc === v.desc
+            ? EVIDENCE_CATS.has(v.category) && !(isHandAdded(prior) && kept && kept.basis === 'TYPED')
+            : (await sameReading(prior.desc, v.desc)) !== false && !(kept && (kept.basis === 'TYPED' && (isHandAdded(prior) || ACTIVITY_CATS.has(v.category))
+              || kept.basis === 'STATED' && ACTIVITY_CATS.has(v.category))));
+          if (!v.op || got.op === v.op) {
+            op = got.op || OP_UNKNOWN;
+            basis = got.basis === 'STATED' ? (again ? null : 'TYPED') : got.basis;
+          } else { basis = null; }                        // the wording no longer supports the activity: review, not a stale reading
+        }
+      }
+      return { op: op, activity: { line: prior ? String(prior.label) : null, op: op, basis: basis || null,
+                                   qty: v.qty, unit: v.unit, read: firstReadOf(prior) } };
+    }
+
+    // FRAME IMPFIX2: how a line of the estimate is understood after its structured controls were saved. The wording is fixed, so the
+    // reading is the imported one (source, read_op) unless the user chose an activity in the list. A new category starts from that
+    // reading again: a choice made for the earlier category is not carried over. A bare default stays unconfirmed.
+    function interpretImported(row, v) {
+      const s = row.source.length === 1 ? row.source[0] : null;
+      const asRead = s ? (s.op || (v.category === 'GENERAL_LABOR' ? 'LABOR' : OP_UNKNOWN)) : (row.read_op || canonOp(row.op));
+      const chosen = Boolean(v.opTouched && v.op);
+      const kept = !v.opTouched && v.category === row.category && row.op_by === 'USER';
+      const op = chosen ? v.op : (kept ? row.op : asRead);
+      let activity = null;
+      if (ACTIVITY_CATS.has(v.category)) {
+        const asStated = s && Number(s.qty) === Number(v.qty) && s.unit === v.unit;
+        const basis = (chosen || kept) ? 'USER' : (!s || canonOp(op) === OP_UNKNOWN) ? null
+          : (s.basis === 'STATED' && !asStated) ? 'TYPED' : (s.basis || null);
+        activity = { line: String(row.label), op: canonOp(op), basis: basis, qty: v.qty, unit: v.unit, read: firstReadOf(row) };
+      }
+      return { op: op, op_by: (chosen || kept) ? 'USER' : null, activity: activity };
+    }
+
+    // FRAME IMPFIX15: {line, op, basis, qty, unit} of such a line, from what is already recorded; null = no such item. A choice in the list is
+    // USER, also when it is the value that was suggested. A line of the estimate otherwise has the basis it was read with; a typed line
+    // the one kept when it was saved. An unlike operation, a row of two lines, or no record: basis null. It is never filled in.
+    function activityEvidence(row) {
+      if (!EVIDENCE_CATS.has(row.category)) return null;
+      const op = canonOp(row.op), s = Array.isArray(row.source) && row.source.length === 1 ? row.source[0] : null;
+      const kept = row.activity && canonOp(row.activity.op) === op && Number(row.activity.qty) === Number(row.qty)
+        && row.activity.unit === row.unit ? row.activity.basis : null;
+      const basis = row.op_by === 'USER' ? 'USER' : isImported(row) ? (s && canonOp(s.op) === op ? s.basis : null)
+        : !isHandAdded(row) && ['STATED', 'TYPED'].includes(kept) ? null : kept;                 // FRAME IMPFIX20: words of unknown origin state nothing
+      return { line: String(row.label), op: op, basis: ACTIVITY_BASES.concat('BARE', 'UNCLEAR').includes(basis) ? basis : null,
+               qty: Number(row.qty), unit: row.unit };
+    }
+    // FRAME IMPFIX16: such a line whose record does not say how its activity is known (saved before it was recorded, joined, or edited since)
+    // FRAME IMPFIX17: labor, charges and the tear-off are no component (manual_carrier_entry._NO_COMPONENT names the same items).
+    const NO_COMPONENT = new Set([...ACTIVITY_CATS, 'GENERAL_LABOR', 'STEEP_CHARGE', 'HIGH_SLOPE_CHARGE', 'FIELD_TEAROFF', 'UNMAPPED']);
+    const itemOf = (row) => (['RIDGE_CAPS', 'HIP_CAPS'].includes(row.category) ? 'RIDGE_HIP_CAP' : row.category);
+    // An earlier version's row of two estimate lines whose activity nobody chose. It keeps both sides and is not split here.
+    const joinedOpen = (row) => !NO_COMPONENT.has(row.category) && isFold(row) && row.op_by !== 'USER';
+    // The recorded side quantities, for the engine. A quantity corrected on the row stays one number beside them, never one per side.
+    function sidesToSend(row) {
+      if (!joinedOpen(row) || !Array.isArray(row.source) || row.source.length < 2) return row.source_lines;
+      if (row.source.some((s) => s.unit !== row.unit)) return [{ side: 'MANUAL', qty: Number(row.qty) }];      // corrected to another unit: no side has it
+      return row.source.map((s) => ({ side: sideFor(s.description, row.category), qty: Number(s.qty) }));
+    }
+    // Beside a removal of the same item, building and unit, a line's activity matters: one only suggested is shown as that, and a typed line's
+    // is not preselected, so it can be chosen. Any other line is shown as before.
+    function besideRemoval(row) {
+      return !NO_COMPONENT.has(row.category) && !EVIDENCE_CATS.has(row.category) && row.in_scope && !isFold(row) && row.op_by !== 'USER'
+        && ![OP_UNKNOWN, 'REMOVE'].includes(canonOp(row.op)) && state.rows.some((r) => r !== row && r.in_scope && !isHeld(r) && itemOf(r) === itemOf(row)
+          && (r.structure || null) === (row.structure || null) && r.unit === row.unit && (canonOp(r.op) === 'REMOVE' || joinedOpen(r)));
+    }
+    // FRAME IMPFIX21 / IMPFIX22: an activity nobody chose, on ANY line of another item. One only suggested by an estimate line's wording is shown as
+    // that, held or not, beside a removal or not. It is shown, never asked: Continue does not depend on it.
+    const unchosen = (row) => row.in_scope && !ACTIVITY_CATS.has(row.category) && !EVIDENCE_CATS.has(row.category) && !isFold(row) && row.op_by !== 'USER'
+      && canonOp(row.op) !== OP_UNKNOWN && !(row.category === 'GENERAL_LABOR' && canonOp(row.op) === 'LABOR');
+    const suggestedOnLine = (row) => isImported(row) && ['BARE', 'UNCLEAR'].includes(row.source[0].basis) && unchosen(row);
+    // FRAME IMPFIX20: the record of a line typed here: its wording stated this activity when it was entered. It says "entered by the user",
+    // never "stated by the estimate". A line typed before this was kept has none, and saving or reopening it does not make one.
+    const entryKnown = (row) => isHandAdded(row) && Boolean(row.activity) && row.activity.basis === 'TYPED' && canonOp(row.activity.op) === canonOp(row.op)
+      && Number(row.activity.qty) === Number(row.qty) && row.activity.unit === row.unit;
+    // Shown, never asked: a typed line, or one of unknown origin, that the report gives with its activity not confirmed (FRAME IMPFIX22: any such line).
+    const typedOpen = (row) => !isImported(row) && unchosen(row) && !entryKnown(row);
+    async function entryRecord(v, prior, op, same) {
+      if (prior && same === null) return null;        // FRAME IMPFIX23: the edited words could not be read, so nothing is recorded for them
+      const was = prior && same;                      // an edit that leaves the activity words as they were is no new entry
+      if (was && !(prior.activity && prior.activity.basis === 'TYPED' && canonOp(prior.activity.op) === canonOp(op))) return null;
+      if (!was) {
+        const got = await deriveActivity(v.desc);
+        if (got.basis !== 'STATED' || canonOp(got.op) !== canonOp(op)) return null;
+      }
+      return { line: prior ? String(prior.label) : null, op: canonOp(op), basis: 'TYPED', qty: v.qty, unit: v.unit, read: null };
+    }
+    const unrecorded = (row) => EVIDENCE_CATS.has(row.category) && canonOp(row.op) !== OP_UNKNOWN && !activityEvidence(row).basis;
+    const onlySuggested = (row) => ['BARE', 'UNCLEAR'].includes((activityEvidence(row) || {}).basis);
+
+    // FRAME IMPFIX2: a line that leaves its category leaves the activity that was recorded for it. The first reading is kept.
+    function dropActivity(row) {
+      if (row.activity && row.activity.read) row.activity_read = row.activity.read;
+      delete row.activity; delete row.op_by;
+      if (row.read_op) row.op = row.read_op;
+    }
+
+    // The sides of a fold. With source lines: the estimate's own lines, each with its own reading (FRAME IMPFIX2). An older saved
+    // fold has only its recorded sides; one whose activity was not recorded (RR) is "not established" until the user chooses.
+    function sidesOf(row) {
+      if (Array.isArray(row.source) && row.source.length > 1) {
+        return row.source.map((s) => ({ op: s.op || OP_UNKNOWN, basis: s.op ? (s.basis || null) : null, qty: Number(s.qty), unit: s.unit, src: s }));
+      }
+      const known = { REMOVE: 'REMOVE', INSTALL: 'INSTALL_ONLY', MATERIAL: 'MATERIAL_ONLY' };
+      return row.source_lines.map((s) => {
+        const op = known[String((s && s.side) || '').toUpperCase()] || OP_UNKNOWN;
+        return { op: op, basis: op !== OP_UNKNOWN ? 'SIDE' : null, qty: Number(s && s.qty), unit: row.unit, src: null };
+      });
+    }
+
+    function separateSides(row, category) {
+      const sides = sidesOf(row);
+      let main = sides.findIndex((s) => s.op !== 'REMOVE');
+      if (main < 0) main = sides.length - 1;
+      const apply = (target, s, qty, unit) => {
+        const asRecorded = qty === s.qty && unit === s.unit;
+        const basis = asRecorded ? s.basis : (s.src ? (s.basis === 'STATED' ? 'TYPED' : s.basis) : null);
+        if (s.src) Object.assign(target, { source: [s.src], label: String(s.src.line), desc: s.src.description });
+        Object.assign(target, { op: s.op, read_op: s.op, qty: qty, unit: unit, category: category,
+          source_lines: [{ side: sideForOp(s.op, target.desc, category), qty: qty }],
+          activity: { line: String(target.label), op: s.op, basis: basis, qty: qty, unit: unit,
+                      read: s.src ? { op: s.src.op || null, basis: s.src.basis || null, qty: Number(s.src.qty), unit: s.src.unit }
+                        : (!asRecorded && s.qty > 0 ? { op: s.op, basis: null, qty: s.qty, unit: s.unit } : null) } });
+        delete target.op_by; delete target.activity_read;
+        return target;
+      };
+      delete row.pair_note;
+      const others = sides.filter((s, i) => i !== main && s.qty > 0).map((s) => apply({ ...row, id: newRowId(),
+        desc: (OP_LABEL[s.op] || s.op) + ' — ' + row.desc }, s, s.qty, s.unit));
+      apply(row, sides[main], Number(row.qty), row.unit);   // a corrected quantity stays, without the recorded side's support
+      state.rows.splice(state.rows.indexOf(row), 0, ...others);
+    }
+
+    function activityHtml(row) {
+      if (!ACTIVITY_CATS.has(row.category) || !row.in_scope) return '';
+      if (isFold(row)) {
+        return '<div class="pairnote">This saved line combines recorded sides: '
+          + escapeHtml(sidesOf(row).map((s) => (OP_LABEL[s.op] || s.op) + ' ' + Number(s.qty).toFixed(2) + ' ' + s.unit).join(', '))
+          + '. Separate them to edit or confirm each activity. '
+          + `<button data-id="${row.id}" data-action="actsplit" type="button">Separate sides</button></div>`;
+      }
+      if (canonOp(row.op) === OP_UNKNOWN || activitySupported(row)) return '';
+      return '<div class="pairnote">The recorded wording does not establish this activity. Confirm it, or choose the activity under Edit. '
+        + `<button data-id="${row.id}" data-action="actconfirm" type="button">Confirm ${escapeHtml(OP_LABEL[canonOp(row.op)] || row.op)}</button></div>`;
+    }
 
     async function deriveOp(desc, category) {
       // ONE authority: the parser's propose_operation, reached over the bridge. But the SAVE must
       // never hang on it — if the engine is slow or stuck loading, fall back after a short wait so a
       // hand-keyed line always commits (the user can still override the operation in the row). This is
       // why a text-less estimate — where the engine may still be loading — could not add a line.
-      const fallback = (category === 'GENERAL_LABOR' ? 'LABOR' : 'R&R');
+      const fallback = (category === 'GENERAL_LABOR' ? 'LABOR' : OP_UNKNOWN);   // FRAME RB2: a timeout is not an R&R
       try {
         const op = await Promise.race([
           proposeOperation(desc),
@@ -326,9 +607,10 @@
         case 'MATERIAL_ONLY': return 'MATERIAL';
         case 'INSTALL_ONLY':  return 'INSTALL';
         case 'REMOVE':        return 'REMOVE';
-        case 'REPLACE':       return 'INSTALL';
         case 'LABOR':         return 'LABOR';
-        default:              return sideFor(desc, category);   // R&R / D&R -> desc-driven pairing
+        case 'R&R':
+        case 'R_AND_R':       return 'RR';
+        default:              return 'MANUAL';   // FRAME RB2: D&R, Replace, Tear-off, not established -> the label is the evidence
       }
     }
 
@@ -363,78 +645,34 @@
       } catch (e) { /* keep the fallback list */ }
     }
 
-    // Layer A line -> display row. A Remove line and its partner on the SAME category+structure+unit
-    // collapse into ONE row (Detach & Reset per the operation dimension) so the user never resolves a
-    // duplicate. This is CATEGORY-AGNOSTIC (shakes, steep, high-slope, any category) and does NOT
-    // depend on an 'install' verb: the real Xactimate partner is the same description with 'Remove '
-    // stripped and carries no verb, so the partner is simply the non-REMOVE member of the group.
-    // The ENGINE is the authority and will not sum a pair even if two rows reach it; this is UX.
+    // Layer A line -> display row: one row for one estimate line, always (FRAME IMPFIX17). A Remove line and its partner used to become
+    // one row before any building was set; each now keeps its own wording, quantity, activity, building and inclusion, and the engine
+    // compares removal and replacement apart (manual_carrier_entry._separate_operations, field_work). A bare partner stays unconfirmed.
+    // Rows joined by an earlier version open as they were saved.
+    function activityOfParsed(l, op) {           // FRAME OPFIX1 / OPFIX2: the parsed reading. A line parsed before this carries no
+      const basis = l.suggested_operation_basis || null;                      // basis, and none is assumed for it: it is reviewed
+      return { line: String(l.n), op: op, basis: basis, qty: Number(l.qty), unit: l.unit,
+               read: { op: l.suggested_operation || null, basis: basis, qty: Number(l.qty), unit: l.unit } };
+    }
+
+    // FRAME IMPFIX2 / IMPFIX9 (A5): the parser says which section and which place in the estimate each line has. Two sections with the same
+    // heading and nothing between them cannot be told apart from what it returns: the page says so, and the user can separate the lines.
     function rowsFromLayerA(lines) {
-      const rows = [];
-      const keyOf = l => [l.suggested_category || '', l.suggested_structure_id || '', l.unit || ''].join('|');
-      const groups = new Map();
-      for (const l of lines) {
-        const k = keyOf(l);
-        if (!groups.has(k)) groups.set(k, []);
-        groups.get(k).push(l);
-      }
+      return lines.map((l, i) => singleRow(l, sourceIdOf(l, i)));
+    }
 
-      // v76 DEFECT 1: a PAIR is ONE Remove and EXACTLY ONE partner. A THIRD line in the same group is a
-      // DIFFERENT OPERATION and stays its own row — never silently dropped. Remove + Install (put-back)
-      // reads as ONE Detach & Reset; Remove + a single bare partner reads as R&R (v60). Anything else
-      // (a bare line beside a Remove+Install pair, two genuine runs, labor) is emitted line-by-line so
-      // the engine sees every operation and can partition them.
-      const consumed = new Set();     // line objects folded into a pair
-      const foldByKey = new Map();    // key -> {remove, partner, op}
-      for (const [k, grp] of groups) {
-        const cat = grp[0].suggested_category || '';
-        if (!cat || cat === 'GENERAL_LABOR') continue;
-        const removes  = grp.filter(x => sideFor(x.description, cat) === 'REMOVE');
-        const installs = grp.filter(x => sideFor(x.description, cat) === 'INSTALL');
-        const rest     = grp.filter(x => { const s = sideFor(x.description, cat); return s !== 'REMOVE' && s !== 'INSTALL'; });
-        if (removes.length === 1 && installs.length === 1) {
-          foldByKey.set(k, { remove: removes[0], partner: installs[0], op: 'DETACH_RESET' });
-          consumed.add(removes[0]); consumed.add(installs[0]);
-        } else if (removes.length === 1 && installs.length === 0 && rest.length === 1) {
-          foldByKey.set(k, { remove: removes[0], partner: rest[0], op: 'R&R' });
-          consumed.add(removes[0]); consumed.add(rest[0]);
-        }
-      }
-
-      const foldEmitted = new Set();
-      for (const l of lines) {
+    // FRAME IMPFIX9: one row for one estimate line, exactly as rowsFromLayerA always made it; also used to bring back a line a save lacks.
+    const sourceIdOf = (l, i) => (l.occurrence && l.occurrence.id) || 's' + (i + 1);
+    const sectionIdOf = (l) => 'sec' + ((l.occurrence && l.occurrence.section) || 1);
+    const uncertainOf = (l) => (l.occurrence && l.occurrence.section_uncertain ? { section_uncertain: true } : {});
+    const holdOf = (l) => (l.hold ? { hold: { reason: String(l.hold.reason), with: (l.hold.with || []).map(String), counted: false } } : {});
+    function singleRow(l, id) {
         const cat = l.suggested_category || '';
-        const k = keyOf(l);
-        const fold = foldByKey.get(k);
-        if (fold && consumed.has(l)) {
-          if (foldEmitted.has(k)) continue;    // emit the pair ONCE, at its first member's position
-          foldEmitted.add(k);
-          const keep = fold.partner;           // the Replace/Install side is authoritative (waste-included)
-          const isDR = fold.op === 'DETACH_RESET';
-          rows.push({
-            id: 'r' + (state.nextId++), label: [fold.remove.n, fold.partner.n].join(' + '),
-            desc: (keep.description || '').replace(/^(remove|install)\s+/i, ''),
-            qty: keep.qty, unit: keep.unit, category: cat,
-            disposition: 'in_scope', disposition_asserted: false,
-            in_scope: true, needs_mapping: false,
-            // v76 DEFECT 1: the folded Remove+Install is a DETACH & RESET, not the literal 'R&R'.
-            op: isDR ? 'DETACH_RESET' : 'R&R',
-            structure: keep.suggested_structure_id || null,
-            pair_note: isDR
-              ? 'Remove + Install read as one carrier operation (Detach & Reset).'
-              : 'Remove + Replace read as one carrier operation (Remove & Replace).',
-            source_lines: [
-              { side: sideFor(fold.remove.description, cat), qty: Number(fold.remove.qty) },
-              { side: sideFor(fold.partner.description, cat), qty: Number(fold.partner.qty) },
-            ]
-          });
-          continue;
-        }
-        if (consumed.has(l)) continue;         // a folded member that is not the emit position
-
         const disp = l.suggested_disposition || (cat ? 'in_scope' : (l.needs_mapping ? 'undecided' : 'exterior'));
-        rows.push({
-          id: 'r' + (state.nextId++), label: String(l.n),
+        const op = l.suggested_operation || (cat === 'GENERAL_LABOR' ? 'LABOR' : OP_UNKNOWN);   // FRAME RB2
+        return {
+          id: newRowId(), label: String(l.n), ...uncertainOf(l), ...holdOf(l),
+          source: [sourceOf(l, id)], section: sectionIdOf(l), read_op: op,        // FRAME IMPFIX1 / IMPFIX2: never edited
           desc: l.description, qty: l.qty, unit: l.unit, category: cat,
           // v67: Layer A PROPOSES a disposition (in_scope / exterior / interior / undecided). It is a
           // proposal, not a decision — disposition_asserted stays false until the user (or batch) sets
@@ -444,72 +682,524 @@
           // v72 DEFECT 1 / v76 DEFECT 2: carry the carrier's DERIVED activity (material-only, labor-only,
           // detach & reset, and now REPLACE for a bare material line). Fall back only when Layer A read no
           // activity at all.
-          op: l.suggested_operation || (cat === 'GENERAL_LABOR' ? 'LABOR' : 'R&R'),
-          structure: l.suggested_structure_id || null,
-          source_lines: [{ side: sideFor(l.description, cat), qty: Number(l.qty) }]
+          op: op,
+          ...(ACTIVITY_CATS.has(cat) ? { activity: activityOfParsed(l, op) } : {}),   // FRAME OPFIX1
+          structure: null,                       // FRAME IMPFIX1: see above
+          source_lines: [{ side: sideForOp(op, l.description, cat), qty: Number(l.qty) }]   // FRAME RB2: as a typed line
+        };
+    }
+
+    // FRAME IMPFIX9: lines that are not settled. `hold` {reason, with, counted} comes from the parser or from matching a save. Until the user
+    // counts the line or leaves it out, the report holds its item. 'left_out' is a decision about THIS line only: it stays listed.
+    const LEFT_OUT = 'left_out';
+    const HOLD_TEXT = {
+      REPEATED: 'The same number and wording appear more than once. It may be one line printed again, or separate work.',
+      CONTINUED: 'This number appears twice in a row, marked as continued, with different wording. It may be one line or two.',
+      SAMPLE_PAGE: 'This line is on a page that also has sample wording. It may be an example, or work of this estimate.',
+      NOT_IN_SAVED_LIST: 'This line was not in your saved list. It may have been deleted, or missed before.',
+      NOT_IN_READING: 'This saved line does not match the estimate as it is read now. Check it against the estimate.',
+      CHOICE_TO_CHECK: 'The estimate now reads differently at this line.',
+      PAIR_ACROSS_SECTIONS: 'This row joined two lines that belong to different sections. Delete it and add each line by hand, or check it.',
+    };
+    const HELD_ITEM_TEXT = {
+      REMOVAL_BESIDE_RR: 'a separate removal beside a line that already includes removal',
+      REMOVAL_UNPAIRED: 'removal and replacement lines that do not form one clear pair',
+      UNLIKE_METALS: 'lines of different metals',
+      METAL_NOT_ESTABLISHED: 'lines that name a metal beside lines that do not',
+      SPECIAL_METAL: 'a metal the requirement does not name',
+      JOINED_CORRECTED: 'a row that joined two lines in an earlier version, with one corrected quantity for both',             // FRAME IMPFIX17
+      REUSE_REVIEW: 'removal and installation on separate lines, with reuse of the existing component not settled',            // FRAME IMPFIX16
+    };
+    // FRAME IMPFIX10: a held line is decided on its own. A section, ticked-line or batch choice never counts it and never sets it aside.
+    const isHeld = (row) => Boolean(row.hold) && row.hold.counted !== true && row.disposition !== LEFT_OUT;
+    function leaveOut(row) {
+      if (row.disposition === OUTSIDE) leaveOutside(row);
+      row.before_hold = { disposition: row.disposition, disposition_asserted: Boolean(row.disposition_asserted) };
+      row.disposition = LEFT_OUT; row.disposition_asserted = true; row.in_scope = false; row.hold.counted = false;
+      delete row.hold.was; delete row.recheck;
+    }
+    function countLine(row) {
+      if (row.disposition === LEFT_OUT) {
+        const was = row.before_hold || {};
+        row.disposition = ['in_scope', 'undecided', 'exterior', 'interior'].includes(was.disposition) ? was.disposition
+          : (row.category ? 'in_scope' : 'undecided');
+        row.disposition_asserted = Boolean(was.disposition_asserted);
+        row.in_scope = row.disposition === 'in_scope';
+      }
+      delete row.before_hold; delete row.hold.was;
+      row.hold.counted = true;
+    }
+    // FRAME IMPFIX10: a line whose reading changed since the save. Its earlier decision is shown and not applied: the line is open, contributes
+    // nothing, and is never put back in scope by itself. Its own disposition returns as a proposal only.
+    function reopenHeld(row, reason, beside) {
+      const was = row.disposition === LEFT_OUT ? 'LEFT_OUT' : row.hold && row.hold.counted ? 'COUNTED' : (row.hold && row.hold.was) || null;
+      if (row.disposition === LEFT_OUT) {
+        countLine(row);
+        if (!row.in_scope) row.disposition_asserted = false;
+      }
+      row.hold = { reason: reason, with: beside, counted: false, ...(was ? { was: was } : {}) };
+    }
+    // An earlier building or outside choice whose place in the estimate is in doubt: undone, named on the line, and asked again.
+    function reopenPlace(row) {
+      const was = row.disposition === OUTSIDE ? { outside: String(row.outside_name || '') } : isConfirmed(row) ? { building: String(row.structure) } : null;
+      if (row.disposition === OUTSIDE) {
+        leaveOutside(row);
+        if (!row.in_scope) row.disposition_asserted = false;
+      }
+      row.structure = null; delete row.structure_basis; delete row.assigned_by; row.building_review = true;
+      if (was) row.recheck = was;
+    }
+    const recheckWords = (row) => row.recheck.outside !== undefined ? 'outside this analysis, \u201c' + row.recheck.outside + '\u201d' : 'building ' + row.recheck.building;
+    function holdHtml(row) {
+      if (!row.hold) return '';
+      const page = (Array.isArray(row.source) ? row.source : []).map((s) => s.page).filter(Boolean);
+      const head = sourceHeading(row);
+      const at = (page.length ? ' Page ' + Array.from(new Set(page)).join(', ') + '.' : '') + (head ? ' Heading: \u201c' + head + '\u201d.' : '')
+        + ({ LEFT_OUT: ' You left this line out earlier. Check that choice.', COUNTED: ' You counted this line earlier. Check that choice.' }[row.hold.was] || '');
+      const button = (act, words) => ` <button data-id="${escapeHtml(row.id)}" data-action="${act}" type="button">${words}</button>`;
+      const now = row.disposition === LEFT_OUT ? 'You left this line out. It is not compared.' + button('holdcount', 'Count this line')
+        : row.hold.counted ? 'You chose to count this line.' + button('holdout', 'Leave this line out')
+          : 'Not compared until you decide.' + button('holdcount', 'Count this line') + button('holdout', 'Leave this line out');
+      return '<div class="pairnote">' + escapeHtml(HOLD_TEXT[row.hold.reason] || 'This line is not settled.') + escapeHtml(at) + ' ' + now + '</div>';
+    }
+
+    // FRAME IMPFIX9: a saved list is matched to this visit's own reading, line by line. What matches keeps the user's choices. A line the save
+    // lacks (a repeat or sample page that used to be dropped, or one deleted without a record) comes back, held. Nothing is counted because
+    // it is missing. FRAME IMPFIX10: a line left out stays left out while it reads the same; if not, it is open again and says so. A building
+    // or outside choice is asked again only where its place is newly in doubt and it was not made on that line itself.
+    function matchSavedRows(saved) {
+      if (!anyLineRead()) return false;
+      const current = Boolean(saved.reading) && saved.reading.identity === 2;
+      const free = new Set(state.parsed.keys());
+      let changed = false;
+      for (const row of state.rows) {
+        if (!Array.isArray(row.source) || !row.source.length) {
+          // saved before sources were recorded: nothing is claimed for it, and a decision made on it since then stands
+          if (!Array.isArray(row.source) && !(current && row.hold && row.hold.reason === 'NOT_IN_READING')) { row.hold = { reason: 'NOT_IN_READING', with: [], counted: false }; changed = true; }
+          continue;
+        }
+        const lines = [], unsure = Boolean(row.section_uncertain);
+        let several = false;                               // more than one line reads like this one: which was meant is not known
+        row.source = row.source.map((s) => {
+          const same = (id) => free.has(id) && state.readSources.get(id) === sourceKey(s);
+          const like = same(s.id) ? [s.id] : (current ? [] : Array.from(free).filter(same)), id = like[0];
+          several = several || like.length > 1;
+          if (!id) return { ...s };
+          free.delete(id); lines.push(state.parsed.get(id));
+          return { ...s, id: id, page: state.parsed.get(id).occurrence ? state.parsed.get(id).occurrence.page : null,
+            raw: state.parsed.get(id).occurrence ? String(state.parsed.get(id).occurrence.raw || '') : '' };
         });
+        const places = new Set(lines.map(sectionIdOf)), read = lines.find((l) => l.hold);
+        const reason = lines.length !== row.source.length ? 'NOT_IN_READING' : places.size > 1 ? 'PAIR_ACROSS_SECTIONS' : read ? String(read.hold.reason) : '';
+        const beside = JSON.stringify(read ? (read.hold.with || []).map(String) : []);
+        if (!reason) {
+          if (row.hold && !['NOT_IN_SAVED_LIST', 'CHOICE_TO_CHECK'].includes(row.hold.reason)) {
+            if (row.disposition === LEFT_OUT || row.hold.was === 'LEFT_OUT') reopenHeld(row, 'CHOICE_TO_CHECK', []); else delete row.hold;
+            changed = true;
+          }
+        } else if (!(current && row.hold && row.hold.reason === reason && JSON.stringify(row.hold.with) === beside)) {
+          reopenHeld(row, reason, JSON.parse(beside)); changed = true;
+        }
+        if (lines.length && !/^user/.test(String(row.section || ''))) row.section = sectionIdOf(lines[lines.length - 1]);
+        if (lines.some((l) => l.occurrence && l.occurrence.section_uncertain)) row.section_uncertain = true; else delete row.section_uncertain;
+        if (row.section_uncertain && !unsure) changed = true;
+        if (several || (row.section_uncertain && !unsure && row.assigned_by !== 'LINE' && !/^user/.test(String(row.section || '')))) {
+          reopenPlace(row); changed = true;
+        }
       }
-      return rows;
+      const known = new Set(current ? (saved.droppedIds || []).map(String) : []);
+      for (const id of Array.from(state.parsed.keys()).filter((k) => free.has(k) && !known.has(k))) {
+        const row = singleRow(state.parsed.get(id), id);
+        if (!row.hold) row.hold = { reason: 'NOT_IN_SAVED_LIST', with: [], counted: false };
+        state.rows.push(row); changed = true;
+      }
+      state.droppedIds = Array.from(known).filter((k) => free.has(k));
+      state.droppedLines = state.droppedIds.length;
+      return changed;
     }
 
-    // ---- STRUCTURE: THE TOOL PROPOSES, THE HUMAN ASSERTS -----------------------------------
-    // This tool computes ONE roof from ONE EagleView XML. If the estimate also covers a detached
-    // garage, those lines have an APPROVED side and NO REQUIRED side — comparing them would have the
-    // tool asserting a gap it cannot justify, the exact failure avoided everywhere else (non-roof
-    // items stay out of the registry). So the roof structure must be NAMED, and only when there is
-    // genuinely something to choose.
+    // ---- BUILDINGS, SECTIONS AND WHAT IS OUTSIDE THIS ANALYSIS -------------------------------
+    // FRAME IMPFIX1 / IMPFIX2 (Owner decisions 1-3). Separate things, never read as one another:
+    //   source[].heading     the estimate's own heading above the line. Evidence. Never a building.
+    //   section              which run of lines the row belongs to (or a group the user made). Never decided by the heading text.
+    //   structure            a building of the MEASUREMENT, set only by the user (structure_basis 'USER').
+    //   disposition 'outside'  the line is for a structure that was not measured, named by the user (outside_name). Not "not roof",
+    //                        not a carrier exclusion, not unresolved, and not a measured building that was left out of the scope.
+    //   assigned_by          'SECTION' (follows its section's choice) or 'LINE' (set on its own; a section choice leaves it alone).
+    //   previous_structure   what an older saved claim held in `structure`: a heading or an id, it cannot be told which. Shown only.
+    // Names, order, ids and measured area are hints. The engine checks every line again (manual_carrier_entry).
+    // A row with no confirmed building is sent as DEFAULT_STRUCTURE, which the engine accepts only on a one-building measurement.
     const DEFAULT_STRUCTURE = 'roof';
+    const OUTSIDE = 'outside';
 
-    function detectedStructures() {
-      const seen = [];
+    // The measurement's inventory: every building and its roof facet count, from the confirmed declaration (validated against the
+    // XML by the engine). '' = facets the measurement puts in no named building. An older session has no declaration: the XML's own
+    // ROOF blocks are counted. Area is the engine layout's facet areas, shown only when they are this measurement's own.
+    let _inventory = null;
+    function inventory() {
+      if (_inventory) return _inventory;
+      const claim = readClaimState() || {};
+      const xml = String(claim.xmlText || '');
+      const counts = new Map(), area = new Map();
+      let areaNote = '';                                     // FRAME IMPFIX3: why measured areas are missing, when it can be told
+      const add = (m, k, n) => m.set(k, (m.get(k) || 0) + n);
+      const config = claim.uiSelection && claim.uiSelection.project_config;
+      const declared = config && config.source && config.source.facet_structures;
+      if (declared && typeof declared === 'object') {
+        for (const sid of Object.values(declared)) add(counts, String(sid || ''), 1);
+      } else {
+        const facets = (text) => (text.match(/<FACE\b[^>]*\btype="ROOF"/g) || []).length;
+        let named = 0, m;
+        const roofRe = /<ROOF\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/ROOF>/g;
+        while ((m = roofRe.exec(xml)) !== null) { const n = facets(m[2]); if (n) { add(counts, m[1], n); named += n; } }
+        if (facets(xml) > named) add(counts, '', facets(xml) - named);
+      }
+      try {
+        const payload = JSON.parse(sessionStorage.getItem('woodShakeWorkbench.page2Payload') || 'null');
+        if (xml && payload && typeof payload.xmlText === 'string' && payload.xmlText !== xml) {
+          areaNote = 'Measured areas are not shown: page 1 now holds a different roof measurement than the scope confirmed on page 2. '
+            + 'Go back to the scope page and press Continue again.';
+        }
+        const list = payload && payload.xmlText === xml && payload.roofData && payload.roofData.facets;
+        if (Array.isArray(list) && list.every((f) => typeof f.area_SF === 'number' && Number.isFinite(f.area_SF))) {
+          const seen = new Map();
+          for (const f of list) { add(seen, String(f.structure_id || ''), 1); add(area, String(f.structure_id || ''), f.area_SF); }
+          if (seen.size !== counts.size || Array.from(counts).some(([k, n]) => seen.get(k) !== n)) {
+            area.clear();
+            areaNote = 'Measured areas are not shown: the stored roof layout does not match the buildings of the confirmed scope. Choose the '
+              + 'roof file again on page 1, then confirm the scope again.';
+          }
+        }
+      } catch (_e) { area.clear(); }
+      _inventory = { counts: counts, area: area, areaNote: areaNote };
+      return _inventory;
+    }
+
+    // FRAME IMPFIX6: the project's own identity of the measurement text, from the confirmed scope. The same building ids and facet counts on
+    // another roof do not have it. Absent in a session begun before projects were declared.
+    let _measurementId;                                      // read once: this page is loaded for one scope (pageIsStale)
+    const measurementId = () => {
+      if (_measurementId !== undefined) return _measurementId;
+      const claim = readClaimState() || {};
+      const source = ((claim.uiSelection || {}).project_config || {}).source || {};
+      _measurementId = typeof source.record_id === 'string' && /^sha256:[0-9a-f]{64}$/.test(source.record_id) ? source.record_id : null;
+      return _measurementId;
+    };
+    const measured = () => ({ roof_inventory: inventoryStamp(), ...(measurementId() ? { measurement_id: measurementId() } : {}) });
+
+    // The buildings the user can choose. One unnamed roof is offered as itself; an unnamed part beside named buildings is not.
+    function measuredBuildings() {
+      const inv = inventory();
+      const say = (sid) => inv.counts.get(sid) + ' facets, ' + (inv.area.has(sid)
+        ? Math.round(inv.area.get(sid)).toLocaleString('en-US') + ' SF measured roof area' : 'measured area not available');
+      if (inv.counts.size === 1 && inv.counts.has('')) return [{ key: DEFAULT_STRUCTURE, label: 'The measured roof — ' + say('') }];
+      const inReport = reportNames();
+      return Array.from(inv.counts.keys()).filter(Boolean).map((sid) => ({ key: sid,
+        label: sid + (inReport.has(sid) ? ' (' + inReport.get(sid) + ' in the report)' : '') + ' — ' + say(sid) }));
+    }
+    const severalBuildings = () => inventory().counts.size > 1;
+    // FRAME IMPFIX6: what the report calls each building, shown beside its id so the estimator can match the two. The report's own words come
+    // from the engine (manual_carrier_entry.building_labels); this is the same rule: every measured building, by trailing number, then text.
+    function reportNames() {
+      const ids = Array.from(inventory().counts.keys()).filter(Boolean);
+      const order = (s) => { const m = /([0-9]{1,15})$/.exec(s); return m ? [0, Number(m[1]), s] : [1, 0, s]; };
+      const letters = (n) => { let out = ''; for (n += 1; n; n = Math.floor((n - 1) / 26)) out = String.fromCharCode(65 + ((n - 1) % 26)) + out; return out; };
+      ids.sort((a, b) => { const x = order(a), y = order(b); return x[0] - y[0] || x[1] - y[1] || (x[2] < y[2] ? -1 : x[2] > y[2] ? 1 : 0); });
+      return new Map(severalBuildings() ? ids.map((s, i) => [s, 'Building ' + letters(i)]) : []);
+    }
+    const inventoryStamp = () => JSON.stringify(Array.from(inventory().counts));
+
+    const isHandAdded = (row) => Array.isArray(row.source) && row.source.length === 0;
+    const isImported = (row) => Array.isArray(row.source) && row.source.length > 0;
+    const sourceHeading = (row) => {
+      const s = Array.isArray(row.source) ? row.source.find((x) => x && x.heading) : null;
+      return s ? String(s.heading) : '';
+    };
+    const headingOf = (row) => sourceHeading(row) || (row.previous_structure ? String(row.previous_structure) : '');
+    const isNonRoof = (row) => (row.disposition === 'exterior' || row.disposition === 'interior') && Boolean(row.disposition_asserted);
+    const isConfirmed = (row) => Boolean(row.structure) && row.structure_basis === 'USER'
+      && measuredBuildings().some((o) => o.key === row.structure);
+
+    // On a one-building roof: does the estimate name anything that is not confirmed as that building?
+    function otherStructures(key) {
+      return state.rows.some((r) => {
+        if (r.disposition === OUTSIDE) return true;
+        const h = headingOf(r);
+        return Boolean(h) && h !== key && !isNonRoof(r) && r.disposition !== LEFT_OUT && !(r.in_scope && isConfirmed(r));
+      });
+    }
+
+    // 'NA' not compared | 'CONFIRMED' by the user | 'SOLE' the only building and nothing else is named | 'ASK'
+    function buildingState(row) {
+      if (!row.in_scope) return 'NA';
+      const b = measuredBuildings();
+      if (isConfirmed(row)) return 'CONFIRMED';
+      if (severalBuildings() || b.length !== 1 || row.building_review) return 'ASK';
+      if (row.section_uncertain) return 'ASK';                 // FRAME IMPFIX9 (A5): the numbering starts again under the same heading
+      const h = headingOf(row);
+      if (h && h !== b[0].key) return 'ASK';
+      if (!h && !isHandAdded(row) && otherStructures(b[0].key)) return 'ASK';
+      return 'SOLE';
+    }
+
+    // A heading that is exactly a building's id is pointed out, never applied. One saved for another roof is not even pointed out.
+    function suggestedBuilding(row) {
+      const h = sourceHeading(row) || (row.building_review ? '' : headingOf(row));
+      const hit = measuredBuildings().filter((o) => o.key === h);
+      return hit.length === 1 ? hit[0].key : '';
+    }
+
+    // Older rows have no section: they are grouped by the heading they carry. Hand-added rows belong to no section.
+    const sectionKey = (row) => row.section ? String(row.section) : (isHandAdded(row) ? '' : 'old:' + headingOf(row));
+    const followsSection = (row) => row.assigned_by !== 'LINE' && !isNonRoof(row) && row.disposition !== LEFT_OUT;
+
+    function sections() {
+      const out = new Map();
       for (const r of state.rows) {
-        const sid = r.structure || null;
-        if (sid && !seen.includes(sid)) seen.push(sid);
+        const k = sectionKey(r);
+        if (!k) continue;
+        if (!out.has(k)) out.set(k, { key: k, rows: [] });
+        out.get(k).rows.push(r);
       }
-      return seen;
+      const list = Array.from(out.values());
+      for (const s of list) s.heading = Array.from(new Set(s.rows.map(headingOf))).filter(Boolean).join(' / ');
+      for (const s of list) {
+        const same = list.filter((x) => x.heading === s.heading);
+        s.title = (s.heading ? '\u201c' + s.heading + '\u201d' : 'No heading') + (same.length > 1 ? ` (${same.indexOf(s) + 1} of ${same.length})` : '');
+        const n = s.rows.map((r) => String(r.label));
+        s.lines = n.length > 12 ? n.slice(0, 11).join(', ') + ' … ' + n[n.length - 1] : n.join(', ');
+      }
+      return list;
     }
 
-    // v84: the buildings the GEOMETRY defines — the <ROOF id> blocks and their ROOF-face counts, parsed
-    // synchronously from the claim XML (a cheap regex, no bridge import). These are what a carrier line
-    // is MAPPED TO: the per-line selector offers them, so assigning a line to a building IS the XML->
-    // carrier mapping — set by the user, never guessed by the tool.
-    function xmlStructures() {
-      const claim = readClaimState();
-      const xml = String((claim && claim.xmlText) || '');
-      if (!xml) return [];
-      const out = [];
-      const roofRe = /<ROOF\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/ROOF>/g;
-      let m;
-      while ((m = roofRe.exec(xml)) !== null) {
-        const sid = m[1];
-        const faces = (m[2].match(/<FACE\b[^>]*\btype="ROOF"/g) || []).length;
-        out.push({ sid: sid, label: faces ? (sid + ' — ' + faces + ' facets') : sid });
-      }
-      return out;
+    // What a section's own rows say: {building} | {outside} | null (open, or its rows differ). Read from the rows, never stored apart.
+    function sectionChoice(sec) {
+      const all = sec.rows.filter(followsSection), settled = all.filter((r) => !isHeld(r));
+      const rows = settled.length ? settled : all;         // FRAME IMPFIX10: a held line does not speak for its section
+      if (!rows.length) return null;
+      const first = rows[0];
+      if (rows.every((r) => r.disposition === OUTSIDE && r.outside_name === first.outside_name)) return { outside: first.outside_name };
+      if (rows.every((r) => r.disposition !== OUTSIDE && isConfirmed(r) && r.structure === first.structure)) return { building: first.structure };
+      return null;
     }
 
-    // A mapping decision exists when the geometry has more than one building, OR the estimate names more
-    // than one. ONE building on both sides -> NOTHING TO DECIDE, no friction on the common case.
-    function structureChoiceRequired() {
-      return xmlStructures().length > 1 || detectedStructures().length > 1;
+    function assignBuilding(row, key, by) {
+      delete row.recheck;                             // FRAME IMPFIX10: asked and answered (or cleared by the user)
+      if (row.disposition === OUTSIDE) leaveOutside(row);
+      if (measuredBuildings().some((o) => o.key === key)) {
+        row.structure = key; row.structure_basis = 'USER'; delete row.building_review;
+        row.assigned_by = by || 'LINE';
+      } else { row.structure = null; delete row.structure_basis; delete row.assigned_by; }
+      pjClear(row, true);                             // FRAME AP-04b r1b: a verified size belongs to the row as it was
+    }
+
+    // Outside this analysis: the line, its category, its activity and its own words are all kept; it is only not compared.
+    function setOutside(row, name, by) {
+      delete row.recheck;                             // FRAME IMPFIX10
+      if (row.disposition !== OUTSIDE) {
+        row.before_outside = { disposition: row.disposition, disposition_asserted: Boolean(row.disposition_asserted),
+          ...(isConfirmed(row) ? { structure: row.structure } : {}) };
+      }
+      row.disposition = OUTSIDE; row.disposition_asserted = true; row.in_scope = false;
+      row.outside_name = name; row.assigned_by = by || 'LINE';
+      row.structure = null; delete row.structure_basis;      // a pending roof review stays pending if the line comes back
+      for (const k of PJ_KEYS) delete row[k];
+    }
+
+    function leaveOutside(row) {
+      const was = row.before_outside || {};
+      row.disposition = ['in_scope', 'undecided', 'exterior', 'interior'].includes(was.disposition) ? was.disposition
+        : (row.category ? 'in_scope' : 'undecided');
+      row.disposition_asserted = Boolean(was.disposition_asserted);
+      row.in_scope = row.disposition === 'in_scope';
+      if (was.structure && measuredBuildings().some((o) => o.key === was.structure)) { row.structure = was.structure; row.structure_basis = 'USER'; }
+      delete row.outside_name; delete row.before_outside; delete row.assigned_by;
+    }
+
+    const cleanName = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    function outsideNameProblem(name) {
+      if (!name) return 'Enter the name of the structure.';
+      if (measuredBuildings().some((o) => o.key.toLowerCase() === name.toLowerCase())) {
+        return 'That is a measured building. Choose it as the building instead.';
+      }
+      if (Array.from(reportNames().values()).some((n) => n.toLowerCase() === name.toLowerCase())) {          // FRAME IMPFIX6
+        return 'The report uses that name for a measured building. Enter another name.';
+      }
+      return '';
+    }
+
+    // The rows a choice applies to: one line, the ticked lines, or the lines that follow a section.
+    // FRAME IMPFIX10: held lines are left as they are by a section or ticked-line choice; `skipped` says how many.
+    function targetRows(target) {
+      const group = (rows, by) => ({ rows: rows.filter((r) => !isHeld(r)), by: by, skipped: rows.filter(isHeld).length });
+      if (target === 'sel') return group(state.rows.filter((r) => state.selected.has(r.id)), 'LINE');
+      if (target.startsWith('row:')) return { rows: state.rows.filter((r) => r.id === target.slice(4)), by: 'LINE' };
+      const sec = sections().find((s) => 'sec:' + s.key === target);
+      return group(sec ? sec.rows.filter(followsSection) : [], 'SECTION');
+    }
+
+    function choiceOptions(current) {
+      return measuredBuildings().map((o) => `<option value="b:${escapeHtml(o.key)}"${current && current.building === o.key ? ' selected' : ''}>`
+        + `${escapeHtml(o.label)}</option>`).join('')
+        + `<option value="outside"${current && current.outside ? ' selected' : ''}>`
+        + `${current && current.outside ? 'Outside this analysis: ' + escapeHtml(current.outside) : 'Outside this analysis (structure not measured)…'}</option>`;
+    }
+
+    function outsideForm(target) {
+      const ask = state.outsideAsk;
+      if (!ask || ask.target !== target) return '';
+      return `<div class="outsideform">Name of the structure outside this analysis: `
+        + `<input class="outsidename" maxlength="80" value="${escapeHtml(ask.name)}" aria-label="Structure name" /> `
+        + `<button class="btn small" data-outside="ok" type="button">Confirm</button> `
+        + `<button class="btn small" data-outside="cancel" type="button">Cancel</button>`
+        + `${ask.problem ? '<div class="flagmsg">' + escapeHtml(ask.problem) + '</div>' : ''}`
+        + '<div class="line-meta">Its lines are kept but not compared. The report names the structure once, without its lines.</div></div>';
+    }
+
+    // One handler for every "which building?" list and for the outside form (sections, ticked lines, single lines).
+    function wireChoices(host) {
+      host.querySelectorAll('select.choice').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const target = sel.dataset.target;
+          if (sel.value === 'outside') {
+            const first = targetRows(target).rows[0];
+            state.outsideAsk = { target: target, name: first ? (first.outside_name || headingOf(first)) : '' };
+          } else {
+            state.outsideAsk = null;
+            const hit = targetRows(target);
+            const key = sel.value.startsWith('b:') ? sel.value.slice(2) : '';
+            if (key || target.startsWith('row:')) for (const r of hit.rows) assignBuilding(r, key, hit.by);
+            state.heldSkipped = key ? (hit.skipped || 0) : 0;
+            if (target === 'sel') state.selected.clear();
+          }
+          renderRows(); updateSummary();
+        });
+      });
+      host.querySelectorAll('input.outsidename').forEach((el) => {
+        el.addEventListener('input', () => { if (state.outsideAsk) state.outsideAsk.name = el.value; });
+      });
+      host.querySelectorAll('button[data-outside]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const ask = state.outsideAsk;
+          if (!ask) return;
+          if (b.dataset.outside === 'cancel') { state.outsideAsk = null; renderRows(); updateSummary(); return; }
+          const name = cleanName(ask.name);
+          ask.problem = outsideNameProblem(name);
+          if (!ask.problem) {
+            const hit = targetRows(ask.target);
+            for (const r of hit.rows) setOutside(r, name, hit.by);
+            state.heldSkipped = hit.skipped || 0;
+            if (ask.target === 'sel') state.selected.clear();
+            state.outsideAsk = null;
+          }
+          renderRows(); updateSummary();
+        });
+      });
     }
 
     function structureProblems() {
-      if (!structureChoiceRequired()) return [];
-      const out = [];
-      const buildings = xmlStructures().map((o) => o.sid);
-      const names = buildings.length ? buildings : detectedStructures();
-      const unassigned = state.rows.filter((r) => r.in_scope && !r.structure);
-      if (unassigned.length) {
-        out.push(`${unassigned.length} in-scope line${unassigned.length === 1 ? '' : 's'} `
-          + `need${unassigned.length === 1 ? 's' : ''} a building: this roof has `
-          + `${names.length} buildings (${names.join(', ')}), so each line must say which `
-          + 'one it belongs to.');
+      const open = state.rows.filter((r) => buildingState(r) === 'ASK' && !isHeld(r));   // FRAME IMPFIX10: a held line is not compared yet
+      if (!open.length) return [];
+      if (!measuredBuildings().length) {
+        return ['The buildings of the roof measurement could not be read, so carrier lines cannot be matched to one. Go back to the '
+          + 'scope page and press Continue again.'];
       }
-      // v84: the global "which structure do the measurements represent" gate is GONE. The comparison
-      // set is what the USER scoped, resolved per building from the per-line assignment above — there is
-      // no single structure to name, so nothing here forces that choice.
-      return out;
+      return [`${open.length} in-scope line${open.length === 1 ? '' : 's'} `
+        + `need${open.length === 1 ? 's' : ''} a confirmed building. If a line is for a structure that was not measured, choose `
+        + '"Outside this analysis" and name it. Do not mark a roof line as not roof.'];
+    }
+
+    // ---- ROW IDENTITY AND SOURCE -------------------------------------------------------------
+    // FRAME IMPFIX1: one id per row, never reused while the page or its saved confirmation remembers the counter.
+    function newRowId() {
+      let id;
+      do { id = 'r' + (state.nextId++); } while (state.rows.some((r) => String(r.id) === id));
+      return id;
+    }
+
+    // Hand-added lines are numbered M1, M2 … so they never look like a line number of the estimate.
+    function newManualLabel() {
+      for (const r of state.rows) {
+        const m = /^M(\d+)$/.exec(String(r.label));
+        if (m) state.manualSeq = Math.max(state.manualSeq, Number(m[1]));
+      }
+      state.manualSeq += 1;
+      return 'M' + state.manualSeq;
+    }
+
+    // One imported line exactly as first read. Written once, on import; no edit, category change or save writes to it.
+    // row.source: [one or more of these] = imported; [] = added by hand; absent = saved before this was recorded (not known).
+    function sourceOf(l, id) {                             // FRAME IMPFIX2: id = its place in the estimate; line numbers can repeat
+      return { id: id, line: String(l.n), description: String(l.description || ''), heading: l.suggested_structure_id || null,
+               qty: Number(l.qty), unit: l.unit, op: l.suggested_operation || null, basis: l.suggested_operation_basis || null,
+               page: l.occurrence ? l.occurrence.page : null, raw: l.occurrence ? String(l.occurrence.raw || '') : '' };      // FRAME IMPFIX9
+    }
+
+    // FRAME IMPFIX7 (Q-01): what this visit's own reading of the estimate returned. A saved list is checked against it; a saved list never
+    // vouches for itself. FRAME IMPFIX8 (H1): the parser says which numbered lines it could not list and where the numbers break, in the
+    // estimate's own order. Header fields it did not find say nothing about the lines.
+    const sourceKey = (s) => JSON.stringify([String(s.line), String(s.description), s.heading || null, Number(s.qty), s.unit]);
+    function noteReading(A) {
+      const lines = A.lines || [], said = A.reading || {};
+      state.parsed = new Map(lines.map((l, i) => [sourceIdOf(l, i), l]));                                       // FRAME IMPFIX9
+      state.readSources = new Map(Array.from(state.parsed).map(([id, l]) => [id, sourceKey(sourceOf(l, id))]));
+      state.numbersRun = Array.isArray(said.number_gaps) && said.number_gaps.length === 0;
+      state.unread = !Array.isArray(said.unread_lines) ? null
+        : said.unread_lines.map((u) => ({ ref: String(u.ref), line: String(u.n), reason: String(u.reason), description: String(u.description || '') }));
+    }
+    // Was any line of this estimate read? With none, nothing here can be a review of it, whatever was typed in.
+    const anyLineRead = () => Boolean(state.readSources && state.readSources.size > 0);
+    // Is every line that was read in the list, once, with the content it was read with? true; false = a line that was read is not in the
+    // list; null = not known: a row saved before sources and their references were recorded cannot be matched to a line, and one with
+    // other content is not the line read now. Rows added by hand are not lines of the estimate and are looked at apart.
+    function readLinesAllListed() {
+      if (!anyLineRead() || state.rows.some((r) => !Array.isArray(r.source) || r.source.some((s) => !s || !s.id))) return null;
+      const listed = state.rows.flatMap((r) => r.source), ids = new Set(listed.map((s) => s.id));
+      if (Array.from(state.readSources.keys()).some((id) => !ids.has(id))) return false;
+      return listed.length === state.readSources.size && listed.every((s) => state.readSources.get(s.id) === sourceKey(s)) ? true : null;
+    }
+
+    function sourceHtml(row) {
+      if (isHandAdded(row)) return '<div class="pairnote">Added by hand. This line is not from the estimate.</div>';
+      const src = Array.isArray(row.source) ? row.source : [];
+      if (!src.length) {                                   // FRAME IMPFIX2: saved before sources were recorded; nothing is claimed
+        return row.earlier ? '<div class="pairnote">Changed here. When this claim was opened it read: \u201c' + escapeHtml(row.earlier.desc)
+          + '\u201d, ' + escapeHtml(Number(row.earlier.qty).toFixed(2)) + ' ' + escapeHtml(row.earlier.unit) + '.</div>' : '';
+      }
+      const changed = src.length > 1 ? !row.pair_note
+        : (src[0].description !== row.desc || Number(src[0].qty) !== Number(row.qty) || src[0].unit !== row.unit);
+      if (!changed) return '';
+      return '<div class="pairnote">Your interpretation is shown. The estimate says: ' + src.map((s) => 'line ' + escapeHtml(s.line) + ', \u201c'
+        + escapeHtml(s.description) + '\u201d, ' + escapeHtml(Number(s.qty).toFixed(2)) + ' ' + escapeHtml(s.unit)
+        + (s.heading ? ', under \u201c' + escapeHtml(s.heading) + '\u201d' : '')).join('; ') + '.</div>';
+    }
+
+    // Saved rows made safe to edit: every id present and unique (an older claim can hold the same id twice), and a building kept
+    // only when the user confirmed it and it is on THIS roof. Nothing missing is filled in.
+    // FRAME IMPFIX2 (Owner decision 5): on another measurement every building, section choice and outside-analysis choice is undone
+    // and asked again. Categories, activities, corrected quantities and "not roof" decisions are about the estimate and stay.
+    function restoredRows(list, otherRoof, savedNext) {
+      let top = 0;
+      for (const r of list) { const m = /^r(\d+)$/.exec(String(r.id)); if (m) top = Math.max(top, Number(m[1])); }
+      state.nextId = Math.max(state.nextId, top + 1, Number.isSafeInteger(savedNext) ? savedNext : 0);
+      const used = new Set();
+      const keys = measuredBuildings().map((o) => o.key);
+      return list.map((r) => {
+        const row = { ...r };
+        const id = (typeof row.id === 'string' || typeof row.id === 'number') ? String(row.id) : '';
+        row.id = (id && !used.has(id)) ? id : 'r' + (state.nextId++);
+        used.add(row.id);
+        if (otherRoof && row.disposition === OUTSIDE) leaveOutside(row);
+        if (otherRoof) { delete row.assigned_by; delete row.recheck; }          // FRAME IMPFIX10: every choice is asked again anyway
+        if (row.disposition === OUTSIDE) return row;
+        if (otherRoof || row.structure_basis !== 'USER' || !keys.includes(row.structure)) {
+          if (row.structure && !Array.isArray(row.source) && !row.previous_structure) row.previous_structure = String(row.structure);
+          row.structure = null;
+          delete row.structure_basis;
+        }
+        if (otherRoof) row.building_review = true;
+        return row;
+      });
     }
 
     function showBanner(kind, html) {
@@ -520,8 +1210,16 @@
 
     async function load() {
       const claim = readClaimState();
+      state.basis = sessionBasis();                                      // FRAME IMPFIX2 / IMPFIX3
+      state.noClaim = !claim;
       const text = (claim && claim.estimateText) || '';
       state.estimateAttached = Boolean(claim && claim.carrierEstimatePresent);
+
+      // FRAME IMPFIX1: which measurement is this? One implementation, in the claim codec. The page is drawn first; if the codec
+      // cannot be read, Continue stays off and says so (a confirmation that names no roof could be reused for another one).
+      renderClaim(); renderRows(); updateSummary();
+      try { state.roofKey = (await import('./claim_codec.js')).roofKeyOf((claim && claim.xmlText) || ''); }
+      catch (_e) { state.roofKey = null; }
 
       // NO CARRIER ESTIMATE AT ALL — page 3 STILL RUNS. It is the only place claim information is ever
       // collected, and the report mode is a consequence of the DATA (are there in-scope lines?), never
@@ -537,6 +1235,7 @@
         renderClaim(); renderRows(); updateSummary();
         loadUnitList();   // v73 DEFECT 2: derive the hand-entry unit dropdown from the parser
         loadCategorySurfaces();   // FRAME ARC-06a (B3): the picker's ids and labels, from the engine
+        loadPipeJackScope();      // FRAME AP-04b r1b
         return;
       }
 
@@ -565,6 +1264,7 @@
           state.claim[k] = (v === null || v === undefined) ? '' : String(v);
         }
         state.rows = rowsFromLayerA(A.lines || []);
+        noteReading(A);                                      // FRAME IMPFIX7 (Q-01): before any saved list replaces these rows
 
         const notesHtml = state.notes.length
           ? '<ul>' + state.notes.map((n) => '<li>' + escapeHtml(n) + '</li>').join('') + '</ul>' : '';
@@ -595,12 +1295,15 @@
       }
       restorePriorConfirmation();
       renderClaim(); renderRows(); updateSummary();
+      loadPipeJackScope();        // FRAME AP-04b r1b: after the rows are final (parsed, then any restored confirmation)
     }
 
     // Back-nav from page 4: prefer what the user already confirmed.
     function restorePriorConfirmation() {
       try {
+        if (pageIsStale()) return;                         // FRAME IMPFIX3: the claim changed while this page loaded; Continue says so
         const raw = sessionStorage.getItem('woodShakeWorkbench.carrierConfirmation');
+        state.confirmationRaw = raw;
         const saved = raw ? JSON.parse(raw) : null;
         if (!saved || !saved.claim) return;
         // v68: only restore a confirmation that belongs to THIS claim. A snapshot from a previous claim
@@ -608,13 +1311,29 @@
         // and the freshly-parsed fields (blank where the estimate gave nothing) stand — which is exactly
         // what the "not found in the file" banner promises.
         if (saved.claimKey !== claimSignature()) return;
+        // FRAME IMPFIX1 / IMPFIX2 (Owner decision 5): the same estimate is not the same ROOF. A confirmation made for another
+        // measurement keeps the typed claim details and carrier corrections for review, with every building and outside-analysis
+        // choice undone. Page 1 marks it (roofReview) when the user confirms a replacement on the same claim, so returning to an
+        // earlier file, or a file with the same building ids, is reviewed again too. With no estimate text only that mark ties it to
+        // this claim; without it, it is not used. An older confirmation names no roof and is taken as this one's unless marked.
+        const sameRoof = saved.roofReview !== true && (typeof saved.roofKey !== 'string' || saved.roofKey === state.roofKey);
+        const now = readClaimState();
+        if (!sameRoof && saved.roofReview !== true && !String((now && now.estimateText) || '').trim()) return;
+        state.roofChanged = !sameRoof;
         state.claim = { ...state.claim, ...saved.claim };
-        state.noComparison = Boolean(saved.noComparison);
-        // The asserted roof structure must survive back-nav from page 4, or the user is asked again.
-        if (saved.roofStructure) state.roofStructure = saved.roofStructure;
+        state.noComparison = sameRoof && Boolean(saved.noComparison);
+        if (Number.isSafeInteger(saved.droppedLines) && saved.droppedLines > 0) state.droppedLines = saved.droppedLines;      // IMPFIX5
+        // FRAME IMPFIX7 (Q-01): kept, so it is not asked twice, only while the estimate reads as it did when the user said it
+        // FRAME IMPFIX8 (H1): ... and only if every unread line shown now was already known then. Earlier saves knew of none.
+        const known = ((saved.reading && saved.reading.unread) || []).map((u) => u.ref);
+        const sameReading = (!saved.reading || saved.reading.lines === (state.readSources ? state.readSources.size : 0))
+          && (state.numbersRun || Boolean(saved.reading)) && (state.unread || []).every((u) => known.includes(u.ref));
+        state.wholeChecked = sameRoof && sameReading && Boolean(saved.review && saved.review.basis === 'USER_CHECKED_WHOLE_ESTIMATE');
+        if (sameRoof && saved.roofStructure) state.roofStructure = saved.roofStructure;
+        if (Number.isSafeInteger(saved.manualSeq) && saved.manualSeq > state.manualSeq) state.manualSeq = saved.manualSeq;
         if (Array.isArray(saved.displayRows) && saved.displayRows.length) {
-          state.rows = saved.displayRows;
-          state.nextId = state.rows.length + 1;
+          state.rows = restoredRows(saved.displayRows, !sameRoof, saved.nextId);
+          if (matchSavedRows(saved)) state.wholeChecked = false;               // FRAME IMPFIX9
         }
       } catch (_e) { /* fresh */ }
     }
@@ -656,28 +1375,190 @@
     }
 
     function categoryHtml(row) {
+      if (row.disposition === OUTSIDE) return '';          // FRAME IMPFIX2: kept, and shown as outside this analysis
       if (row.category) return `<span class="cat">→ ${escapeHtml(catLabel(row.category))}</span>`;
       if (row.needs_mapping) return `<span class="cat none">→ needs a category</span>`;
       return `<span class="cat none">→ (not roof)</span>`;
     }
 
+
+    // ===================== FRAME AP-04b r1b (C1): WHAT SIZE DOES THIS CARRIER PIPE-JACK LINE COVER? =====================
+    // Owner, 2026-11-18: "Frame should not automatically agree the items match. That would have to be confirmed and
+    // labeled by the user in page 3." A carrier "pipe jack" line and a matching EA count never prove that the carrier
+    // paid for the 6 in or 8 in jack page 2 requires. So, ONLY when page 2's confirmed selection holds a repaired 6 in or
+    // 8 in jack, every in-scope PIPE_JACK_FLASH line asks which size it actually covers. The answer counts only when:
+    //   * a size is chosen (default "Not specified / cannot verify"),
+    //   * for a line of more than one EA, the user confirms EVERY unit on it is that size (no splitting, no allocating),
+    //   * and the user separately asserts it was verified from the carrier's estimate or item details.
+    // The assertion is BOUND (pipeJackBinding, computed by the engine) to this row exactly as written and to page 2's
+    // confirmed pipe-jack facts. Any edit to the row, or any change on page 2, makes it stale: it is cleared here, and
+    // the engine — which recomputes the binding from the selection the report is built from — ignores it anyway. The
+    // carrier's own text is never changed. An unverified line is allowed through Continue: the report holds the sized
+    // jack as "pipe-jack size unverified — review", never as agreement and never as "not present".
+    const PJ_SIZES = [['UNSPECIFIED', 'Not specified / cannot verify'], ['GENERIC', 'Generic pipe jack'],
+                      ['PIPE_6', '6-inch pipe jack'], ['PIPE_8', '8-inch pipe jack']];
+    const PJ_WORD = { GENERIC: 'generic pipe jack', PIPE_6: '6-inch pipe jack', PIPE_8: '8-inch pipe jack' };
+    const PJ_KEYS = ['pipe_jack_size', 'pipe_jack_verified', 'pipe_jack_all_units', 'pipe_jack_binding'];
+
+    function pjApplies(row) {
+      return Boolean(state.pjRelevant && row && row.in_scope && row.category === 'PIPE_JACK_FLASH');
+    }
+
+    // Reopen the question: the size the user picked stays visible, but nothing is verified any more.
+    function pjClear(row, stale) {
+      if (!row) return;
+      const had = row.pipe_jack_verified === true;
+      delete row.pipe_jack_verified; delete row.pipe_jack_all_units; delete row.pipe_jack_binding;
+      if (stale && had) state.pjStale.add(row.id);
+    }
+
+    // The engine row a size assertion is bound to — the SAME fields engineRows() sends.
+    function pjEngineRow(r) {
+      return { category_id: r.category, qty: Number(r.qty), unit: r.unit, op: r.op || OP_UNKNOWN,
+               structure_id: r.structure || DEFAULT_STRUCTURE, estimate_id: 'manual_1', description: r.desc || '' };
+    }
+
+    function pjHtml(row) {
+      if (!pjApplies(row)) return '';
+      const size = row.pipe_jack_size || 'UNSPECIFIED';
+      const multi = Number(row.qty) > 1;
+      const allOk = !multi || row.pipe_jack_all_units === true;
+      const canVerify = size !== 'UNSPECIFIED' && allOk;
+      const verified = row.pipe_jack_verified === true && Boolean(row.pipe_jack_binding);
+      const opts = PJ_SIZES.map(([v, l]) => `<option value="${v}"${size === v ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('');
+      let status;
+      if (verified) {
+        status = `<div class="pjstate ok" data-pj-state="verified">Size user-verified: ${escapeHtml(PJ_WORD[size] || size)}`
+          + `${multi ? ` (all ${escapeHtml(Number(row.qty).toFixed(2))} ${escapeHtml(row.unit)})` : ''}. The carrier wrote: `
+          + `“${escapeHtml(row.desc || '')}”.</div>`;
+      } else if (state.pjStale.has(row.id)) {
+        status = '<div class="pjstate warn" data-pj-state="stale">This line or page 2 changed since its size was verified '
+          + '— verify it again; until then the report states that its equivalence cannot be established.</div>';
+      } else {
+        status = '<div class="pjstate warn" data-pj-state="unverified">Size not verified — the report will state that '
+          + 'the carrier line gives no diameter, so its equivalence to the sized jacks cannot be established.</div>';
+      }
+      return `<div class="pjsize" data-pj-row="${escapeHtml(row.id)}">
+        <div><strong>What size does this carrier line actually cover?</strong>
+          <select class="pjsel" data-id="${escapeHtml(row.id)}">${opts}</select></div>
+        ${multi ? `<label><input type="checkbox" class="pjall" data-id="${escapeHtml(row.id)}"${row.pipe_jack_all_units === true ? ' checked' : ''}${size === 'UNSPECIFIED' ? ' disabled' : ''} />
+          Every unit on this line (${escapeHtml(Number(row.qty).toFixed(2))} ${escapeHtml(row.unit)}) is this size. Mixed or unknown sizes: leave unticked — the line stays unverified.</label>` : ''}
+        <label><input type="checkbox" class="pjver" data-id="${escapeHtml(row.id)}"${verified ? ' checked' : ''}${canVerify ? '' : ' disabled'} />
+          I verified this size from the carrier’s estimate or item details.</label>
+        ${status}
+      </div>`;
+    }
+
+    function wirePj(host) {
+      host.querySelectorAll('select.pjsel').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const row = state.rows.find((r) => String(r.id) === String(sel.dataset.id));
+          if (!row) return;
+          row.pipe_jack_size = sel.value;            // choosing a size is NOT verifying it
+          pjClear(row, false);
+          state.pjStale.delete(row.id);
+          renderRows(); updateSummary();
+        });
+      });
+      host.querySelectorAll('input.pjall').forEach((box) => {
+        box.addEventListener('change', () => {
+          const row = state.rows.find((r) => String(r.id) === String(box.dataset.id));
+          if (!row) return;
+          pjClear(row, false);
+          if (box.checked) row.pipe_jack_all_units = true;
+          renderRows(); updateSummary();
+        });
+      });
+      host.querySelectorAll('input.pjver').forEach((box) => {
+        box.addEventListener('change', async () => {
+          const row = state.rows.find((r) => String(r.id) === String(box.dataset.id));
+          if (!row) return;
+          if (!box.checked) { pjClear(row, false); renderRows(); updateSummary(); return; }
+          const size = row.pipe_jack_size || 'UNSPECIFIED';
+          if (size === 'UNSPECIFIED' || (Number(row.qty) > 1 && row.pipe_jack_all_units !== true)) {
+            box.checked = false; return;
+          }
+          box.disabled = true;
+          const claim = readClaimState();
+          try {
+            const b = await pipeJackBinding((claim && claim.xmlText) || '', (claim && claim.uiSelection) || {}, pjEngineRow(row));
+            if (typeof b !== 'string' || !/^pjv1:[0-9a-f]{32}$/.test(b)) throw new Error('no binding');
+            if ((row.pipe_jack_size || 'UNSPECIFIED') !== size) return;   // changed while the engine answered
+            row.pipe_jack_verified = true;
+            row.pipe_jack_binding = b;
+            if (Number(row.qty) <= 1) delete row.pipe_jack_all_units;
+            state.pjStale.delete(row.id);
+          } catch (_e) {
+            pjClear(row, false);                     // the engine could not bind it: it stays unverified
+          }
+          renderRows(); updateSummary();
+        });
+      });
+    }
+
+    // On load / restore: is the question relevant, and is every earlier verification still bound to THIS row and
+    // THIS page-2 selection? A stale one is cleared and the line says so.
+    let _pjToken = 0;
+    async function loadPipeJackScope() {
+      const token = ++_pjToken;
+      const claim = readClaimState();
+      let relevant = false;
+      try {
+        await ready();
+        const s = await pipeJackScope((claim && claim.xmlText) || '', (claim && claim.uiSelection) || {});
+        relevant = Boolean(s && s.relevant === true);
+      } catch (_e) { relevant = false; }
+      if (token !== _pjToken) return;
+      state.pjRelevant = relevant;
+      document.body.setAttribute('data-pipe-jack-size', relevant ? 'relevant' : 'not-relevant');
+      for (const row of state.rows) {
+        if (row.pipe_jack_verified !== true) continue;
+        let ok = false;
+        try {
+          const b = await pipeJackBinding((claim && claim.xmlText) || '', (claim && claim.uiSelection) || {}, pjEngineRow(row));
+          ok = (b === row.pipe_jack_binding);
+        } catch (_e) { ok = false; }
+        if (token !== _pjToken) return;
+        if (!ok) pjClear(row, true);
+      }
+      renderRows(); updateSummary();
+    }
+
+    // FRAME IMPFIX2 (Owner decision 4): a line of the estimate is corrected with controls, never by retyping it. Its wording, number,
+    // heading, quantity and unit stay as read. A line added by hand (or saved before sources were recorded) is still typed.
+    // The activity list shows a choice only when one was made or the wording states it; "As read" is not a confirmation.
     function editorHtml(row, isNew) {
       const flagged = Boolean(row.needs_mapping && !row.category);
+      const imported = !isNew && isImported(row);
+      const open = (ACTIVITY_CATS.has(row.category) && !activitySupported(row)) || (!isNew && (onlySuggested(row) || unrecorded(row) || suggestedOnLine(row) || joinedOpen(row)
+        || typedOpen(row) || (!imported && besideRemoval(row))));    // FRAME IMPFIX15 to IMPFIX22
+      const opNow = (imported ? row.op_by === 'USER' : (row.op && !open)) ? canonOp(row.op) : '';
+      const auto = imported ? 'Activity: as read (' + (OP_LABEL[canonOp(row.read_op || row.op)] || row.read_op || row.op)
+        + (open ? ', not confirmed' : '') + ')'
+        // FRAME IMPFIX16: a typed line's suggestion is shown as one and not preselected, so choosing it in the list is a choice
+        : open && !ACTIVITY_CATS.has(row.category) && canonOp(row.op) !== OP_UNKNOWN
+          ? 'Activity: ' + (OP_LABEL[canonOp(row.op)] || row.op) + (onlySuggested(row) ? ' (suggested, not confirmed)'
+            : EVIDENCE_CATS.has(row.category) || typedOpen(row) ? ' (not confirmed)' : ' (as recorded)')
+          : 'Operation: auto';
+      const choices = [canonOp(row.op), canonOp(row.read_op)].includes('TEAR_OFF') ? OPS.concat([['TEAR_OFF', OP_LABEL.TEAR_OFF]]) : OPS;
       return `<div class="editbox${flagged ? ' flagged' : ''}">
         ${flagged ? '<div class="flagmsg">⚠ Needs mapping — I couldn\u2019t tell what this line is</div>' : ''}
         <div class="editgrid">
-          <input class="full" data-e="desc" value="${escapeHtml(row.desc || '')}" placeholder="Description" />
-          <select data-e="category">
+          ${imported ? '<div class="full line-meta">From the estimate (cannot be changed): ' + row.source.map((s) => 'line ' + escapeHtml(s.line)
+              + ', \u201c' + escapeHtml(s.description) + '\u201d, ' + escapeHtml(Number(s.qty).toFixed(2)) + ' ' + escapeHtml(s.unit)).join('; ')
+              + '. Correct how it is understood below.</div>'
+            : `<input class="full" data-e="desc" value="${escapeHtml(row.desc || '')}" placeholder="Description" />`}
+          <select data-e="category" title="Category">
             <option value="">Category…</option>
             ${REGISTRY_28.map(c => `<option value="${c}" ${row.category === c ? 'selected' : ''}>${escapeHtml(catLabel(c))}</option>`).join('')}
           </select>
-          <input data-e="qty" type="number" step="0.01" value="${row.qty ?? ''}" placeholder="Qty" />
-          <select data-e="unit">
+          <input data-e="qty" type="number" step="0.01" value="${row.qty ?? ''}" placeholder="Qty" title="Quantity as you understand it" />
+          <select data-e="unit" title="Unit as you understand it">
             ${UNITS.map(u => `<option value="${u}" ${row.unit === u ? 'selected' : ''}>${u}</option>`).join('')}
           </select>
           <select data-e="op" title="Operation (activity)">
-            <option value="">Operation: auto</option>
-            ${OPS.map(([v, l]) => `<option value="${v}" ${row.op === v ? 'selected' : ''}>${l}</option>`).join('')}
+            <option value="">${escapeHtml(auto)}</option>
+            ${choices.map(([v, l]) => `<option value="${v}" ${opNow === v ? 'selected' : ''}>${l}</option>`).join('')}
           </select>
         </div>
         <div class="editacts">
@@ -687,40 +1568,115 @@
       </div>`;
     }
 
-    // Rendered ONLY when the estimate names more than one structure. In the common single-structure
-    // case this returns '' and the page looks exactly as it did — no added friction.
+    // The line's own building or outside-analysis state. Nothing is shown when the one building is not in question.
     function structureHtml(row) {
-      if (!structureChoiceRequired()) return '';
-      const xstructs = xmlStructures();
-      const structs = xstructs.length ? xstructs : detectedStructures().map((sid) => ({ sid: sid, label: sid }));
-      const opts = ['<option value="">Which building? (required)</option>']
-        .concat(structs.map((o) => `<option value="${escapeHtml(o.sid)}"`
-          + `${row.structure === o.sid ? ' selected' : ''}>${escapeHtml(o.label)}</option>`))
-        .join('');
-      const missing = row.in_scope && !row.structure ? ' missing' : '';
-      // The selector's options are the roof's OWN buildings (ROOF ids). Assigning a carrier line to one
-      // is how the user maps this estimate's structure to the geometry — the tool never guesses it.
-      return `<div class="line-meta">Building `
-           + `<select class="rowstructure${missing}" data-id="${escapeHtml(row.id)}">${opts}</select></div>`;
+      const st = buildingState(row);
+      const target = 'row:' + row.id;
+      const form = outsideForm(target);
+      const sec = sections().find((s) => s.key === sectionKey(row));
+      const check = row.recheck ? `<div class="pairnote">Earlier choice to check: ${escapeHtml(recheckWords(row))}. It is not applied. Choose again.</div>` : '';
+      const own = row.assigned_by === 'LINE' && sec && sec.rows.some((r) => r !== row && followsSection(r))
+        ? ` Set on this line. <button data-id="${escapeHtml(row.id)}" data-action="followsection" type="button">Use its section\u2019s choice</button>` : '';
+      if (row.disposition === OUTSIDE) {
+        return `<div class="line-meta">Outside this analysis: \u201c${escapeHtml(row.outside_name)}\u201d. Kept, not compared.${own}</div>${form}`;
+      }
+      if (st === 'NA' || st === 'SOLE') return check + form;
+      const h = headingOf(row);
+      const hint = st === 'ASK' ? suggestedBuilding(row) : '';
+      return `${check}<div class="line-meta">${h ? 'Heading: \u201c' + escapeHtml(h) + '\u201d. ' : ''}Building `
+           + `<select class="choice rowstructure${st === 'ASK' ? ' missing' : ''}" data-target="${escapeHtml(target)}">`
+           + `<option value="">Which building? (required)</option>${choiceOptions(st === 'CONFIRMED' ? { building: row.structure } : null)}</select>`
+           + (hint ? ` The heading is the same text as ${escapeHtml(hint)}. Check it first: `
+             + `<button data-id="${escapeHtml(row.id)}" data-action="bldconfirm" type="button">Confirm ${escapeHtml(hint)}</button>` : '')
+           + `${own}</div>${form}`;
     }
 
-    // v84: a multi-building roof no longer forces ONE structure for the whole comparison. Every building
-    // the user scopes is compared on its own, so this banner is now INFORMATIONAL — it states how many
-    // buildings the geometry has and how the per-line Building selector maps carrier lines onto them. No
-    // global <select>, no gate. In the single-building case it renders nothing, exactly as before.
+    // FRAME IMPFIX2: the estimate's sections and one choice for each. A choice can be changed at any time. Lines set on their own, and
+    // lines the user marked not roof, are left as they are.
     function renderStructureBanner() {
       const host = document.getElementById('structureBanner');
       if (!host) return;
-      if (!structureChoiceRequired()) { host.classList.remove('show'); host.innerHTML = ''; return; }
-      const xstructs = xmlStructures();
-      const names = (xstructs.length ? xstructs.map((o) => o.label) : detectedStructures());
-      host.innerHTML = `<strong>This roof has ${names.length} buildings `
-        + `(${escapeHtml(names.join(', '))}).</strong> `
-        + 'Assign each in-scope carrier line to the building it belongs to with the Building selector on '
-        + 'the line. Every building you scope is compared on its own; a building the carrier did not '
-        + 'estimate shows its required items as not present; a building you did not scope is acknowledged '
-        + 'out of scope.';
-      host.classList.add('show');
+      const b = measuredBuildings();
+      const secs = sections();
+      const sole = b.length === 1 && !severalBuildings() ? b[0].key : null;
+      const named = secs.some((s) => s.heading && s.heading !== sole);
+      const open = state.rows.some((r) => buildingState(r) === 'ASK');
+      const out = state.rows.some((r) => r.disposition === OUTSIDE);
+      const ticked = state.rows.filter((r) => state.selected.has(r.id));
+      if (!(state.heldSkipped || state.rows.some((r) => r.recheck) || state.roofChanged || severalBuildings() || named || open || out || ticked.length)) {
+        host.classList.remove('show'); host.innerHTML = ''; return;
+      }
+      const parts = [];
+      if (state.roofChanged) {
+        parts.push('<strong>The roof measurement was replaced.</strong> Your claim details and carrier corrections are kept. Every '
+          + 'building and outside-analysis choice was cleared. Review them all before you continue.');
+      }
+      parts.push('<strong>Measured buildings:</strong> ' + (b.length ? escapeHtml(b.map((o) => o.label).join('; ')) : 'not available')
+        + (severalBuildings() && inventory().counts.has('') ? '. Part of the roof is in no named building' : '')
+        + '. Names, order and area are only hints: check each match yourself.');
+      if (inventory().areaNote) parts.push(escapeHtml(inventory().areaNote));
+      const checks = state.rows.filter((r) => r.recheck);                         // FRAME IMPFIX10
+      if (checks.length) {
+        parts.push('<strong>Earlier choices to check:</strong> ' + escapeHtml(checks.map((r) => 'line ' + r.label + ' (' + recheckWords(r) + ')').join('; '))
+          + '. The estimate does not make the place of these lines clear, so the choice was undone. Choose again.');
+      }
+      if (state.heldSkipped) {
+        parts.push(`${state.heldSkipped} held line${state.heldSkipped === 1 ? ' was' : 's were'} not changed by that choice. Decide each one on its own line.`);
+      }
+      for (const s of secs) {
+        const now = sectionChoice(s), own = s.rows.filter((r) => r.assigned_by === 'LINE').length, target = 'sec:' + s.key;
+        parts.push(`${escapeHtml(s.title)}, line${s.rows.length === 1 ? '' : 's'} ${escapeHtml(s.lines)}: `
+          + `<select class="choice" data-target="${escapeHtml(target)}"><option value="">${now ? 'Choose…' : 'Which building?'}</option>`
+          + `${choiceOptions(now)}</select>${own ? ` ${own} set on ${own === 1 ? 'its' : 'their'} own.` : ''}${outsideForm(target)}`);
+      }
+      if (secs.some((s) => s.rows.length > 1)) {
+        parts.push('If lines shown together here belong to different structures, tick them below to separate them.');
+      }
+      if (ticked.length) {
+        parts.push(`<strong>${ticked.length} ticked line${ticked.length === 1 ? '' : 's'}:</strong> `
+          + `<select class="choice" data-target="sel"><option value="">Which building?</option>${choiceOptions(null)}</select> `
+          + '<button class="btn small" id="groupTicked" type="button">Make them their own section</button> '
+          + `<button class="btn small" id="clearTicked" type="button">Clear ticks</button>${outsideForm('sel')}`);
+      }
+      host.innerHTML = parts.map((p) => '<div>' + p + '</div>').join('') + '<div id="nameNote" role="status"></div>';
+      host.classList.add('show', 'info');
+      showNameNote();
+      wireChoices(host);
+      const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', () => { fn(); renderRows(); updateSummary(); }); };
+      on('clearTicked', () => state.selected.clear());
+      on('groupTicked', () => {
+        const used = new Set(state.rows.map((r) => r.section));
+        let n = 1;
+        while (used.has('user' + n)) n += 1;
+        for (const r of ticked) if (!isHandAdded(r)) r.section = 'user' + n;
+        state.selected.clear();
+      });
+    }
+
+    // FRAME IMPFIX3: the report leaves out the name of a structure when THE wording guard refuses that name. The guard is asked, through
+    // the bridge's own call for names the user typed (page 2 uses it too); no term is listed here and no name is changed. If it cannot
+    // be asked, that is said. Only this note is redrawn when the answer arrives, never a field being typed in.
+    const nameAnswers = new Map();                           // name -> 'ok' | 'left out' | 'waiting' | 'unknown'
+    function showNameNote() {
+      const names = Array.from(new Set(state.rows.filter((r) => r.disposition === OUTSIDE && r.outside_name).map((r) => String(r.outside_name))
+));                                       // FRAME IMPFIX6: a measured building is printed by its neutral label, never its id
+      const quote = (list) => list.map((n) => '\u201c' + n + '\u201d').join(', ');
+      const say = () => {
+        const el = document.getElementById('nameNote');
+        if (!el) return;
+        const out = names.filter((n) => nameAnswers.get(n) === 'left out'), unknown = names.filter((n) => nameAnswers.get(n) === 'unknown');
+        el.textContent = (out.length ? 'The report\u2019s wording check does not allow ' + quote(out) + '. If the report has to name '
+            + (out.length === 1 ? 'that structure' : 'those structures') + ' as left out, it will omit the name. ' : '')
+          + (unknown.length ? 'The report\u2019s wording check could not be run on ' + quote(unknown) + '. The report may omit the name.' : '');
+      };
+      say();
+      for (const n of names.filter((x) => !nameAnswers.has(x))) {
+        nameAnswers.set(n, 'waiting');
+        Promise.resolve().then(() => bridge.scanUserItemLabels({ appurtenances: [{ kind_label: 'OTHER', other_label: n }] }))
+          .then((a) => nameAnswers.set(n, a && Array.isArray(a.hard) ? (a.hard.length ? 'left out' : 'ok') : 'unknown'))
+          .catch(() => nameAnswers.set(n, 'unknown'))
+          .then(() => { if (document.getElementById('nameNote')) showNameNote(); });
+      }
     }
 
     // v67: ONE definition of "decided", shared by the row rendering AND the Continue gate (rule 3 —
@@ -732,16 +1688,29 @@
     function isDecided(row) {
       if (row.disposition === 'in_scope') return Boolean(row.category);
       if (row.disposition === 'exterior' || row.disposition === 'interior') return Boolean(row.disposition_asserted);
+      if (row.disposition === OUTSIDE) return Boolean(row.disposition_asserted && row.outside_name);      // FRAME IMPFIX2
+      if (row.disposition === LEFT_OUT) return Boolean(row.hold);                                          // FRAME IMPFIX9
       return false;
     }
 
     function renderRows() {
       const host = document.getElementById('lineList');
+      // FRAME AP-04b r1b: a line that is no longer a pipe-jack line (re-categorised, or marked not roof) carries no size
+      // record at all — a size answer belongs only to a PIPE_JACK_FLASH line, and the claim codec refuses one elsewhere.
+      for (const r of state.rows) {
+        if (r.category !== 'PIPE_JACK_FLASH' && PJ_KEYS.some((k) => k in r)) { for (const k of PJ_KEYS) delete r[k]; }
+      }
       if (!state.rows.length && !state.editing) {
         host.innerHTML = '<div class="empty">No line items yet. Use <strong>+ Add line item</strong> below to enter them.</div>';
         return;
       }
       host.innerHTML = state.rows.map((row) => {
+        // FRAME IMPFIX1: the badge never states an activity the record does not establish
+        const opWord = (ACTIVITY_CATS.has(row.category) && canonOp(row.op) !== OP_UNKNOWN && !activitySupported(row))
+          ? 'Activity not established' : (OP_LABEL[row.op] || row.op) + (joinedOpen(row) ? ' (read from two lines, not confirmed'
+            + (Array.isArray(row.source) && row.source.length > 1 && !row.source.some((s) => canonOp(s.op) !== 'REMOVE' && Number(s.qty) === Number(row.qty))
+              ? '; one corrected quantity for both' : '') + ')'
+            : onlySuggested(row) || suggestedOnLine(row) ? ' (suggested, not confirmed)' : unrecorded(row) || typedOpen(row) ? ' (not confirmed)' : '');   // FRAME IMPFIX15 to IMPFIX20
         const decided = isDecided(row);
         const undecided = !decided;
         // a disposition proposed by Layer A but not yet asserted by the user (out-of-scope side only)
@@ -757,15 +1726,21 @@
         return `<div class="${cls}" data-row="${row.id}">
           <div class="line-head">
             <div class="line-main">
-              <div class="line-desc">${escapeHtml(row.label)}. ${escapeHtml(row.desc)}</div>
-              <div class="line-meta">${escapeHtml(Number(row.qty).toFixed(2))} ${escapeHtml(row.unit)}${row.op && row.in_scope ? ` &middot; <span class="op-badge">${escapeHtml(OP_LABEL[row.op] || row.op)}</span>` : ''}</div>
+              <div class="line-desc"><input type="checkbox" class="rowtick" data-id="${escapeHtml(row.id)}"${state.selected.has(row.id) ? ' checked' : ''} aria-label="Tick line ${escapeHtml(row.label)}" /> ${escapeHtml(row.label)}. ${escapeHtml(row.desc)}</div>
+              <div class="line-meta">${escapeHtml(Number(row.qty).toFixed(2))} ${escapeHtml(row.unit)}${row.op && row.in_scope ? ` &middot; <span class="op-badge">${escapeHtml(opWord)}</span>` : ''}</div>
+              ${sourceHtml(row)}
+              ${holdHtml(row)}
               ${categoryHtml(row)}
               ${structureHtml(row)}
-              ${row.pair_note ? `<div class="pairnote">${escapeHtml(row.pair_note)}</div>` : ''}
+              ${pjHtml(row)}
+              ${row.in_scope && row.category && canonOp(row.op) === OP_UNKNOWN ? '<div class="pairnote">Operation not established — the quantity is kept, but the work will not be compared. Edit the line to choose the operation.</div>' : ''}
+              ${activityHtml(row)}
+              ${row.pair_note && !ACTIVITY_CATS.has(row.category) ? `<div class="pairnote">${escapeHtml(joinedOpen(row)
+                ? 'An earlier version joined these two estimate lines. The report reads each on its own.' : row.pair_note)}</div>` : ''}
               ${proposedOut ? '<div class="pairnote">Proposed out of scope — confirm the disposition (or use the batch buttons).</div>' : ''}
               ${row.disposition === 'undecided' ? '<div class="pairnote">Not identified — choose a disposition for this line.</div>' : ''}
               ${editing ? '' : `<div class="rowacts">
-                 <button data-id="${row.id}" data-action="edit" type="button">Edit</button>
+                 ${ACTIVITY_CATS.has(row.category) && isFold(row) ? '' : `<button data-id="${row.id}" data-action="edit" type="button">Edit</button>`}
                  <button data-id="${row.id}" data-action="delete" class="del" type="button">Delete</button>
                </div>`}
             </div>
@@ -773,6 +1748,7 @@
               ${dispBtn('in_scope', 'In scope (roof)')}
               ${dispBtn('exterior', 'Not roof — exterior')}
               ${dispBtn('interior', 'Not roof — interior')}
+              ${dispBtn(OUTSIDE, 'Outside this analysis')}
             </div>
           </div>
           ${editing ? editorHtml(row, false) : (needsCat ? editorHtml(row, false) : '')}
@@ -789,12 +1765,12 @@
 
     function wireRows() {
       const host = document.getElementById('lineList');
-      host.querySelectorAll('select.rowstructure').forEach((sel) => {
-        sel.addEventListener('change', () => {
-          const row = state.rows.find((r) => String(r.id) === String(sel.dataset.id));
-          if (!row) return;
-          row.structure = sel.value || null;
-          renderRows(); updateSummary();
+      wirePj(host);                                   // FRAME AP-04b r1b
+      wireChoices(host);                              // FRAME IMPFIX2
+      host.querySelectorAll('input.rowtick').forEach((box) => {
+        box.addEventListener('change', () => {
+          if (box.checked) state.selected.add(box.dataset.id); else state.selected.delete(box.dataset.id);
+          renderStructureBanner();
         });
       });
       host.querySelectorAll('button[data-action]').forEach((b) => {
@@ -807,15 +1783,45 @@
             // 'in_scope' keeps/asks a category; 'exterior'/'interior' is an asserted out-of-scope
             // decision (never a silent default). Everything stays overridable — click again to change.
             const val = b.dataset.disp;
+            if (val === OUTSIDE) {                             // FRAME IMPFIX2: a structure outside this analysis needs its name first
+              state.outsideAsk = { target: 'row:' + row.id, name: row.outside_name || headingOf(row) };
+              renderRows(); updateSummary(); return;
+            }
+            if (row.disposition === OUTSIDE) { leaveOutside(row); row.assigned_by = 'LINE'; }   // an exception to its section
+            if (state.outsideAsk && state.outsideAsk.target === 'row:' + row.id) state.outsideAsk = null;
+            if (val !== 'in_scope') delete row.recheck;        // FRAME IMPFIX10: in scope, its building is still asked
+            delete row.before_hold;                            // FRAME IMPFIX9: a line left out that gets a disposition is open again
+            if (val !== row.disposition) pjClear(row, true);   // FRAME AP-04b r1b
             row.disposition = val;
             row.disposition_asserted = true;
             row.in_scope = (val === 'in_scope');
-            if (val !== 'in_scope') { row.category = ''; }
+            if (val !== 'in_scope') { row.category = ''; dropActivity(row); }      // FRAME IMPFIX2: no activity outlives its category
             else if (row.category) { row.needs_mapping = false; }
           }
           else if (act === 'edit') { state.editing = row.id; }
+          else if (act === 'bldconfirm') { assignBuilding(row, suggestedBuilding(row), 'LINE'); }   // the user checked it
+          else if (act === 'followsection') {                 // FRAME IMPFIX2
+            const sec = sections().find((s) => s.key === sectionKey(row));
+            const now = sec && sectionChoice({ rows: sec.rows.filter((r) => r !== row) });
+            if (now && now.outside) setOutside(row, now.outside, 'SECTION');
+            else if (now && now.building) assignBuilding(row, now.building, 'SECTION');
+            else assignBuilding(row, '');
+          }
+          else if (act === 'holdcount' && row.hold) { countLine(row); }                // FRAME IMPFIX9
+          else if (act === 'holdout' && row.hold) { leaveOut(row); }
+          else if (act === 'actsplit') { separateSides(row, row.category); }        // FRAME OPFIX1
+          else if (act === 'actconfirm') {                                            // FRAME OPFIX1: the user's decision, kept as one
+            row.op = canonOp(row.op); row.op_by = 'USER';
+            row.source_lines = [{ side: sideForOp(row.op, row.desc, row.category), qty: Number(row.qty) }];
+            row.activity = { line: String(row.label), read: firstReadOf(row), ...(row.activity || {}),
+                             op: row.op, basis: 'USER', qty: Number(row.qty), unit: row.unit };
+          }
           else if (act === 'delete') {
             state.rows = state.rows.filter(r => r.id !== row.id);
+            if (!isHandAdded(row)) state.droppedLines += 1;            // FRAME IMPFIX5
+            if (isImported(row)) state.droppedIds.push(...row.source.map((s) => String(s.id)));       // FRAME IMPFIX9: which ones
+            state.wholeChecked = false;
+            state.selected.delete(row.id);
             if (state.editing === row.id) state.editing = null;
           }
           renderRows(); updateSummary();
@@ -827,8 +1833,13 @@
         const save = box.querySelector('[data-e="save"]');
         const cancel = box.querySelector('[data-e="cancel"]');
         if (!save) return;
+        // FRAME IMPFIX2: choosing in the activity list is the user's decision, even when it is the activity that was read
+        let opTouched = false;
+        box.querySelector('[data-e="op"]').addEventListener('change', () => { opTouched = true; });
+        const typed = box.querySelector('[data-e="desc"]');               // absent on a line of the estimate
         const read = () => ({
-          desc: box.querySelector('[data-e="desc"]').value.trim(),
+          desc: typed ? typed.value.trim() : String((state.rows.find(r => r.id === id) || {}).desc || ''),
+          opTouched: opTouched,
           category: box.querySelector('[data-e="category"]').value,
           qty: Number(box.querySelector('[data-e="qty"]').value),
           unit: box.querySelector('[data-e="unit"]').value,
@@ -836,31 +1847,88 @@
         });
         save.addEventListener('click', async () => {
           const v = read();
-          if (!v.desc || !Number.isFinite(v.qty) || v.qty <= 0) return;
+          if ((typed && !v.desc) || !Number.isFinite(v.qty) || v.qty <= 0) return;
           // v73 DEFECT 1: the operation is the user's explicit choice, else DERIVED from the typed
           // description by the ONE authority. Source-line side follows the resolved op so the engine
           // reads the same activity (a hand-typed "Material Only …" is compared as MATERIAL_ONLY).
-          const op = v.op || await deriveOp(v.desc, v.category);
+          // FRAME OPFIX1: a drip-edge line also keeps where its activity comes from
+          const tracked = ACTIVITY_CATS.has(v.category);
+          const prior = state.rows.find(r => r.id === id) || null;
+          if (tracked && prior && isFold(prior)) {        // a fold re-categorised as drip edge: its sides first, so none is lost
+            const was = canonOp(prior.op);
+            separateSides(prior, v.category);
+            if (!v.opTouched && v.op === was) v.op = canonOp(prior.op) === OP_UNKNOWN ? '' : canonOp(prior.op);
+          }
+          if (prior && isImported(prior)) {               // FRAME IMPFIX2 (Owner decision 4): interpretation only, nothing retyped
+            const got = interpretImported(prior, v);
+            if (Number(prior.qty) !== Number(v.qty) || prior.unit !== v.unit || prior.category !== v.category
+                || canonOp(prior.op) !== canonOp(got.op)) pjClear(prior, true);
+            if (prior.pair_note && (canonOp(prior.op) !== canonOp(got.op) || Number(prior.qty) !== Number(v.qty))) delete prior.pair_note;
+            if (prior.category !== v.category && !got.activity) dropActivity(prior);
+            Object.assign(prior, { qty: v.qty, unit: v.unit, category: v.category, op: got.op });
+            if (got.op_by) prior.op_by = got.op_by; else delete prior.op_by;
+            if (got.activity) prior.activity = got.activity;
+            if (v.category) { prior.disposition = 'in_scope'; prior.disposition_asserted = true; prior.in_scope = true; prior.needs_mapping = false; }
+            if (!prior.pair_note) prior.source_lines = [{ side: sideForOp(got.op, prior.desc, v.category), qty: v.qty }];
+            state.editing = null;
+            renderRows(); updateSummary();
+            return;
+          }
+          // FRAME IMPFIX23: did an edit of a typed line's words change what they say of the activity? If not, its activity, choice or entry record stays
+          // as it was, confirmed or not. If they did, only a choice that the new words state stays; the rest is read again. null = not readable now.
+          const same = prior && prior.desc !== v.desc ? await sameReading(prior.desc, v.desc) : true;
+          const got = same === false && prior.op_by === 'USER' ? await deriveActivity(v.desc) : null;
+          const choiceStays = same === true || Boolean(got && got.basis === 'STATED' && canonOp(got.op) === canonOp(prior.op));
+          // a typed line in a new category is read again from its wording, unless the activity was chosen in this edit
+          if (prior && prior.category !== v.category && !v.opTouched) v.op = '';
+          else if (prior && !v.opTouched && same === false && !choiceStays && !tracked && !EVIDENCE_CATS.has(v.category) && !isFold(prior)) v.op = '';
+          // FRAME IMPFIX16: an activity shown as not confirmed and left alone stays what it was, and stays unconfirmed
+          else if (prior && !v.opTouched && !v.op && (unrecorded(prior) || besideRemoval(prior) || joinedOpen(prior) || (onlySuggested(prior) && prior.desc === v.desc) || (typedOpen(prior) && same !== false))) v.op = canonOp(prior.op);
+          const res = tracked || EVIDENCE_CATS.has(v.category) ? await resolveActivity(v, prior) : null;     // FRAME IMPFIX15
+          const op = res ? res.op : (v.op || await deriveOp(v.desc, v.category));
           const src = [{ side: sideForOp(op, v.desc, v.category), qty: v.qty }];
+          // FRAME IMPFIX16: the choice itself, for a typed line of any item: made in this list now, or earlier and nothing it rests on changed
+          const byUser = canonOp(op) !== OP_UNKNOWN && (res ? res.activity.basis === 'USER' : Boolean(v.opTouched && v.op) || Boolean(prior && !v.opTouched
+            && prior.op_by === 'USER' && prior.category === v.category && choiceStays && canonOp(prior.op) === canonOp(op)));
+          const entered = !res && !byUser && (!prior || isHandAdded(prior)) ? await entryRecord(v, prior, op, same) : null;       // FRAME IMPFIX20
           if (id === 'NEW') {
+            state.wholeChecked = false;                                // FRAME IMPFIX5: said of a shorter list
+            const label = newManualLabel();
             state.rows.push({
-              id: 'r' + (state.nextId++), label: String(state.rows.length + 1),
+              id: newRowId(), label: label, source: [], structure: null,          // FRAME IMPFIX1: added by hand
               desc: v.desc, qty: v.qty, unit: v.unit, category: v.category,
               disposition: v.category ? 'in_scope' : 'undecided',
               disposition_asserted: Boolean(v.category),
               in_scope: Boolean(v.category), needs_mapping: false,
-              op: op,
+              op: op, ...(byUser ? { op_by: 'USER' } : {}),
+              ...(res || entered ? { activity: { ...(res ? res.activity : entered), line: label } } : {}),   // FRAME OPFIX1 / IMPFIX20
               source_lines: src
             });
           } else {
             const row = state.rows.find(r => r.id === id);
             if (row) {
+              // FRAME AP-04b r1b: any edit of the line reopens its pipe-jack size verification
+              if (row.desc !== v.desc || Number(row.qty) !== Number(v.qty) || row.unit !== v.unit
+                  || row.category !== v.category || canonOp(row.op) !== canonOp(op)) pjClear(row, true);
+              // FRAME RB2: a folded pair whose operation or quantity the user changed is no longer that pair
+              if (row.pair_note && (canonOp(row.op) !== canonOp(op) || Number(row.qty) !== Number(v.qty))) delete row.pair_note;
+              // FRAME IMPFIX2: a line saved before sources were recorded keeps what it said when the claim was opened, as just that
+              if (!isHandAdded(row) && !row.earlier && (row.desc !== v.desc || Number(row.qty) !== Number(v.qty) || row.unit !== v.unit)) {
+                row.earlier = { desc: String(row.desc || ''), qty: Number(row.qty), unit: String(row.unit || '') };
+              }
               row.desc = v.desc; row.qty = v.qty; row.unit = v.unit; row.category = v.category;
               row.op = op;
+              if (byUser) row.op_by = 'USER'; else delete row.op_by;            // FRAME IMPFIX16
+              if (res) row.activity = res.activity;                            // FRAME OPFIX1
+              else {                                                            // FRAME IMPFIX1: the first reading outlives the record
+                const first = row.activity && row.activity.read;
+                if (first) row.activity_read = first;
+                if (entered) row.activity = entered; else delete row.activity;    // FRAME IMPFIX20
+              }
               // Choosing a category asserts the in-scope disposition (a category is the decision).
               if (v.category) { row.disposition = 'in_scope'; row.disposition_asserted = true; row.in_scope = true; row.needs_mapping = false; }
               // a single-line row's source side follows its (possibly corrected) description/operation
-              if (!row.pair_note) row.source_lines = src;
+              if (!row.pair_note && !joinedOpen(row)) row.source_lines = src;        // FRAME IMPFIX17: joined sides stay as recorded
             }
           }
           state.editing = null;
@@ -882,8 +1950,9 @@
     function batchDisposition(side) {
       let changed = 0;
       for (const r of state.rows) {
-        if (!isDecided(r) && r.disposition !== 'in_scope') {
-          r.disposition = side; r.disposition_asserted = true; r.in_scope = false; r.category = '';
+        if (!isDecided(r) && r.disposition !== 'in_scope' && !isHeld(r)) {         // FRAME IMPFIX10: held lines one by one
+          delete r.recheck;
+          r.disposition = side; r.disposition_asserted = true; r.in_scope = false; r.category = ''; dropActivity(r);   // IMPFIX2
           changed++;
         }
       }
@@ -908,10 +1977,23 @@
     // payload — it never re-derives the mode from the in-scope row count. An estimate with carrier lines
     // but zero in-scope roof lines is a COMPARISON (every required item missing); only a genuine
     // no-estimate with the acknowledgment ticked is a repair-scope report.
+    // FRAME IMPFIX5 (F05, Owner): that last rule changed. When the user has set EVERY line to not roof or outside this analysis, the
+    // estimate was reviewed and does not apply: the report states the required scope and says so, with no comparison. Each line's own
+    // decision is enough; nothing is asked twice. Lines still open, or no lines at all, never count as a review.
+    // FRAME IMPFIX9: lines left out as repeats or samples do not make a review on their own.
+    const everyLineOut = () => state.rows.some((r) => r.disposition !== LEFT_OUT) && state.rows.every((r) => isDecided(r) && r.disposition !== 'in_scope');
+    // Did this page read the whole estimate itself, with nothing deleted since? If not, only the user can say that no line is missing.
+    // FRAME IMPFIX7 (Q-01): no recorded deletion is not proof of none (earlier saves recorded none). The list is matched to this visit's
+    // own reading of the estimate, line by line; anything short of a full match is "not known", and the user is asked.
+    // FRAME IMPFIX8 (H1): decided by the lines alone. A header field that was not found (a price list) does not put them in doubt.
+    const everyNumberedLineRead = () => anyLineRead() && state.numbersRun && state.unread !== null && state.unread.length === 0;
+    const wholeEstimateListed = () => everyNumberedLineRead() && state.droppedLines === 0
+      && !state.rows.some(isHandAdded) && readLinesAllListed() === true;
+    // An estimate that is missing, or of which no line was read, is never a completed review: 'comparison' then holds no line to compare,
+    // and page 4 says that the estimate was not compared.
     function computeMode() {
-      const inScope = inScopeRows();
-      return (inScope.length || state.rows.length) ? 'comparison'
-           : (state.noComparison ? 'repair-scope' : null);
+      if (everyLineOut()) return anyLineRead() ? 'reviewed-outside' : 'comparison';
+      return state.rows.length ? 'comparison' : (state.noComparison ? 'repair-scope' : null);
     }
 
     const missingRequired = () => requiredFields()
@@ -922,6 +2004,8 @@
     // case only. If a carrier estimate IS present (any lines) but scopes ZERO roof work, that is the
     // strongest available argument — it must produce a COMPARISON with every required item missing, not
     // a repair-scope report — so the tick is disabled whenever any carrier line has been entered.
+    // FRAME IMPFIX5 (F05, Owner): the tick stays disabled then, but an estimate whose every line was reviewed and set aside is now
+    // 'reviewed-outside' (computeMode), not a comparison with every item missing.
     function syncAcknowledgment() {
       if (state.rows.length && state.noComparison) state.noComparison = false;
       const box = document.getElementById('noComparison');
@@ -940,12 +2024,20 @@
     // the isDecided pattern: defined once, used by the render AND the gate.
     function continueBlockers() {
       const problems = [];
+      if (state.roofKey === null) {                          // FRAME IMPFIX1
+        problems.push('This page has not finished loading. If this message stays, reload the page.');
+      }
+      if (state.noClaim) {                                   // FRAME IMPFIX3: lines confirmed for no claim would wait for the next one
+        problems.push('There is no confirmed roof scope in this session. Go to the scope page and press Continue there. If no claim is open, start '
+          + 'or open one on page 1 first.');
+      }
       const flagged = undecidedFlagged();
       if (flagged.length) {
         problems.push(`${flagged.length} carrier line${flagged.length === 1 ? '' : 's'} still `
           + `need${flagged.length === 1 ? 's' : ''} a disposition: mark `
           + `${flagged.length === 1 ? 'it' : 'each'} in scope (with a category), not roof — exterior, `
-          + `or not roof — interior. Use the batch buttons to set the remaining lines at once.`);
+          + `not roof — interior, or outside this analysis. Use the batch buttons to set the remaining lines at once.`
+          + (flagged.some(isHeld) ? ' Held lines are decided one at a time: count the line, leave it out, or choose for it.' : ''));      // FRAME IMPFIX10
       }
       const unmapped = unmappedInScope();
       if (unmapped.length) {
@@ -956,6 +2048,20 @@
         problems.push('Add at least one carrier line item, or tick '
           + '"No carrier comparison needed — this is a repair-scope report".');
       }
+      if (state.rows.length && state.rows.every((r) => r.disposition === LEFT_OUT)) {                   // FRAME IMPFIX9
+        problems.push('Every line is left out, so there is nothing to compare or review. Count the lines that are part of the estimate, or add them by hand.');
+      }
+      if (everyLineOut() && !anyLineRead() && !state.estimateAttached) {               // FRAME IMPFIX7 (Q-01)
+        problems.push('Every line here is set aside and no estimate is attached, so there is no estimate review to record. Attach the '
+          + 'estimate, or delete these lines and tick \u201cNo carrier comparison needed\u201d.');
+      }
+      if (everyLineOut() && anyLineRead() && !wholeEstimateListed() && !state.wholeChecked) {          // FRAME IMPFIX5 (F05)
+        problems.push('No line applies to this repair, but this page cannot tell whether the whole estimate is listed. Check the estimate '
+          + 'itself, then add any roofing line that is missing or tick \u201cI checked the whole estimate\u201d.');
+      }
+      const badNames = Array.from(new Set(state.rows.filter((r) => r.disposition === OUTSIDE && outsideNameProblem(cleanName(r.outside_name)))
+        .map((r) => String(r.outside_name || 'no name'))));                                                  // FRAME IMPFIX6: an earlier save can hold one
+      if (badNames.length) problems.push('Rename the structure outside this analysis: ' + badNames.join(', ') + '. It has no name of its own.');
       for (const p of structureProblems()) problems.push(p);
       const missing = missingRequired();
       if (missing.length) {
@@ -976,18 +2082,33 @@
       syncAcknowledgment();
       const inScope = inScopeRows();
       const mode = computeMode();   // v87: the one authority (also carried to page 4 in the payload)
+      const askWhole = mode === 'reviewed-outside' && !wholeEstimateListed();         // FRAME IMPFIX5 (F05)
+      if (!askWhole) state.wholeChecked = false;     // FRAME IMPFIX7 (Q-01): said while no line applied; if that changes, it is asked again
+      document.getElementById('wholeBox').style.display = askWhole ? '' : 'none';
+      document.getElementById('wholeChecked').checked = state.wholeChecked;
 
       document.getElementById('scopeSummary').textContent = state.rows.length
         ? `${inScope.length} of ${state.rows.length} line${state.rows.length === 1 ? '' : 's'} in scope for the comparison.`
+          + (state.rows.some((r) => r.disposition === OUTSIDE)
+            ? ` ${state.rows.filter((r) => r.disposition === OUTSIDE).length} outside this analysis.` : '')
+          + (mode === 'reviewed-outside' ? ' No line applies to this roof repair, so the report will show the required scope without a comparison.' : '')
+          + (everyLineOut() && !anyLineRead() && state.estimateAttached                                 // FRAME IMPFIX7 (Q-01)
+            ? ' This page could not read any line of the attached estimate, so it has no reading to record a review against. That says nothing '
+              + 'about your own check of the document. The next page offers the required scope without a comparison.' : '')
+          + (state.rows.some((r) => r.in_scope && isHeld(r))                                             // FRAME IMPFIX9
+            ? ` ${state.rows.filter((r) => r.in_scope && isHeld(r)).length} still to decide: the report will hold their items and not compare them.` : '')
+          + (anyLineRead() && !everyNumberedLineRead() && mode === 'comparison'                          // FRAME IMPFIX8 (H1)
+            ? ' Some numbered lines of the estimate may not be in this list (see the note at the top). The report will say so and conclude nothing about them.' : '')
         : 'No carrier lines yet.';
       document.getElementById('barCount').textContent = mode === 'repair-scope'
         ? 'repair-scope report'
+        : mode === 'reviewed-outside' ? 'no line applies'
         : `${inScope.length} in scope`;
 
       // THE THREE CONDITIONS — computed by the ONE authority, so the gate and the click handler
       // can never disagree again.
       // show the batch buttons only while there are remaining undecided/proposed-out lines to set
-      const batchable = state.rows.filter((r) => !isDecided(r) && r.disposition !== 'in_scope').length;
+      const batchable = state.rows.filter((r) => !isDecided(r) && r.disposition !== 'in_scope' && !isHeld(r)).length;
       const batchBar = document.getElementById('batchBar');
       if (batchBar) batchBar.style.display = batchable ? 'flex' : 'none';
 
@@ -996,7 +2117,71 @@
       document.getElementById('continueBtn').disabled = problems.length > 0;
       renderClaimRequiredMarks();
       renderStructureBanner();
+      renderReuseReview();            // FRAME IMPFIX16
       updateMixedOpNotice();          // v75: async — flag categories the engine will split by operation
+    }
+
+    // FRAME IMPFIX16 (Owner decisions 6B, 6C) — REMOVE AND INSTALL ON SEPARATE LINES. One question per item, building and unit, once each
+    // line's building is settled: could the existing component be reused? The lines, their quantities and their activities are shown and
+    // never changed by the answer; it records no reset, no hours, no policy term and nothing about the carrier's intent. The engine holds
+    // the item whatever is answered (manual_carrier_entry._reuse_groups names the same items). The claim file has no field for this answer,
+    // so it lives on this page only and the page says so; the question itself comes from the lines, so it returns after Back or a reopen.
+    const REUSE_WORDS = { YES: 'Yes', NO: 'No', UNSURE: 'Unsure' };
+    const reuseAnswers = new Map();                         // group key -> { print, answer }; null answer = the lines changed since
+    // An older saved row that joined a Remove and an Install line.
+    function joinsReuse(row) {
+      if (!joinedOpen(row)) return false;
+      const ops = sidesOf(row).map((s) => canonOp(s.op));
+      return ops.includes('REMOVE') && ops.includes('INSTALL_ONLY');
+    }
+    function reuseGroups() {
+      const groups = new Map();
+      for (const r of state.rows) {
+        if (!r.in_scope || !r.category || isHeld(r) || NO_COMPONENT.has(r.category) || !['CONFIRMED', 'SOLE'].includes(buildingState(r))) continue;
+        const item = itemOf(r);
+        const key = JSON.stringify([item, r.structure || DEFAULT_STRUCTURE, r.unit]);
+        if (!groups.has(key)) groups.set(key, { key: key, item: item, building: r.structure || '', work: [], material: [], removes: false, installs: false });
+        const g = groups.get(key), op = canonOp(r.op), joined = joinsReuse(r);
+        if (joined || op === 'REMOVE' || op === 'INSTALL_ONLY') g.work.push(r);
+        else if (['R_AND_R', 'REPLACE', 'MATERIAL_ONLY'].includes(op)) g.material.push(r);
+        g.removes = g.removes || joined || op === 'REMOVE';
+        g.installs = g.installs || joined || op === 'INSTALL_ONLY';
+      }
+      return Array.from(groups.values()).filter((g) => g.removes && g.installs);
+    }
+    function renderReuseReview() {
+      const el = document.getElementById('reuseReview');
+      if (!el) return;
+      const groups = reuseGroups();
+      const lineOf = (r) => '<li>' + (r.label ? 'Line ' + escapeHtml(r.label) + ': ' : '') + '\u201c' + escapeHtml(isImported(r)
+        ? r.source.map((s) => s.description).join('\u201d and \u201c') : (r.desc || '')) + '\u201d, ' + (joinsReuse(r)
+        ? escapeHtml(sidesOf(r).map((s) => (OP_LABEL[canonOp(s.op)] || s.op) + ' ' + Number(s.qty).toFixed(2) + ' ' + s.unit).join(' and '))
+          + ' (joined in an earlier version)'
+        : escapeHtml(Number(r.qty).toFixed(2)) + ' ' + escapeHtml(r.unit) + ', ' + escapeHtml((OP_LABEL[canonOp(r.op)] || r.op)
+          + (r.op_by !== 'USER' && isImported(r) && r.source.length === 1 && ['BARE', 'UNCLEAR'].includes(r.source[0].basis) ? ' (suggested, not confirmed)'
+            : typedOpen(r) ? ' (not confirmed)' : ''))) + '</li>';
+      el.innerHTML = groups.map((g, i) => {
+        const print = JSON.stringify(g.work.concat(g.material).map((r) => [r.id, r.desc, Number(r.qty), canonOp(r.op), r.op_by || '', r.category]).sort());
+        const had = reuseAnswers.get(g.key);
+        if (had && had.print !== print) reuseAnswers.set(g.key, { print: print, answer: null });
+        const now = reuseAnswers.get(g.key), answer = now ? now.answer : null;
+        g.print = print;
+        return '<div data-reuse="' + i + '"><strong>' + escapeHtml(catLabel(g.item)) + (g.building && g.building !== DEFAULT_STRUCTURE ? ', building '
+            + escapeHtml(g.building) : '') + '</strong>: removal and installation are on separate lines.<ul>' + g.work.map(lineOf).join('') + '</ul>'
+          + (g.material.length ? 'Lines that may include new material:<ul>' + g.material.map(lineOf).join('') + '</ul>'
+            : 'No line here states new material for this item. ')
+          + 'Is the existing component suitable for reuse? '
+          + Object.entries(REUSE_WORDS).map(([v, w]) => '<button type="button" class="btn small" data-answer="' + v + '" aria-pressed="' + (answer === v) + '">'
+            + w + '</button>').join(' ')
+          + (answer ? ' Your answer: ' + REUSE_WORDS[answer] + '.' : now ? ' The lines changed, so your earlier answer was removed.' : '')
+          + ' The answer is a note on this page and is not saved with the claim. It changes no line, and the report holds this item for review.</div>';
+      }).join('');
+      el.style.display = groups.length ? '' : 'none';
+      el.querySelectorAll('button[data-answer]').forEach((b) => b.addEventListener('click', () => {
+        const g = groups[Number(b.closest('[data-reuse]').dataset.reuse)];
+        reuseAnswers.set(g.key, { print: g.print, answer: b.dataset.answer });
+        renderReuseReview();
+      }));
     }
 
     // v75: when a category carries more than one carrier operation (e.g. Detach & Reset PLUS new
@@ -1009,13 +2194,29 @@
       if (!el) return;
       const token = ++_mixedOpToken;
       let mixed = [];
-      try { mixed = await mixedOperationCategories(engineRows()); } catch (e) { mixed = []; }
+      try { mixed = await mixedOperationCategories(comparedRows()); } catch (e) { mixed = []; }
       if (token !== _mixedOpToken) return;   // a newer edit superseded this check
       if (Array.isArray(mixed) && mixed.length) {
-        const names = mixed.map(m => catLabel(m.category_id)).join(', ');
-        el.textContent = 'Heads up — the carrier funded more than one operation on: ' + names
-          + '. The report will list each operation separately (e.g. Detach & Reset and new material); '
-          + 'confirm the lines are entered as the carrier wrote them.';
+        // FRAME IMPFIX1: an operation nobody has established is not one the carrier funded
+        const opsOf = (m) => (Array.isArray(m.operations) ? m.operations : []).map((o) => o && o.op);
+        const namesOf = (list) => Array.from(new Set(list.map((m) => catLabel(m.category_id)))).join(', ');
+        const several = mixed.filter((m) => !(m.held || []).includes('REUSE_REVIEW') && !opsOf(m).includes('REMOVE') && opsOf(m).filter((o) => o !== OP_UNKNOWN).length > 1);
+        const open = mixed.filter((m) => opsOf(m).includes(OP_UNKNOWN));
+        const words = [];
+        if (several.length) {
+          words.push('Heads up — more than one operation is listed on: ' + namesOf(several)
+            + '. The report will list each operation separately (e.g. Detach & Reset and new material); '
+            + 'confirm the lines are entered as the carrier wrote them.');
+        }
+        if (open.length) {
+          words.push('The activity is not established for at least one line on: ' + namesOf(open)
+            + '. Its quantity is kept apart and is not compared until you confirm or choose the activity.');
+        }
+        for (const m of mixed.filter((x) => Array.isArray(x.held) && x.held.length)) {                  // FRAME IMPFIX9 (A2, A3)
+          words.push('The report will not compare ' + catLabel(m.category_id) + ': ' + m.held.map((w) => HELD_ITEM_TEXT[w] || 'lines that are not settled').join('; ')
+            + '. Every line and quantity is kept.');
+        }
+        el.textContent = words.join(' ');
         el.style.display = '';
       } else {
         el.textContent = '';
@@ -1025,16 +2226,101 @@
 
     // Manual-entry rows for the engine. The shake row keeps its source_lines so the operation
     // dimension infers DETACH_RESET from the Remove+Install pairing.
+    // FRAME IMPFIX2: what every row says about where it came from and which measurement it was confirmed on. The engine holds the
+    // comparison when one estimate line backs two rows, or when the measurement is not the one these rows were confirmed for.
+    function rowEvidence(r) {
+      const src = isImported(r) ? r.source : [];
+      return {
+        // FRAME IMPFIX9: not settled yet, or its section is not; and each estimate line's own wording and activity, for the engine's holds
+        ...(isHeld(r) && r.disposition !== OUTSIDE ? { contribution_hold: r.hold.reason } : {}),
+        ...(r.section_uncertain ? { section_uncertain: true } : {}),
+        // FRAME IMPFIX20: without an estimate line this is the line's display text. line_origin below says whose it is; the engine reads no activity
+        // from it (manual_carrier_entry._operation_evidence).
+        source_wording: src.length ? src.map((s) => String(s.description || '')) : [String(r.desc || '')],
+        ...(src.length ? { source_ops: src.map((s) => String(s.op || '')) } : {}),
+        ...(headingOf(r) ? { source_structure: headingOf(r) } : {}),
+        ...(src.length ? { source_line: src.map((s) => s.line).join(' + ') } : {}),
+        ...(src.length && src.every((s) => s.id) ? { source_ids: src.map((s) => s.id) } : {}),
+        ...(isHandAdded(r) ? { line_origin: 'HAND' } : (src.length ? { line_origin: 'ESTIMATE' } : {})),
+        ...measured()
+      };
+    }
+
+    // FRAME IMPFIX6 (D2): the line wordings for the engine's no-haul-off statement (manual_carrier_entry._haul_off_gaps), exactly as they are,
+    // every line, each with what it applies to: true = compared for this repair; false = not roof, or outside this analysis; null = not
+    // known. On several buildings a compared line also names the building the user confirmed. The engine decides; nothing is judged,
+    // left out or reworded here. The browser report does not pass this to the engine, so there the statement stays off.
+    function descriptionsForGapCheck() {
+      return state.rows.map((r) => {
+        const text = r.desc || '';
+        if (r.hold && !r.hold.counted) return { text: text, applies: null };                // FRAME IMPFIX9
+        if (!(r.in_scope && r.category)) return { text: text, applies: isDecided(r) ? false : null };
+        const known = ['CONFIRMED', 'SOLE'].includes(buildingState(r));
+        return { text: text, applies: known ? true : null, ...(known && severalBuildings() ? { structure: String(r.structure) } : {}) };
+      });
+    }
+
+    // The confirmation's rows: the compared lines, then the lines set outside this analysis (named, never compared).
+    // FRAME IMPFIX5 (F05): and, when every line was reviewed and none applies, the one row that says so. It is a record, not a line.
     function engineRows() {
+      const review = computeMode() !== 'reviewed-outside' ? []
+        : [{ disposition: 'REVIEWED_NO_APPLICABLE_ROOFING', reviewed_lines: state.rows.length, ...measured() }];
+      return review.concat(comparedRows(), state.rows.filter((r) => r.disposition === OUTSIDE).map((r) => ({
+        disposition: 'OUTSIDE_ANALYSIS', outside_name: r.outside_name, ...rowEvidence(r) })));
+    }
+
+    function comparedRows() {
       return state.rows.filter(r => r.in_scope && r.category).map((r) => ({
         category_id: r.category, qty: Number(r.qty), unit: r.unit, status: 'Approved',
         // STRUCTURE, NOT A HARD-CODED 'roof'. This line used to send structure_id:'roof' for EVERY
         // row, which is why "one roof, two ridge runs — SUM them" and "dwelling + detached garage —
         // KEEP THEM SEPARATE" were indistinguishable downstream. They are opposite answers.
-        op: r.op || 'R&R', structure_id: r.structure || DEFAULT_STRUCTURE, estimate_id: 'manual_1',
-        source_lines: r.source_lines
+        op: r.op || OP_UNKNOWN, structure_id: r.structure || DEFAULT_STRUCTURE, estimate_id: 'manual_1',
+        // FRAME IMPFIX1: how the building was set, and the estimate's own heading and line number, beside it (never in its place)
+        ...(r.structure && r.structure_basis === 'USER' ? { structure_basis: 'USER' } : {}),
+        ...rowEvidence(r),
+        ...(r.op_by === 'USER' ? { op_by: 'USER' } : {}),                                  // FRAME IMPFIX16: the choice, for every item
+        source_lines: sidesToSend(r),                                                       // FRAME IMPFIX17
+        ...((ACTIVITY_CATS.has(r.category) || (isHandAdded(r) && !EVIDENCE_CATS.has(r.category))) && r.activity ? { activity: r.activity } : {}),   // FRAME OPFIX1 / IMPFIX20
+        ...(EVIDENCE_CATS.has(r.category) ? { activity: activityEvidence(r) } : {}),        // FRAME IMPFIX15
+        // FRAME AP-04b r1b: a PIPE_JACK_FLASH line the size question touched carries the carrier's own wording and the
+        // size assertion. The engine counts the size only if the assertion is complete and still bound to this row.
+        ...(r.category === 'PIPE_JACK_FLASH' ? { description: r.desc || '' } : {}),   // the carrier's own wording
+        ...((r.category === 'PIPE_JACK_FLASH' && r.pipe_jack_size) ? {
+          pipe_jack_size: r.pipe_jack_size,
+          pipe_jack_verified: r.pipe_jack_verified === true,
+          ...(r.pipe_jack_all_units === true ? { pipe_jack_all_units: true } : {}),
+          ...(r.pipe_jack_verified === true && r.pipe_jack_binding ? { pipe_jack_binding: r.pipe_jack_binding } : {}),
+        } : {})
       }));
     }
+
+    // FRAME IMPFIX4: said on Continue and on Start new claim alike.
+    function showStale() {
+      showBlockers(['The claim, its roof scope or its carrier lines changed after this page was opened. Reload this page, then check '
+        + 'the lines again. Changes made here since then were not saved. ']);
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'btn small'; go.textContent = 'Reload this page';
+      go.addEventListener('click', () => window.location.reload());
+      const box = document.getElementById('blockMsg');
+      box.appendChild(go);
+      if (box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    // FRAME IMPFIX4: the one reset, in the claim codec.
+    document.getElementById('newClaimButton').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      button.disabled = true;
+      let result = '';
+      try {
+        const codec = await import('./claim_codec.js');
+        if (pageIsStale()) { showStale(); return; }
+        result = codec.startNewClaim(window, { close: () => { pageClosed = true; } });
+      } catch (_e) {
+        window.alert('Start new claim could not be loaded. Nothing was cleared. Check the connection and try again.');
+      } finally { if (result !== 'started') button.disabled = false; }
+    });
 
     document.getElementById('continueBtn').addEventListener('click', () => {
       // ONE AUTHORITY: refuse iff the SAME function the gate uses reports a reason. And if it ever does
@@ -1049,6 +2335,9 @@
         if (box && box.scrollIntoView) box.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
+      // FRAME IMPFIX2: the claim or its scope was replaced (another tab or page) after this page was loaded. Writing now would tie
+      // these lines to a roof they were never checked against.
+      if (pageIsStale()) { showStale(); return; }            // FRAME IMPFIX3: the whole session, not only the scope
       const c = state.claim;
       // `insured` is what the report's §1 prints. In a pure repair job it is the job/owner name; in a
       // claim it is the insured. One field, honestly labelled "Job / insured name".
@@ -1062,21 +2351,31 @@
         // v72 DEFECT 2 (no-haul-off): EVERY parsed carrier line description (all dispositions, since the
         // dumpster line is usually out of scope and never reaches the approved rows) so the engine can
         // detect a removal with no disposal and state the gap in §5.
-        carrier_line_descriptions: (state.rows || []).map(r => r.desc || ''),
+        // FRAME IMPFIX5 (D2): each with what it applies to (descriptionsForGapCheck).
+        carrier_line_descriptions: descriptionsForGapCheck(),
         // v84: there is no single "which structure the XML represents" anymore — every building the user
         // scopes is compared on its own, resolved per building from the per-line assignment. So no global
         // structure id is asserted here; the comparison set comes from what was scoped, not from this.
         roof_structure_id: null,
         confirmed: true                          // TRUE because the user actually confirmed it here
       };
-      sessionStorage.setItem('woodShakeWorkbench.carrierConfirmation', JSON.stringify({
+      const raw = JSON.stringify({
         vci, claim: c, price_list: c.price_list,
         claimKey: claimSignature(),              // v68: ties this confirmation to THIS claim's estimate
-        rows: engineRows(),                      // in-scope ROOF rows only (keyed by the engine)
+        roofKey: state.roofKey,                  // FRAME IMPFIX1: ... and to THIS measurement (page 4 and the codec check it)
+        nextId: state.nextId, manualSeq: state.manualSeq,        // FRAME IMPFIX1: numbers already used are not used again
+        rows: engineRows(),                      // the compared roof rows, then any lines outside this analysis (IMPFIX2)
         // v87: page 4 must act on THE MODE computed here, not re-derive it from rows.length. An estimate
-        // with carrier lines but zero in-scope roof lines yields rows: [] yet mode: 'comparison' — the
-        // strongest comparison, every required item missing. These four carry the distinction page 4 needs:
-        mode: computeMode(),                     // 'comparison' | 'repair-scope' | null — the one authority
+        // whose every line was reviewed and set aside is 'reviewed-outside' (FRAME IMPFIX5, F05): required scope, no
+        // comparison. These four carry the distinction page 4 needs:
+        mode: computeMode(),                     // 'comparison' | 'reviewed-outside' | 'repair-scope' | null — the one authority
+        ...(computeMode() === 'reviewed-outside' ? { review: { lines: state.rows.length,
+          basis: wholeEstimateListed() ? 'EVERY_LINE_READ' : 'USER_CHECKED_WHOLE_ESTIMATE' } } : {}),
+        ...(state.droppedLines ? { droppedLines: state.droppedLines, droppedIds: state.droppedIds } : {}),
+        // FRAME IMPFIX7 (Q-01, M3): what this visit read, so page 4 and a reopened claim can tell a full reading from an assumed one
+        ...(state.status && state.status !== 'NONE_ATTACHED' ? { reading: { identity: 2, guideHeld: true, lines: state.readSources ? state.readSources.size : 0,
+          numbersRun: state.numbersRun, listed: readLinesAllListed(),
+          ...(state.unread ? { unread: state.unread } : {}) } } : {}),                   // FRAME IMPFIX8 (H1): which, and why
         estimateAttached: Boolean(state.estimateAttached),
         carrierLineCount: state.rows.length,     // all parsed/entered carrier lines (not just in-scope)
         parseStatus: state.status,               // 'NONE_ATTACHED' | 'TEXT_LAYER_ABSENT' | 'PARSED' | ...
@@ -1087,8 +2386,20 @@
                    interior: state.rows.filter(r => r.disposition === 'interior').length },
         noComparison: state.noComparison,
         confirmedAt: new Date().toISOString()
-      }));
+      });
+      sessionStorage.setItem('woodShakeWorkbench.carrierConfirmation', raw);
+      state.confirmationRaw = raw;             // FRAME IMPFIX3
       window.location.href = './page4.html';
+    });
+
+    // FRAME IMPFIX2 (Owner decision 5): a page 3 the browser kept (back/forward) may belong to a claim or roof that was replaced since.
+    window.addEventListener('pageshow', (ev) => {
+      if (ev.persisted && pageIsStale()) window.location.reload();       // FRAME IMPFIX3: once; a reloaded page reads the session afresh
+    });
+
+    document.getElementById('wholeChecked').addEventListener('change', function () {      // FRAME IMPFIX5 (F05)
+      state.wholeChecked = this.checked;
+      updateSummary();
     });
 
     document.getElementById('noComparison').addEventListener('change', function () {

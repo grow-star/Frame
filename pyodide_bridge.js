@@ -21,13 +21,11 @@ const ENGINE_FILES = [
   "module1_m2interface.py",
   "core/roof_selection/module1_selected_valley_handoff.py",
   "module1_service.py",
-  "module1_yager_proof.py",
   "module2_assembly.py",
   "roof_systems/wood_shake/module2_scope_expansion.py",
   "core/contracts/scope_contract.py",
   "core/contracts/project_config.py",       // FRAME ARC-03a: the versioned ProjectConfig + THE material resolver (imports roof_systems, listed above)
   "core/roof_selection/notch_candidate_emitter.py",
-  "regression_test.py",
   "core/geometry/transition_enumerator.py",
   "transition_events.py",
   "workbench_diagram_data.py",
@@ -50,7 +48,10 @@ const ENGINE_FILES = [
                                 //      MUST load BEFORE manual_carrier_entry or the report dies with
                                 //      ModuleNotFoundError at module-load time. Its only dependency is
                                 //      shared_category_registry, already loaded above.
+  "pipe_jack_size_verification.py",          // FRAME AP-04b r1b (C1): imported by manual_carrier_entry and comparison_caller — MUST load before them
   "manual_carrier_entry.py",
+  "core/contracts/workflow_contract.py",   // FRAME ARC-07a: the headless workflow contract (pure; imports no engine module)
+  "workflow_nodes.py",                     // FRAME ARC-07a: quick estimate / repair analysis / carrier comparison as compositions of the nodes above; no page calls it yet (browser routing is ARC-09)
   // Module 3 report engine (page 4). Additive load only; byte-identical to the frozen engine.
   "scope_argument_builder.py",
   "core/comparison/argument_caller.py",
@@ -65,7 +66,6 @@ const ENGINE_FILES = [
   // Layer A: raw carrier-estimate text -> structured header + line items (page 3 prefill).
   "carrier_layer_a.py",
   "appurtenance_review.py",
-  "XML.txt",
 ];
 
 let pyodideInstance = null;
@@ -228,14 +228,6 @@ async function runJson(pythonSource, globals = {}) {
   }
 }
 
-export async function bundledXmlText() {
-  await ready();
-  return runJson(`
-import json
-json.dumps(open("XML.txt", "r", encoding="utf-8").read())
-`);
-}
-
 export async function roofLayout(xmlText) {
   return runJson(`
 import json
@@ -295,21 +287,6 @@ json.dumps({
 `, { xml_text: xmlText, ui_selection_json: JSON.stringify(uiSelection || {}) });
 }
 
-export async function yagerUiSelection(xmlText) {
-  return runJson(`
-import json
-from module1_yager_proof import YAGER_CONFIRMED_SELECTION
-from workbench_seam import _ui_selection_from_confirmed_selection
-selection = _ui_selection_from_confirmed_selection(YAGER_CONFIRMED_SELECTION, xml_text=xml_text)
-json.dumps(selection)
-`, { xml_text: xmlText });
-}
-
-export async function yagerScope(xmlText) {
-  const uiSelection = await yagerUiSelection(xmlText);
-  return scopeFromSelection(xmlText, uiSelection);
-}
-
 // --- Build A: carrier / comparison engine (page 3) -------------------------
 // requiredScope: the confirmed-selection scope (same call page 2 uses), so page 3
 // can display and verify the required numbers reproduce page 2's.
@@ -338,6 +315,26 @@ json.dumps(_wb_to_plain(summary))
 `, { rows_json: JSON.stringify(rows || []) });
 }
 
+// FRAME AP-04b r1b (C1) — page 3's carrier pipe-jack size question. pipeJackScope says whether it is relevant at all
+// (the CONFIRMED page-2 selection holds a repaired 6 in or 8 in jack); pipeJackBinding returns the binding that ties
+// one carrier row's size assertion to that row and those page-2 facts. ONE implementation, in Python — the engine
+// recomputes the same binding from the selection it builds the report from, so a stale assertion counts for nothing.
+export async function pipeJackScope(xmlText, uiSelection) {
+  return runJson(`
+import json
+from pipe_jack_size_verification import scope_summary
+json.dumps(scope_summary(xml_text, json.loads(ui_selection_json)))
+`, { xml_text: xmlText || "", ui_selection_json: JSON.stringify(uiSelection || {}) });
+}
+
+export async function pipeJackBinding(xmlText, uiSelection, row) {
+  return runJson(`
+import json
+from pipe_jack_size_verification import scope_facts, binding
+json.dumps(binding(json.loads(row_json), scope_facts(xml_text, json.loads(ui_selection_json))))
+`, { xml_text: xmlText || "", ui_selection_json: JSON.stringify(uiSelection || {}), row_json: JSON.stringify(row || {}) });
+}
+
 // buildScopeComparison: the real comparison. module2_result is a Python object that
 // cannot cross the JS boundary, so assemble -> carrier-summary -> compare all run in
 // one Python execution from (xmlText, uiSelection, carrierRows). Returns the status,
@@ -349,10 +346,13 @@ from workbench_seam import build_scope_from_ui_selection
 from manual_carrier_entry import build_carrier_summary_from_manual_entry
 from comparison_caller import build_scope_comparison
 
+from pipe_jack_size_verification import scope_facts as _pj_scope_facts
 ui_selection = json.loads(ui_selection_json)
 rows = json.loads(rows_json)
 module2_result = build_scope_from_ui_selection(xml_text, ui_selection)
-carrier_summary = build_carrier_summary_from_manual_entry(rows) if rows else None
+# FRAME AP-04b r1b: page-3 pipe-jack size assertions are checked against THIS confirmed selection and XML
+carrier_summary = (build_carrier_summary_from_manual_entry(rows, pipe_jack_scope=_pj_scope_facts(xml_text, ui_selection))
+                   if rows else None)
 result = build_scope_comparison(module2_result, carrier_summary)
 
 req = result.get("required") or {}
@@ -393,7 +393,7 @@ from manual_carrier_entry import build_carrier_summary_from_manual_entry
 from comparison_caller import build_scope_comparison
 from argument_caller import build_scope_argument
 from module3_caller import build_module3_inputs, render_module3_report
-from module3_language_guard import safe_export
+from module3_language_guard import safe_export, user_item_labels
 from workbench_roof_layout import build_roof_layout
 from workbench_diagram_data import build_diagram_data
 from report_diagram_svg import build_report_diagram_svg
@@ -464,7 +464,10 @@ else:
     # build_carrier_summary_from_manual_entry([]) yields a present-but-empty summary, which
     # build_scope_comparison turns into the all-missing comparison. With no estimate at all (repair-scope),
     # comparison_intended is false -> carrier_summary stays None -> REQUIRED_SCOPE_ONLY, unchanged.
-    carrier_summary = (build_carrier_summary_from_manual_entry(rows)
+    # FRAME AP-04b r1b (C1): a page-3 pipe-jack size assertion counts only if it is bound to THIS confirmed
+    # selection and XML — the engine recomputes the binding here; a stale or crafted one reads unverified.
+    from pipe_jack_size_verification import scope_facts as _pj_scope_facts
+    carrier_summary = (build_carrier_summary_from_manual_entry(rows, pipe_jack_scope=_pj_scope_facts(xml_text, ui_selection))
                        if (rows or opts.get("comparison_intended")) else None)
 
     comparison = build_scope_comparison(module2_result, carrier_summary)
@@ -505,7 +508,8 @@ else:
     prepared_by = brand_prepared_by or None
 
     # The §10.5 language guard governs export — we call it, never bypass or duplicate it.
-    export = safe_export(projection["inputs"]["P3"],
+    # FRAME AP-03 r1 (M3): the OTHER items' names this selection prints as item text are guarded with the captions.
+    export = safe_export(dict(projection["inputs"]["P3"], user_item_labels=user_item_labels(ui_selection)),
                          review=_review,
                          render_fn=lambda: to_html(rendered, mode, claim_name,
                                                    {"kind": "PRODUCTION", "detail": "live claim"},
@@ -563,6 +567,15 @@ export async function proposeOperation(description) {
 import json
 from carrier_layer_a import propose_operation
 json.dumps(propose_operation(description))
+`, { description: description || "" });
+}
+
+// FRAME OPFIX1: the same authority with its basis ({op, basis}), so page 3 can tell a stated activity from a bare material line.
+export async function proposeActivity(description) {
+  return runJson(`
+import json
+from carrier_layer_a import propose_activity
+json.dumps(propose_activity(description))
 `, { description: description || "" });
 }
 
@@ -646,6 +659,23 @@ json.dumps(_CS.category_surfaces())
 `, {});
 }
 
+// FRAME AP-03 r1 (M3): page 2's Continue asks THE §10.5 guard (module3_language_guard — the one copy of the term lists)
+// about the OTHER items' names the selection would carry, so a hard term is refused on page 2, naming the item and the
+// term, before anything is carried forward. The same guard refuses the export (buildModule3Report) whatever the route.
+// -> {hard: [{label, term}], soft: [{label, term}]}
+export async function scanUserItemLabels(uiSelection) {
+  return runJson(`
+import json
+from module3_language_guard import scan_text, user_item_labels
+_hard, _soft = [], []
+for _label in user_item_labels(json.loads(ui_selection_json)):
+    _r = scan_text(_label)
+    _hard += [{"label": _label, "term": _t} for _t in _r["hard"]]
+    _soft += [{"label": _label, "term": _t} for _t in _r["soft"]]
+json.dumps({"hard": _hard, "soft": _soft})
+`, { ui_selection_json: JSON.stringify(uiSelection || {}) });
+}
+
 // FRAME ARC-03a: THE Python validator (core/contracts/project_config.py), asked from the browser so no page holds a
 // second copy of the rules. With no selection: the project header against this XML (page 1 Continue). With a
 // selection (saved-claim load, ARC-03a r1): workbench_seam.validate_saved_claim — the project as the seam carries
@@ -674,8 +704,8 @@ json.dumps(_out)
 }
 
 globalThis.WoodShakePyodideBridge = {
-  ready, bundledXmlText, roofLayout, scopeFromSelection, diagramData,
-  workbenchUpdate, yagerUiSelection, yagerScope,
+  ready, roofLayout, scopeFromSelection, diagramData,
+  workbenchUpdate,
   requiredScope, buildCarrierSummary, buildScopeComparison, buildModule3Report, transitionStates,
   parseCarrierEstimate, registeredRoofSystems, materialProfileCatalog, validateProjectConfig,
   categorySurfaces,

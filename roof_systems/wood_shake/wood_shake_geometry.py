@@ -118,6 +118,7 @@ def stair_edges(vs,va,fan,top_y,y0,exposure_in=None,shake_width_in=None):
     oe=np.full(nc,np.nan); ie=np.full(nc,np.nan)
     n0=max(int(np.floor((vs[1]-y0)/exp_ft+1e-9)),0)
     prev_o=prev_i=None
+    was_below=False
     for n in range(n0,nc):
         yy=y0+n*exp_ft; ye=max(yy,vs[1])
         if ye<=apex and apex!=vs[1]:
@@ -125,16 +126,34 @@ def stair_edges(vs,va,fan,top_y,y0,exposure_in=None,shake_width_in=None):
             be=vx(ye)+fan*BAND
             oe[n]=be if prev_o is None else (max(be,prev_o+fan*step_ft) if fan>0 else min(be,prev_o+fan*step_ft))
             ie[n]=vx(ye)
+            was_below=True
         else:
             # AT/ABOVE apex (or flat valley): fan BOTH ways from the extent, band on fan side.
             seed_lo=ax_lo-(BAND if fan<0 else 0.0)
             seed_hi=ax_hi+(BAND if fan>0 else 0.0)
             if prev_o is None:
                 ie[n]=seed_lo; oe[n]=seed_hi
+            elif was_below:
+                # FRAME WS03d (Director v2.406 D1; Formula Spec v3.4 §3): the FIRST course strictly above the apex-containing
+                # course. The apex course's inner cut ENDS at the actual apex (valley_disturbance holds the centerline row by row
+                # to the apex and the apex x above it), so the free inner cut steps ONE lateral step from the APEX — not from
+                # the centerline sampled at that course's butt (ie[n-1]), which put the first upper cut anywhere from one step
+                # to no step from the apex depending on where in its course the apex fell. Only the inner side is re-anchored;
+                # the outer edge keeps its with-fan non-retreat rule from the same values as before. Course membership is the
+                # existing test (a course whose butt is at or below the apex contains it; an apex exactly on a butt line is in
+                # the course that starts there), so every later course steps once more, deterministically.
+                ax=float(va[0])
+                if fan>0:
+                    ie[n]=min(seed_lo, ax-step_ft)
+                    oe[n]=max(seed_hi, max(prev_o,prev_i)+step_ft)
+                else:
+                    oe[n]=max(seed_hi, ax+step_ft)
+                    ie[n]=min(seed_lo, min(prev_o,prev_i)-step_ft)
             else:
                 cur_lo=min(prev_o,prev_i); cur_hi=max(prev_o,prev_i)
                 ie[n]=min(seed_lo, cur_lo-step_ft)   # min edge steps left (outward)
                 oe[n]=max(seed_hi, cur_hi+step_ft)   # max edge steps right (outward)
+            was_below=False
         prev_o=oe[n]; prev_i=ie[n]
     return oe,ie,nc
 
@@ -151,14 +170,109 @@ def valley_disturbance(event, facet, grid, profile):
     oe,ie,nc=stair_edges(vs,va,fan,top_y,y0,exposure_in=profile["exposure_in"],shake_width_in=profile["width_in"])
     nidx=np.clip(((Y-y0)//exp_ft).astype(int),0,nc-1)
     lo=np.minimum(oe[nidx],ie[nidx]); hi=np.maximum(oe[nidx],ie[nidx])
+    # FRAME WS03 (Director v2.391 F11; Owner's narrow exception to the valley firewall, 2026-12-20). Formula Spec v3.4 §3 / §3.2:
+    # below a rising valley's apex the INNER boundary is the valley CENTERLINE. stair_edges samples it once per course, at the
+    # course bottom, and the mask held that value up the whole course, so where the line slants away from the fan side a
+    # triangle of each course between the line and that sample was never disturbed (and where it slants toward the fan side,
+    # the strip across the line was included). Here, and only for rows of a course stair_edges itself classes as below the
+    # apex (its own test: course bottom at or below the apex of a rising valley), the inner bound is the centerline at the
+    # ROW's own height, held at the apex x for any rows of that course above the apex. The outer edge (per course, its steps
+    # and clearance), the above-apex both-ways rule, flat valleys, the course grid, the clip, holes, the shadow fill and the
+    # union are untouched; stair_edges is unchanged.
+    rising = abs(va[1]-vs[1]) >= 1e-9 and va[1] != vs[1]
+    if rising:
+        ye_course = np.maximum(y0 + nidx*exp_ft, vs[1])
+        below = ye_course <= va[1]
+        tt = (np.minimum(np.maximum(Y, vs[1]), va[1]) - vs[1]) / (va[1] - vs[1])
+        centre = vs[0] + tt*(va[0] - vs[0])
+        if fan > 0:
+            lo = np.where(below, centre, lo); hi = np.where(below, oe[nidx], hi)
+        else:
+            lo = np.where(below, oe[nidx], lo); hi = np.where(below, centre, hi)
     inband=(X>=lo-1e-9)&(X<=hi+1e-9)&(Y>=vs[1])
     return inband, PROPAGATE_TO_RIDGE
+
+
+def valley_band_pieces(event, facet, profile):
+    """FRAME WS03d (Director v2.406 D3): the SAME band valley_disturbance rasterises, as exact geometry — a list of row pieces
+    (ya, yb, l0, l1, h0, h1): for ya <= y < yb the band spans l0 + l1*y <= x <= h0 + h1*y. Built from the same stair_edges
+    arrays, the same course index (floor((y - y0)/exposure), clipped to the grid's first and last course), the same rising /
+    below-apex test and the same F11 centerline, so the authoritative area core integrates and the display raster are one
+    shape. Shadow rule: PROPAGATE_TO_RIDGE, as valley_disturbance."""
+    vs,va,fan = event
+    vs=np.asarray(vs,float); va=np.asarray(va,float)
+    top_y=max(p[1] for p in facet); y0=min(p[1] for p in facet)
+    exp_ft = profile["exposure_in"] / 12.0
+    oe,ie,nc=stair_edges(vs,va,fan,top_y,y0,exposure_in=profile["exposure_in"],shake_width_in=profile["width_in"])
+    rising = abs(va[1]-vs[1]) >= 1e-9 and va[1] != vs[1]
+    c1 = (va[0]-vs[0])/(va[1]-vs[1]) if rising else 0.0
+    c0 = vs[0] - c1*vs[1]
+    out = []
+    for n in range(nc):
+        if np.isnan(oe[n]) or np.isnan(ie[n]):
+            continue
+        ybot = -np.inf if n == 0 else y0 + n*exp_ft
+        ytop = np.inf if n == nc-1 else y0 + (n+1)*exp_ft
+        ya, yb = max(ybot, float(vs[1])), ytop
+        if not yb > ya:
+            continue
+        ye_course = max(y0 + n*exp_ft, float(vs[1]))
+        if rising and ye_course <= va[1]:
+            spans = []
+            if ya < va[1]:
+                spans.append((ya, min(yb, float(va[1])), c0, c1))
+            if yb > va[1]:
+                spans.append((max(ya, float(va[1])), yb, float(va[0]), 0.0))
+            for a, b, k0, k1 in spans:
+                if fan > 0:
+                    out.append((a, b, k0, k1, float(oe[n]), 0.0))
+                else:
+                    out.append((a, b, float(oe[n]), 0.0, k0, k1))
+        else:
+            out.append((ya, yb, float(min(oe[n], ie[n])), 0.0, float(max(oe[n], ie[n])), 0.0))
+    return out
+
+
+# FRAME WS03d (D3): this package's exact band description, read by core from the module that registered the VALLEY strategy
+# (geometry_core.affected_area) — the same declaration convention as the D7 share and the point-base rule; no registry field.
+VALLEY_EXACT_BAND_PIECES = valley_band_pieces
+
+# FRAME WS03d (Director v2.406 D2; Formula Spec v3.4 §6 / §7): THIS PACKAGE'S affected shake area is the union of its repair zones
+# net of EVERY physical opening once — chimneys, vents and pipes, whatever their size, a point zone's own opening included —
+# so the one affected-area figure drives every dependent line and the slope-share numerator alike. Read by
+# geometry_core.declares_net_of_all_openings through this module's registered expand_scope.
+AFFECTED_AREA_OPENINGS = "ALL_PHYSICAL_OPENINGS"
+
+# FRAME WS03h (Director v2.419; Owner rule WS-K-07, 2026-12-21): THIS PACKAGE'S physical edge contact counts the actual repair
+# contact from ALL qualifying sources — valley and notch zones and the cut-backs around curbs and penetrations — once per
+# physical run (overlaps once, disjoint portions kept), each run then taking its existing rule (drip edge's inclusive 95% run,
+# step flashing's contacted LF, end-wall, starter, ridge / hip caps). Read by geometry_core.declares_all_source_edge_contact.
+REPAIR_EDGE_CONTACT = "ALL_QUALIFYING_SOURCES"
+
+# FRAME WS03j (Director v2.425; Owner ruling WS-K-08, 2026-12-21): "A merged slope should be treated as one slope for both
+# repairs and full replacement." THIS PACKAGE treats an EagleView HIDDEN-line subdivision of one continuous plane (same pitch
+# and fall direction, one covering) as ONE physical slope: one datum and course grid, no clipping edge, run break, rounding
+# boundary or separate replacement choice at the seam. Read by geometry_core.declares_one_physical_slope.
+PHYSICAL_SLOPE_SCOPE = "ONE_PHYSICAL_SLOPE"
 
 
 # Registration at import. claims_unlabelled_profiles=True is BRIDGE 1 (Joseph 2026-10-26): every v88-v94 caller
 # passes a profile with no system_id, and THIS package — not core — declares it owns them. Retires at Migration
 # Plan step 4, when ProjectConfig supplies the system id. Only the VALLEY strategy crosses the interface in 3b;
 # transition bands and appurtenance rects are still core's bounded branches inside affected_area (3c or later).
+# FRAME WS03 (Director v2.391 D7, finding F10): THIS PACKAGE'S OWN full-facet-replacement share, declared in the module that
+# registers the package. Formula Spec v3.4 (the percentage paragraph after the per-line ceil rule) and Program Logic v2.5: at >= 75% of
+# the merged physical slope, flag FULL FACET REPLACEMENT for the user's decision. Core reads it through the registry entry's own
+# expand_scope (workbench_diagram_data._declared_flag_share); a package that declares no share is never flagged.
+FULL_FACET_REPLACEMENT_FLAG_SHARE = 0.75
+
+# FRAME WS03a (Director v2.393 A): THIS PACKAGE'S point-base rule, Owner rule WS-K-05 — a measured opening is the source extent,
+# not a verified flange; the type's nominal base applies unless the shared review calls the item clearly incompatible (then
+# the measured extent is a PROVISIONAL basis). Read by geometry_core.declares_nominal_point_base through this module's
+# registered expand_scope. A package that declares nothing (MODBIT) keeps the WS02 max(nominal, measured) rule.
+POINT_FLASHING_BASE_RULE = "NOMINAL_UNLESS_INCOMPATIBLE"
+
+
 def _expand_scope(iface, *args, **kwargs):
     """FRAME v104b: the package's scope engine, as registered with core (bridge 6 retired: callers ASK the registry for
     it). module2_scope_expansion imports THIS module (three_course_extent_ft), so it cannot be imported here at module

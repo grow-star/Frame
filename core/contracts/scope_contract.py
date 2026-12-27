@@ -89,6 +89,17 @@ class Edge:
     # function for both ways it arises.
     boundary_system_id: Optional[str] = None
     tie_in_extent_ft: float = 0.0
+    # FRAME MB-01b Q4-EDGE r1 — set ONLY by core on ONE released eave / rake run of a replaced facet whose covering bills the
+    # Owner-ruled perimeter edge assembly (MB-01 Q4 / Q5): the estimator's confirmed answers and core's measured run facts
+    # {run_id, edge_type, run_LF, method, metal, metal_operation, strip_width_in, strip_SF}. None on every other edge, so every
+    # existing Edge(type, contact, total) construction and every saved claim is unchanged. Core measures and validates; the
+    # package decides the lines and their words (exactly as with contact_LF and the drip edge).
+    # FRAME MB-01b Q2-VALLEY r1 — the same carrier, set ONLY by core on ONE extra Edge("VALLEY", 0.0, 0.0) per released valley
+    # run on each of its two replaced hosts (both facets of one covering whose package declares `valley_assembly_spec`): kind
+    # MODBIT_VALLEY_ASSEMBLY with the run's confirmed facts and this host's measured plies {run_id, host_face_id, run_LF,
+    # base_width_in, cap_width_in, lap_in, channel_in, base_SF, cap_SF, channel_SF, ...}. Contact 0.0 / total 0.0, so no
+    # existing per-edge rule (drip edge, starter, tie-in) reads it as length; every other Edge stays None.
+    edge_detail: Optional[Mapping[str, object]] = None
 
 @dataclass
 class Appurt:
@@ -135,6 +146,21 @@ class Appurt:
     # tree is unchanged and an unlinked marker is corrected by nothing. See
     # geometry_core.shared_edge_overlap_ft for why it is the OVERLAP and not either marker's own width.
     shared_edge_ft: float = 0.0
+    # FRAME WS02 (Director v2.384 WS-K-02 / WS-K-03): two GEOMETRY facts a package's appurtenance ice & water rule needs,
+    # carried beside the measurement rather than folded into affected_SF. Both default to None, so every existing
+    # Appurt(...) construction, consumer and output is unchanged; a package that bills no appurtenance IWS (MODBIT) never
+    # reads them.
+    #   flashing_base_w_ft / flashing_base_h_ft  a point (base-flashed) zone's verified flashing base per axis, feet
+    #                                           (geometry_core.point_flashing_base_ft — the same base the zone is sized from)
+    #   iws_zone_SF                              a dimensioned (curb) zone's own governed disturbance SF on its host, net of
+    #                                           holes and clipped, before any union with other repairs
+    flashing_base_w_ft: Optional[float] = None
+    flashing_base_h_ft: Optional[float] = None
+    iws_zone_SF: Optional[float] = None
+    # FRAME WS03 (Director v2.391, Owner rule WS-K-06, finding F03): how much of THIS item's ice & water coverage (a point
+    # ring, or a curb's own zone) earlier items on the SAME host frame already cover — so overlapping coverage on one plane is
+    # billed once (union, not sum). A geometry fact; None for anything the assembly did not measure (prior constructions).
+    iws_overlap_SF: Optional[float] = None
 
 @dataclass
 class Transition:
@@ -150,6 +176,75 @@ class Transition:
     # v91: what is AT this transition — one of TRANSITION_METAL_VALUES, or None (never asked). Defaults to
     # None, so every existing construction emits exactly what it emitted in v90.
     metal: Optional[str] = None
+    # FRAME MB-01b R3a r1 (Owner build authorization 2026-11-28, explicit core-contract approval): the estimator-confirmed
+    # pitch-break reinforcement width, inches, of a released non-coursed break — core validates it (transition_events §1g)
+    # before it is set; the package bills its declared default when it is None. Defaults to None, so every existing
+    # construction, consumer and output is unchanged.
+    reinforcement_width_in: Optional[float] = None
+    # FRAME MB-01b R3a-OS r1 (Owner build authorization 2026-11-29, nine-path allowlist item 2): the ONE-SIDED CONCAVE SPLICE facts
+    # core (transition_events §1h, module2_assembly) has already validated for a released break with exactly one facet
+    # replaced. All optional with None / empty defaults, so every existing construction, consumer and output is unchanged.
+    #   splice_mode           None (both facets replaced — S1 / R3a r1) | "LOWER_ONLY" | "UPPER_ONLY"
+    #   splice_lead           True on the ONE Transition of a run that carries the run's retained-side layers and metal
+    #   splice_edge_ids       the run's break lines (split segments of one physical break), lead first
+    #   splice_retained_face_id / splice_replaced_face_id
+    #   splice_removal_base_SF / splice_removal_cap_SF   the old plies removed to the 12 in cut line (unpriced physical facts)
+    #   splice_new_base_SF / splice_new_cap_SF          the new base to the 12 in cut line / the new cap to 18 in
+    #   splice_rake_metal     ((rake line id, LF), ...) — the existing rake drip-edge segments cut at the cutback and replaced
+    splice_mode: Optional[str] = None
+    splice_lead: bool = False
+    splice_edge_ids: tuple = ()
+    splice_retained_face_id: Optional[str] = None
+    splice_replaced_face_id: Optional[str] = None
+    splice_removal_base_SF: Optional[float] = None
+    splice_removal_cap_SF: Optional[float] = None
+    splice_new_base_SF: Optional[float] = None
+    splice_new_cap_SF: Optional[float] = None
+    splice_rake_metal: tuple = ()
+    # FRAME MB-01b R3b r1 (Director build contract 2026-11-30, allowlist item 3: additive, default-inert): the CONVEX DIRECTIONAL
+    # OVERLAP facts core (transition_events §1i, module2_assembly) has already validated for ONE released convex run (both facets
+    # replaced, one MODBIT covering; Owner OD-R3-2). All optional with None / empty defaults, so every existing construction,
+    # consumer and output is unchanged.
+    #   convex_mode           None (not a convex run) | "FLAT_TO_FALLING_STEEP" | "PITCHED_CONVEX"
+    #   convex_edge_ids       the run's break lines (split segments of one physical break), lead first
+    #   convex_upper_face_id / convex_lower_face_id   the upper (flat / shallower) and lower (steeper, falling) facet
+    #   convex_lower_base_SF  the lower facet's base sheet lapped 12 in over the break onto the upper facet (SF, upper's plane)
+    #   convex_upper_base_SF  the upper facet's base sheet lapped 12 in over the break onto the lower facet (SF, lower's plane)
+    #   convex_lower_cap_SF / convex_upper_cap_SF     the same for the cap sheets, lapped 18 in
+    convex_mode: Optional[str] = None
+    convex_edge_ids: tuple = ()
+    convex_upper_face_id: Optional[str] = None
+    convex_lower_face_id: Optional[str] = None
+    convex_lower_base_SF: Optional[float] = None
+    convex_upper_base_SF: Optional[float] = None
+    convex_lower_cap_SF: Optional[float] = None
+    convex_upper_cap_SF: Optional[float] = None
+    # FRAME MB-01b R3c r1 (Director R3c r1 contract, Owner-authorized 2026-11-30, allowlist item 3: additive, default-inert): the
+    # MIXED MODBIT / WOOD-SHAKE NON-VALLEY TRANSITION facts core (transition_events §1j, module2_assembly) has already validated
+    # for ONE released mixed run. Core hands each covering's package its OWN side of the one physical boundary as a separate
+    # Transition, so no package ever bills the other's component. All optional with None / empty defaults, so every existing
+    # construction, consumer and output is unchanged.
+    #   mixed_mode            None (not a mixed run) | "SHAKE_ONLY" | "BOTH_REPLACED" | "MODBIT_ONLY_RR"
+    #   mixed_side            "SHAKE" (starter + metal) | "MEMBRANE" (tie-in + strip) — whose components this Transition carries
+    #   mixed_edge_ids        the run's break lines (split segments of one physical break), lead first
+    #   mixed_shake_face_id / mixed_membrane_face_id
+    #   mixed_starter_LF / mixed_metal_LF / mixed_metal_width_in   the shake side: one starter run, one metal run (14 / 20 in)
+    #   mixed_tie_in_SF / mixed_tie_in_in   the membrane run up the shake slope to the top of its 3rd course (SF on its plane)
+    #   mixed_strip_SF / mixed_strip_width_in   the one additional base-sheet strip, on both slope planes (SF)
+    #   mixed_strip_split_SF  (SF on the membrane facet's plane, SF on the shake facet's plane) — the strip's two halves
+    mixed_mode: Optional[str] = None
+    mixed_side: Optional[str] = None
+    mixed_edge_ids: tuple = ()
+    mixed_shake_face_id: Optional[str] = None
+    mixed_membrane_face_id: Optional[str] = None
+    mixed_starter_LF: Optional[float] = None
+    mixed_metal_LF: Optional[float] = None
+    mixed_metal_width_in: Optional[float] = None
+    mixed_tie_in_SF: Optional[float] = None
+    mixed_tie_in_in: Optional[float] = None
+    mixed_strip_SF: Optional[float] = None
+    mixed_strip_width_in: Optional[float] = None
+    mixed_strip_split_SF: tuple = ()
 
 @dataclass
 class M1Interface:
@@ -176,6 +271,59 @@ class M1Interface:
     # (a membrane) ignores it, exactly as it ignored the three fields.
     measured_profile: Optional[Mapping[str, object]] = None
 
+# ---- field-material provenance (FRAME MB01d-K9 r1e C4; Owner v2.217 / v2.219; Director v2.219) -----------------
+# A field-covering SQ line says, AT ITS SOURCE, what material it is: the covering's OWN AREA (with the area the producer used),
+# a released MIXED-TRANSITION TIE-IN (its run), or ADDITIONAL material the assembly requires (a wall leg, a cross-system tie-in,
+# a chase or curb leg, whatever the package emits). The package that emits the line writes `role`, `kind`, `qty` and, for the
+# own area, its own unrounded figures; the assembly stamps WHERE it came from (`anchor`, `occurrence`) when it collects the
+# line. Consumers read the role and identity from here — never from a quantity, a label, an order or an object address. It
+# is additive metadata: never part of a line's key, equality or display, never a geometry or authority of its own, and every
+# line without one behaves exactly as before. Any package (current or future) that compares its field covering by physical
+# lines uses this same contract.
+FIELD_ROLE_OWN_AREA = "OWN_AREA"
+FIELD_ROLE_MIXED_TIE_IN = "MIXED_TIE_IN"
+FIELD_ROLE_ADDITIONAL = "ADDITIONAL"
+FIELD_ROLES = (FIELD_ROLE_OWN_AREA, FIELD_ROLE_MIXED_TIE_IN, FIELD_ROLE_ADDITIONAL)
+
+
+@dataclass(frozen=True)
+class FieldMaterialReceipt:
+    role: str                              # one of FIELD_ROLES
+    kind: str                              # the package's own source kind (e.g. FIELD_AREA, WALL_LEG): never parsed for meaning
+    qty: float                             # the line's own quantity at emission
+    unit: str
+    system_id: str                         # the emitting package
+    gross_SF: Optional[float] = None       # OWN_AREA only: the area the producer billed from, before released channels
+    channel_SF: Optional[float] = None     # OWN_AREA only: released valley channels the producer took from it
+    run_id: Optional[str] = None           # MIXED_TIE_IN only: the run, as the package names it
+    anchor: Optional[str] = None           # stamped by the assembly: "COMPONENT:<face>", "EDGE:<line>", or the package's run
+    occurrence: int = 0                    # stamped by the assembly: n-th receipt of this (anchor, kind) in that emission
+
+
+def field_receipt_id(r: "FieldMaterialReceipt") -> str:
+    """The stable identity of one receipt: package, anchor, kind and occurrence (never its quantity or words)."""
+    return f"{r.system_id}|{r.anchor}|{r.kind}|{r.occurrence}"
+
+
+# FRAME MB01d-K9 r1e C5 (F-K9R1E-C4-LINEAGE-01; Owner v2.222; Director v2.225): the ONE definition of where a receipt was issued, for
+# the two collection points whose identity a consumer must place — a released edge and a released run. The assembly and every package
+# name their receipts through these, and every consumer reads the engine's own records through the same functions, so a receipt and
+# the contribution that issued it are matched by that contribution itself, never by a line's words, quantity or order.
+def field_edge_anchor(line_id, component) -> str:
+    """The `anchor` of a released edge's own field receipts: the edge line and the component(s) that contributed it."""
+    return f"EDGE:{line_id}:{component}"
+
+
+def field_run_id(edge_ids) -> str:
+    """The identity of one released run (a mixed transition's edges, in the run's own order): a MIXED_TIE_IN receipt's `run_id`."""
+    return "+".join(str(e) for e in edge_ids)
+
+
+def field_run_anchor(run_id) -> str:
+    """The `anchor` of a released run's own receipt."""
+    return "RUN:" + str(run_id)
+
+
 # ---- output line -------------------------------------------------------------
 @dataclass
 class ScopeLine:
@@ -191,6 +339,8 @@ class ScopeLine:
     # construction and every saved claim keeps working; a line built outside an engine (the assembly's eave-IWS and
     # ridge-vent lines) carries None and falls back like a line-less site (shared_category_registry.line_system).
     material_profile_id: Optional[str] = None
+    # FRAME MB01d-K9 r1e C4: the line's field-material receipt (above). Never in key(), equality or repr.
+    field_receipt: Optional[FieldMaterialReceipt] = field(default=None, compare=False, repr=False)
 
     def key(self):
         return (self.category_id, round(self.qty, 2), self.unit, self.gate)

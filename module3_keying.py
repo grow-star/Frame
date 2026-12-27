@@ -9,6 +9,33 @@ from collections.abc import Mapping
 from shared_category_registry import (field_category_id, line_system, material_splits,   # FRAME v104c: per line
                                       RegistryWiringError)                            # v104d: the mixed-roof gate
 
+# FRAME MB01d-K9 r1e (F-MBD-CMP-QTY-01; Owner D-MBD-09, v2.215, v2.217; Director v2.213 / v2.216) — THE ONE field comparison-basis
+# resolver. Every consumer (this keying, comparison_caller's canonical reconciliations, module3_caller's dual projection) reads the
+# basis from here, or from the `comparison_basis` this keying writes on the entry, and never re-derives it (no course-geometry or
+# category-label proxy). The §2.4.2 affected-area SQ + supporting EA dual is the LOCKED, narrowly authorized exception of the
+# wood-shake field covering ONLY; every other field covering compares in SQ as the sum of its OWN physical SQ lines — the material
+# Module 2 generated, each line keeping its own words, quantity and authority. A future package inherits the physical contract;
+# a genuinely different basis needs its own explicitly authorized contract (no implicit conversion, no fallback).
+FIELD_BASIS_AFFECTED_AREA_DUAL = "AFFECTED_AREA_DUAL"
+FIELD_BASIS_PHYSICAL_LINES = "PHYSICAL_LINES"
+_DUAL_SYSTEMS = frozenset({"wood_shake"})
+
+
+def field_comparison_basis(system_id):
+    """The comparison basis of ONE roof system's field covering (see the banner)."""
+    return FIELD_BASIS_AFFECTED_AREA_DUAL if str(system_id) in _DUAL_SYSTEMS else FIELD_BASIS_PHYSICAL_LINES
+
+
+def dual_field_ids():
+    """The registered field ids whose own system compares through the locked dual (today: the wood-shake field id only)."""
+    from shared_category_registry import field_category_ids, system_for_field_category
+    out = set()
+    for fid in field_category_ids():
+        sid = system_for_field_category(fid)
+        if sid is not None and field_comparison_basis(sid) == FIELD_BASIS_AFFECTED_AREA_DUAL:
+            out.add(fid)
+    return frozenset(out)
+
 
 def key_and_normalize(m2_lines, affected_SF):
     """Key Module 2's lines by category for the comparison. The field covering compares in SQ through the §2.4.2 dual:
@@ -32,6 +59,11 @@ def key_and_normalize(m2_lines, affected_SF):
             return True
         return False
     _fids = set()   # the field-covering ids actually present, for the dual-value entries below
+    # FRAME MB01d-K9 r1e (F-MBD-CMP-QTY-01; Owner D-MBD-09; Director v2.213 / v2.216): the basis comes from the ONE resolver
+    # above. A physical-basis field covering compares in SQ as the SUM OF ITS OWN PHYSICAL SQ LINES, never its affected area /
+    # 100; any other unit under such a field id is unsupported and refused by name. Each of its lines is carried on the entry
+    # (`field_lines`: words, quantity, unit, authority) so every consumer can state what the figure holds (Owner v2.217).
+    field_sq, field_units, field_lines = {}, {}, {}   # physical-basis field ids: SQ sum, every unit seen, the lines
     totals, units, detail = {}, {}, {}
     # v77 DEFECT 5: per-label breakdown within a category. GROUP BY THE USER'S LABEL — a user-placed,
     # user-labelled item (citation 'user-defined', e.g. '6" pipe jack') is a distinct row from the
@@ -58,6 +90,18 @@ def key_and_normalize(m2_lines, affected_SF):
             # count is summed here, as the supporting figure.
             if str(l.unit) == "EA":
                 shake_ea[l.category_id] = round(shake_ea.get(l.category_id, 0.0) + l.qty, 4)
+            if field_comparison_basis(_fsys[l.category_id]) == FIELD_BASIS_PHYSICAL_LINES:   # FRAME MB01d-K9 r1e
+                field_units.setdefault(l.category_id, set()).add(str(l.unit))
+                if str(l.unit) == "SQ":
+                    field_sq[l.category_id] = round(field_sq.get(l.category_id, 0.0) + l.qty, 4)
+                    _fl = {"item": str(getattr(l, "item", None) or l.category_id), "qty": round(float(l.qty), 4), "unit": "SQ",
+                           "citation": getattr(l, "citation", None)}
+                    _rc = tuple(getattr(l, "field_receipts", None) or ())   # FRAME MB01d-K9 r1e C4: the typed identity, carried
+                    if _rc:
+                        from scope_contract import field_receipt_id
+                        _fl["material"] = [{"role": r.role, "kind": r.kind, "receipt_id": field_receipt_id(r),
+                                            "qty": round(float(r.qty), 4)} for r in _rc]
+                    field_lines.setdefault(l.category_id, []).append(_fl)
             _fids.add(l.category_id)
             totals.setdefault(l.category_id, 0.0)
             detail.setdefault(l.category_id, []).append((l.item, l.qty, l.unit))
@@ -87,7 +131,17 @@ def key_and_normalize(m2_lines, affected_SF):
         _area = {s: affected_SF for s in _systems}
     entries = {}
     for cid, tot in totals.items():
-        if cid in _fids:
+        if cid in _fids and field_comparison_basis(_fsys[cid]) == FIELD_BASIS_PHYSICAL_LINES:   # FRAME MB01d-K9 r1e
+            if field_units.get(cid, set()) - {"SQ"}:
+                raise RegistryWiringError(
+                    f"FRAME MB01d-K9 r1e: module3_keying.key_and_normalize — field covering {cid} of roof system "
+                    f"{_fsys[cid]!r} carries {sorted(field_units[cid])} lines; only its physical SQ lines are compared, and no "
+                    f"other unit is converted. Fix: its package must declare that unit's comparison basis.")
+            entries[cid] = {"comparison_quantity": field_sq.get(cid, 0.0), "comparison_unit": "SQ",
+                            "supporting_quantity": shake_ea.get(cid, 0.0), "supporting_unit": "EA",
+                            "source_detail": detail[cid],
+                            "comparison_basis": FIELD_BASIS_PHYSICAL_LINES, "field_lines": field_lines.get(cid, [])}
+        elif cid in _fids:
             entries[cid] = {                       # dual value (§2.4.2)
                 "comparison_quantity": round(_area[_fsys[cid]] / 100.0, 4), "comparison_unit": "SQ",
                 "supporting_quantity": shake_ea.get(cid, 0.0), "supporting_unit": "EA",

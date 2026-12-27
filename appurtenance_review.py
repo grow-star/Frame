@@ -80,12 +80,42 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping, Sequence
 
-from appurtenance_types import (MISLABEL_FACTOR, mislabel_citation, resolve_type,
+from appurtenance_types import other_category_not_single_item                      # FRAME AP-03 r1 (M2)
+from appurtenance_types import (MISLABEL_FACTOR, is_run_category, mislabel_citation, resolve_type,
                                 size_suggests_mislabel, standard_base_in)
 
-# The one reason code this module emits today. A code, not a sentence, so a caller can branch on it
-# and a future reason can be added without re-parsing English.
+# Reason codes. A code, not a sentence, so a caller can branch on it and a reason can be added without
+# re-parsing English.
 REASON_SIZE_EXCEEDS_BASE = "SIZE_EXCEEDS_STANDARD_BASE"
+
+# FRAME AP-04a / AP-01a (2026-11-15) — two more questions about what an item IS, asked with the same
+# machinery because they are the same kind of question: "is the declared classification right?"
+#
+# REASON_OTHER_VENT_CAP_STANDARD_TYPE. Until AP-04a the ONLY way to scope a roof exhaust cap was
+#   OTHER + category VENT_CAP, and the packages bill every OTHER line as "user-defined", which the comparison's
+#   per-label rule (v77 rule 4, deliberately unchanged) never pairs with a carrier line. So every such row in a
+#   saved claim, left alone, would export the known false comparison: a carrier-PAID VENT_CAP reported
+#   MISSING_FROM_CARRIER (AUD-01). VENT_CAP is a first-class type now, but a saved row is the user's data and is
+#   never silently re-typed. So the row is asked about, item by item, with the usual two answers: correct it to
+#   the standard Exhaust cap type, or CONFIRM it as a custom item (it then stays its own row, by the user's
+#   explicit choice). It is asked whatever the item's size, and an oversize one carries its size facts in the
+#   same single question. Its key carries the reason, so a size confirmation minted before AP-04a — when the
+#   standard type did not exist to be chosen — cannot answer it.
+#
+# REASON_RUN_CATEGORY_ON_ITEM. A single item declared OTHER + a RUN category (ridge vent, step / endwall /
+#   transition flashing) is a mis-selection: those bill LF along a run, never "1 EA" (AUD-02). Page 2 no longer
+#   offers them; a legacy, restored or crafted row carrying one is preserved raw, billed as UNMAPPED by the
+#   packages, and BLOCKS here until the user reclassifies the item. It is NOT confirmable — no confirmation,
+#   however well-formed, answers it — because there is no correct reading of "one ridge vent, each".
+REASON_OTHER_VENT_CAP_STANDARD_TYPE = "OTHER_VENT_CAP_STANDARD_TYPE_AVAILABLE"
+REASON_RUN_CATEGORY_ON_ITEM = "RUN_CATEGORY_ON_SINGLE_ITEM"
+# FRAME AP-03 r1 (M2) — REASON_CATEGORY_NOT_SINGLE_ITEM. An OTHER row whose category is not one a single item can carry
+#   (appurtenance_types.other_category_not_single_item: a field, membrane, ice & water, edge-driven or unknown id; not a
+#   run category, which keeps its own reason, and not a chimney-top category, which module2_assembly refuses outright).
+#   Page 2 never offers one; a restored or crafted row is preserved raw, billed as UNMAPPED by module2_assembly, and
+#   BLOCKS here, NOT confirmable, until the user picks a listed category or the item's actual type.
+REASON_CATEGORY_NOT_SINGLE_ITEM = "CATEGORY_NOT_SINGLE_ITEM"
+_NOT_CONFIRMABLE = frozenset({REASON_RUN_CATEGORY_ON_ITEM, REASON_CATEGORY_NOT_SINGLE_ITEM})
 
 SOURCE_XML = "XML"
 SOURCE_USER = "USER"
@@ -109,6 +139,9 @@ class ReviewItem:
     group: str                      # the physical-item group this marker belongs to (R4)
     blocking: bool                  # is it in the selected work? (R2)
     decision_key: str = ""          # the fingerprint a confirmation must carry (R3)
+    # FRAME AP-01a: False when no confirmation can answer this question (a run category on a single item);
+    # only a reclassification removes it. True for every other reason, exactly as before.
+    confirmable: bool = True
 
     def label(self) -> str:
         host = f" / host {self.host_id}" if self.host_id else ""
@@ -121,13 +154,40 @@ class ReviewItem:
         numbers in it: the B2 assignment is explicit that F70's figures must never appear as
         literals for another roof's item.
         """
+        if self.reason_code == REASON_RUN_CATEGORY_ON_ITEM:
+            run = _RUN_WORDS.get(self.declared_category.upper(), self.declared_category)
+            return (f"{self.label()} is entered as Other with the category {run}. {run.capitalize()} is "
+                    f"billed by the run (LF) along {_RUN_WHERE.get(self.declared_category.upper(), 'its edge')}, "
+                    f"never as a single item, so this cannot be scoped as it stands. Choose the item's actual "
+                    f"type (for a roof exhaust cap, Exhaust cap) or a different category.")
+        if self.reason_code == REASON_CATEGORY_NOT_SINGLE_ITEM:          # FRAME AP-03 r1 (M2)
+            return (f"{self.label()} is entered as Other with the category {self.declared_category}, which "
+                    f"is not a category a single item can carry, so this cannot be scoped as it stands. Choose one "
+                    f"of the listed categories, leave the category blank, or choose the item's actual type.")
+        if self.reason_code == REASON_OTHER_VENT_CAP_STANDARD_TYPE:
+            size = ""
+            if self.factor:
+                size = (f" Its longest measured dimension is {max(self.width_in, self.height_in):g} in, "
+                        f"against an exhaust cap's {self.standard_base_in:g} in flashing base "
+                        f"({self.factor:g}x).")
+            if not self.confirmable:                                   # FRAME WS03c (IQA2-A1): no confirmation offered
+                return (f"{self.label()} is entered as Other with the category Vent cap.{size} On this roof covering a "
+                        f"confirmation cannot answer this: the measured opening is not a verified flange of an exhaust "
+                        f"cap. Choose the item's actual type to continue.")
+            return (f"{self.label()} is entered as Other with the category Vent cap. A roof exhaust cap is now "
+                    f"a standard type: choose Exhaust cap so it is compared with the carrier's exhaust-cap "
+                    f"line, or confirm it as a custom item, which is listed as its own row and is not matched "
+                    f"to a carrier line.{size}")
         t = resolve_type(self.declared_type, self.declared_category)
         name = (t.note.split(",")[0] if t is not None and t.note else self.declared_type)
         return (f"{self.label()} is marked {self.declared_type.title()}"
                 + (f" ({self.declared_category})" if self.declared_category else "")
                 + f"; its longest measured dimension is {max(self.width_in, self.height_in):g} in, "
                 f"while {name} normally has a {self.standard_base_in:g} in flashing base "
-                f"({self.factor:g}x). Please verify the type.")
+                f"({self.factor:g}x). Please verify the type."
+                + ("" if self.confirmable else
+                   " On this roof covering a confirmation cannot answer this: the measured opening is not a verified "
+                   "flange of that type. Choose the item's actual type to continue."))   # FRAME WS03b (choice A)
 
     def as_dict(self) -> dict:
         d = asdict(self)
@@ -155,6 +215,29 @@ class ReviewReport:
             "unresolved_ids": sorted({i.item_id for i in self.unresolved}),
             "blocked": bool(self.unresolved) or not self.ok,
         }
+
+
+# Plain words for the run categories, for the sentence above only (never a carrier document: a run-category
+# row cannot reach one, because it blocks export).
+_RUN_WORDS = {"RIDGE_VENT": "ridge vent", "STEP_FLASH": "step flashing", "ENDWALL_FLASH": "endwall flashing",
+              "TRANSITION_FLASH": "transition flashing"}
+_RUN_WHERE = {"RIDGE_VENT": "the ridge", "STEP_FLASH": "the wall", "ENDWALL_FLASH": "the wall",
+              "TRANSITION_FLASH": "the pitch or system boundary"}
+
+
+def _classification_reason(declared_type, declared_category):
+    """The AP-04a / AP-01a classification question this declaration raises, or None.
+
+    Only an OTHER row can raise one: a typed row has no category of its own to contradict."""
+    if str(declared_type or "").strip().upper() != "OTHER":
+        return None
+    if is_run_category(declared_category):
+        return REASON_RUN_CATEGORY_ON_ITEM
+    if str(declared_category or "").strip().upper() == "VENT_CAP":
+        return REASON_OTHER_VENT_CAP_STANDARD_TYPE
+    if other_category_not_single_item(declared_type, declared_category):     # FRAME AP-03 r1 (M2)
+        return REASON_CATEGORY_NOT_SINGLE_ITEM
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -206,7 +289,7 @@ def _nominal_member(item_id, host_id, w_in, h_in, declared_type, declared_catego
 
 def decision_key(*, roof: str, source: str, group: str, declared_type: str, declared_category: str,
                  width_in: float = 0.0, height_in: float = 0.0, dims: Sequence = (),
-                 members: Sequence = (), nominal: Sequence = ()) -> str:
+                 members: Sequence = (), nominal: Sequence = (), reason: str = "") -> str:
     """The fingerprint a confirmation authorises. R3 + R4.
 
     ONE KEY PER PHYSICAL ITEM, OVER THE WHOLE GROUP'S FACTS — and getting that right took measuring.
@@ -271,6 +354,12 @@ def decision_key(*, roof: str, source: str, group: str, declared_type: str, decl
     are all reviewed -- the only kind B2r1 could key correctly -- therefore produces exactly the key it
     produced before, so this repair invalidates no confirmation that was given about an unchanged
     group.
+
+    FRAME AP-04a / AP-01a — `reason`. A size question keys exactly as before (the field is omitted for
+    REASON_SIZE_EXCEEDS_BASE and for the default ""), so no existing size confirmation moves. Any OTHER
+    reason is hashed in, so a key minted for one question can never answer a different one — in
+    particular, a pre-AP-04a size confirmation of an OTHER + VENT_CAP item, given when the standard
+    Exhaust cap type did not exist to be chosen, cannot answer the standard-type question.
     """
     pairs = ([(round(_num(w), 2), round(_num(h), 2)) for w, h in dims] if dims
              else [(round(_num(width_in), 2), round(_num(height_in), 2))])
@@ -287,6 +376,8 @@ def decision_key(*, roof: str, source: str, group: str, declared_type: str, decl
         "dims": sorted(pairs),
         "members": who,
     }
+    if reason and reason != REASON_SIZE_EXCEEDS_BASE:
+        body["reason"] = _norm(reason).upper()
     if nominal:
         body["nominal"] = sorted((_norm(i).upper(), _norm(h).upper(), round(_num(w), 2),
                                   round(_num(ht), 2), _norm(t).upper(), _norm(c).upper())
@@ -315,6 +406,33 @@ def _xml_measurements(geom) -> dict:
             continue
         out[pid] = (_norm(params.get("host_facet_id")), g.get("w"), g.get("h"))
     return out
+
+
+def _facts(mis, declared_type, declared_category):
+    """(standard_base_in, measured_in, factor) for a review item: the size predicate's own triple when it
+    fired, else the type's declared base (0.0 when it has none) and no factor — a classification question
+    (AP-04a / AP-01a) does not depend on size, but it still shows the base it is comparing against."""
+    if mis is not None:
+        return mis
+    return (standard_base_in(declared_type, declared_category or None) or 0.0, 0.0, 0.0)
+
+
+def _xml_size_question_confirmable(host_id, sel) -> bool:
+    """FRAME WS03b (Director v2.394 seam 3, Owner CHOICE A, 2026-12-20). An XML point item whose measured opening the shared
+    2.0x predicate calls clearly incompatible with its declared type, hosted on a facet whose roof-system package DECLARES the
+    nominal-first point base (Owner rule WS-K-05 — today the wood-shake package), is NOT answered by a generic confirmation:
+    the measurement is source extent, not a verified flange, and no ordinary path records a genuinely verified unusual
+    exception. Only a correction of the type removes the question (the existing reclassification path; page 2 already shows
+    "cannot be confirmed" for a non-confirmable item). Until then the dependent lines stay provisional and export stays
+    blocked. Every other package (MODBIT keeps the larger-of rule), every USER-dimensioned item and every other reason keep
+    their existing confirmation exactly. Read through the registry and the package's own declaration: no package name here.
+    An unresolvable facet system keeps the existing behaviour (the scope build refuses that claim on its own)."""
+    try:
+        from roof_systems import system_for_facet
+        from geometry_core import declares_nominal_point_base
+        return not declares_nominal_point_base(system_for_facet(str(host_id), sel or {}))
+    except Exception:                                              # noqa: BLE001 -- existing behaviour, see docstring
+        return True
 
 
 def review_items(xml_text: str, ui_selection: Mapping[str, Any] | None, *, geom=None):
@@ -366,18 +484,25 @@ def review_items(xml_text: str, ui_selection: Mapping[str, Any] | None, *, geom=
             continue
         group = _norm((row or {}).get("group")) or pid
         mis = size_suggests_mislabel(declared_type, declared_cat or None, w_ft, h_ft)
-        if mis is None:
+        why = _classification_reason(declared_type, declared_cat)          # FRAME AP-04a / AP-01a
+        if mis is None and why is None:
             nominal.setdefault((SOURCE_XML, group), []).append(_nominal_member(
                 pid, host, _num(w_ft) * 12.0, _num(h_ft) * 12.0, declared_type, declared_cat))
             continue
-        base, measured_in, factor = mis
+        base, measured_in, factor = _facts(mis, declared_type, declared_cat)
         collected.append((ReviewItem(
             source=SOURCE_XML, item_id=pid, host_id=host,
             declared_type=declared_type, declared_category=declared_cat,
             width_in=round(_num(w_ft) * 12.0, 2), height_in=round(_num(h_ft) * 12.0, 2),
             standard_base_in=float(base), factor=float(factor),
-            reason_code=REASON_SIZE_EXCEEDS_BASE, group=group,
-            blocking=row is not None), (_num(w_ft) * 12.0, _num(h_ft) * 12.0)))
+            reason_code=why or REASON_SIZE_EXCEEDS_BASE, group=group,
+            blocking=row is not None,
+            # FRAME WS03b (choice A), corrected by WS03c (Director v2.397, IQA2-A1): the size predicate is judged on its OWN,
+            # independently of which reason won the item's code. A clearly incompatible XML point item on a nominal-first host
+            # stays unconfirmable even when a classification reason (e.g. OTHER + Vent cap) is what the review reports.
+            confirmable=(why not in _NOT_CONFIRMABLE
+                         and (mis is None or _xml_size_question_confirmable(host, sel)))),
+            (_num(w_ft) * 12.0, _num(h_ft) * 12.0)))
 
     for r in (sel.get("user_appurtenance_repairs") or ()):
         if not isinstance(r, Mapping):
@@ -393,19 +518,21 @@ def review_items(xml_text: str, ui_selection: Mapping[str, Any] | None, *, geom=
         w_ft, h_ft = r.get("width"), r.get("height")
         group = _norm(r.get("group")) or designator
         mis = size_suggests_mislabel(declared_type, declared_cat or None, w_ft, h_ft)
-        if mis is None:
+        why = _classification_reason(declared_type, declared_cat)          # FRAME AP-04a / AP-01a
+        if mis is None and why is None:
             nominal.setdefault((SOURCE_USER, group), []).append(_nominal_member(
                 designator, r.get("host_facet_id"), _num(w_ft) * 12.0, _num(h_ft) * 12.0,
                 declared_type, declared_cat))
             continue
-        base, measured_in, factor = mis
+        base, measured_in, factor = _facts(mis, declared_type, declared_cat)
         collected.append((ReviewItem(
             source=SOURCE_USER, item_id=designator, host_id=_norm(r.get("host_facet_id")),
             declared_type=declared_type, declared_category=declared_cat,
             width_in=round(_num(w_ft) * 12.0, 2), height_in=round(_num(h_ft) * 12.0, 2),
             standard_base_in=float(base), factor=float(factor),
-            reason_code=REASON_SIZE_EXCEEDS_BASE, group=group,
-            blocking=bool(r.get("repair_event", True))), (_num(w_ft) * 12.0, _num(h_ft) * 12.0)))
+            reason_code=why or REASON_SIZE_EXCEEDS_BASE, group=group,
+            blocking=bool(r.get("repair_event", True)), confirmable=why not in _NOT_CONFIRMABLE),
+            (_num(w_ft) * 12.0, _num(h_ft) * 12.0)))
 
     # ---- pass 2: ONE key per (source, group), over that group's whole set of facts (R4) -------
     # Two passes are needed and not a style choice: a group's key depends on EVERY member's
@@ -430,7 +557,8 @@ def review_items(xml_text: str, ui_selection: Mapping[str, Any] | None, *, geom=
                 item.decision_key = decision_key(
                     roof=roof, source=source, group=f"{group}#{item.item_id}",
                     declared_type=item.declared_type, declared_category=item.declared_category,
-                    dims=[dims], members=[_member_identity(item, dims)], nominal=rest)
+                    dims=[dims], members=[_member_identity(item, dims)], nominal=rest,
+                    reason=item.reason_code)
                 items.append(item)
             continue
         dtype, dcat = next(iter(types))
@@ -438,9 +566,11 @@ def review_items(xml_text: str, ui_selection: Mapping[str, Any] | None, *, geom=
         # so one confirmation still clears every marker of the same physical item in one click, while
         # any change to who is in the group — added, removed, replaced, or moved to another facet —
         # produces a different key and returns the item to unreviewed.
+        # FRAME AP-04a: one (type, category) means one reason, since the reason is derived from them.
         key = decision_key(roof=roof, source=source, group=group, declared_type=dtype,
                            declared_category=dcat, dims=[d for _, d in members],
-                           members=[_member_identity(m, d) for m, d in members], nominal=rest)
+                           members=[_member_identity(m, d) for m, d in members], nominal=rest,
+                           reason=members[0][0].reason_code)
         for item, _ in members:
             item.decision_key = key
             items.append(item)
@@ -485,7 +615,9 @@ def review_report(xml_text: str, ui_selection: Mapping[str, Any] | None, *, geom
         return ReviewReport(ok=False, error=f"{type(exc).__name__}: {exc}",
                             roof_fingerprint=roof_fingerprint(xml_text))
     have = confirmed_keys(ui_selection)
-    unresolved = [i for i in items if i.blocking and i.decision_key not in have]
+    # FRAME AP-01a: a question that is not confirmable stays unresolved whatever the payload carries; only a
+    # reclassification (which removes the item from `items`) answers it.
+    unresolved = [i for i in items if i.blocking and (not i.confirmable or i.decision_key not in have)]
     return ReviewReport(ok=True, items=items, unresolved=unresolved, roof_fingerprint=roof)
 
 
@@ -493,19 +625,29 @@ def strip_internal_question(citation: str) -> str:
     """Remove the catalog's unresolved-question clause from a citation, leaving every other authority.
 
     Used ONLY once a review is resolved, and only on the clause this module's own catalog wrote. It
-    matches on `mislabel_citation`'s actual prefix rather than on a hand-copied sentence, so the two
-    cannot drift; and it leaves everything before the clause untouched, because that part is the
+    matches on `mislabel_citation`'s actual prefix and ending rather than on a hand-copied sentence, so the two
+    cannot drift; and it leaves everything outside the clause untouched, because that part is the
     legitimate authority (mfr / IRC, user-defined, a chimney code) that the carrier report must keep.
+    FRAME IMPFIX30: that includes an authority AFTER the clause. A listed line joins the authorities of the lines it merges, so the clause can
+    stand between two of them; cutting to the end dropped the later one. An authority repeated once the clause is gone is stated once, as the
+    list itself does. A clause without its ending is still cut to the end: a question is never left standing.
     """
     text = str(citation or "")
     marker = "; SIZE DOES NOT MATCH THE LABEL"
-    at = text.find(marker)
-    return text[:at].rstrip() if at >= 0 else text
+    if marker not in text:
+        return text
+    while marker in text:
+        at = text.find(marker)
+        end = text.find(MISLABEL_CLAUSE_END, at)
+        text = text[:at].rstrip() + (text[end + len(MISLABEL_CLAUSE_END):] if end >= 0 else "")
+    return "; ".join(dict.fromkeys(part for part in text.split("; ") if part))
 
 
 # the clause's own prefix, exported so a test can assert the two are the same string rather than
 # two copies of one sentence that could drift apart.
 MISLABEL_CLAUSE_PREFIX = "; SIZE DOES NOT MATCH THE LABEL"
+MISLABEL_CLAUSE_END = mislabel_citation((10.0, 78.0, 7.8)).rpartition(")")[2]      # FRAME IMPFIX30: the catalog's own last words, after its figures
+assert MISLABEL_CLAUSE_END.strip(), "appurtenance_types.mislabel_citation no longer ends with words after its figures"
 assert mislabel_citation((10.0, 78.0, 7.8)).startswith(MISLABEL_CLAUSE_PREFIX), (
     "appurtenance_types.mislabel_citation no longer starts with the clause this module strips; "
     "strip_internal_question would silently stop working")
@@ -520,7 +662,10 @@ def clear_resolved_questions(result) -> int:
     units, `xact_code`, `item_key`, `material` and the `gate` TIER are all left alone — a power vent
     or a chimney that is legitimately CONFIRM stays CONFIRM, because that tier is a real material
     assertion and not the size question. Returns how many citations it changed, so a caller can
-    assert it did something rather than assume it.
+    assert it did something rather than assume it (the claim's own lists, as before: a building's list repeats those lines).
+
+    FRAME IMPFIX30: each building's own list is cleared too. The report's building tables, a building with required scope only and every
+    per-building comparison row read that list, and its lines are copies the claim's list does not reach.
 
     Why here rather than in the renderer: the clause can reach a carrier document through §3's lines,
     §5's comparison lines, a duplicate line and both report modes. Clearing it once at the computed
@@ -536,23 +681,32 @@ def clear_resolved_questions(result) -> int:
     # carries every other field forward verbatim, so qty, unit, gate, category_id, xact_code and
     # material_profile_id cannot be touched even by accident. That is what makes "presentation only"
     # a property of the code and not a promise in a comment.
+    def cleared(lines):
+        """(the lines with the clause gone, how many changed): the same lines, in the same order"""
+        rebuilt, changed = [], 0
+        for line in lines:
+            cite = getattr(line, "citation", None)
+            if isinstance(cite, str) and MISLABEL_CLAUSE_PREFIX in cite:
+                rebuilt.append(dataclasses.replace(line, citation=strip_internal_question(cite)))
+                changed += 1
+            else:
+                rebuilt.append(line)
+        return (tuple(rebuilt) if isinstance(lines, tuple) else rebuilt), changed
+
     n = 0
     for bucket in ("aggregated_scope", "scope_lines", "lines"):
         lines = getattr(result, bucket, None)
         if not lines:
             continue
-        rebuilt, changed = [], False
-        for line in lines:
-            cite = getattr(line, "citation", None)
-            if isinstance(cite, str) and MISLABEL_CLAUSE_PREFIX in cite:
-                rebuilt.append(dataclasses.replace(line, citation=strip_internal_question(cite)))
-                changed = True
-                n += 1
-            else:
-                rebuilt.append(line)
+        rebuilt, changed = cleared(lines)
         if changed:
-            object.__setattr__(result, bucket, type(lines)(rebuilt)
-                               if isinstance(lines, tuple) else rebuilt)
+            object.__setattr__(result, bucket, rebuilt)
+            n += changed
+    by_building = getattr(result, "aggregated_scope_by_structure", None)
+    if by_building:
+        done = [(sid, *cleared(lines)) for sid, lines in by_building]
+        if any(changed for _sid, _lines, changed in done):
+            object.__setattr__(result, "aggregated_scope_by_structure", tuple((sid, lines) for sid, lines, _changed in done))
     return n
 
 

@@ -91,6 +91,57 @@ def valley_disturbance(event, facet, grid, profile):
         "(v106.4)")
 
 
+def _combined_repair_patch(*args, **kwargs):
+    """FRAME MB-01b R4a r1: the package operation `combined_repair_patch`, imported at CALL time exactly as _expand_scope
+    below is, so registering the package does not pull the scoping module into every page's boot."""
+    from modbit_scope_expansion import combined_repair_patch
+    return combined_repair_patch(*args, **kwargs)
+
+
+def _field_repair_layers(*args, **kwargs):
+    """FRAME MB-01b R4b r1: the package operation `field_repair_layers` (Owner Q2), imported at CALL time like the others."""
+    from modbit_scope_expansion import field_repair_layers
+    return field_repair_layers(*args, **kwargs)
+
+
+def _field_repair_scope(*args, **kwargs):
+    """FRAME MB-01b R4b r1: the package operation `field_repair_scope` (Owner Q2), imported at CALL time like the others."""
+    from modbit_scope_expansion import field_repair_scope
+    return field_repair_scope(*args, **kwargs)
+
+
+def _wall_assembly_scope(*args, **kwargs):
+    """FRAME MB-01b R5a r1: the package operation `wall_assembly_scope` (Owner Q1 / Q-R5-1 / Q-R5-2), imported at CALL time."""
+    from modbit_scope_expansion import wall_assembly_scope
+    return wall_assembly_scope(*args, **kwargs)
+
+
+def _layer_stack_scope(*args, **kwargs):
+    """FRAME MB-01b Q5-LAYERS r1: the package operation `layer_stack_scope` (Owner Q5; the optional one name, dispatch 2026-12-03)."""
+    from modbit_scope_expansion import layer_stack_scope
+    return layer_stack_scope(*args, **kwargs)
+
+
+def _localized_transition_repair_scope(*args, **kwargs):
+    """FRAME MB-01b OS-LOCAL r1: the package operation `localized_transition_repair_scope` (Owner Q2 / Q3, OD-R3-1L, OD-R3-1W A1;
+    the optional one name, build authorization 2026-12-05), imported at CALL time like the others."""
+    from modbit_scope_expansion import localized_transition_repair_scope
+    return localized_transition_repair_scope(*args, **kwargs)
+
+
+def _low_slope_component_scope(*args, **kwargs):
+    """FRAME MB-01c / Q8-A r1: the package operation `low_slope_component_scope` (Owner Q8; Stage B authorization 2026-12-06),
+    imported at CALL time like the others."""
+    from modbit_scope_expansion import low_slope_component_scope
+    return low_slope_component_scope(*args, **kwargs)
+
+
+def _valley_assembly_spec(*args, **kwargs):
+    """FRAME MB-01b Q2-VALLEY r1: the package operation `valley_assembly_spec` (Owner Q2 + 2026-12-01 cap-lap ruling)."""
+    from modbit_scope_expansion import valley_assembly_spec
+    return valley_assembly_spec(*args, **kwargs)
+
+
 def _expand_scope(iface, *args, **kwargs):
     """The package's scope engine, as registered with core (callers ASK the registry for it — bridge 6,
     retired at v104b). Imported at CALL time, mirroring wood shake's `_expand_scope`, so that importing this
@@ -149,6 +200,15 @@ APPURTENANCE_BASE_CLEARANCE_IN = 6.0
 # APPLICATION_METHODS above. No preset: there is no MODBIT value to offer that the user did not choose.
 PROFILE_SETTINGS = {"application": {"nullable": True, "choices": APPLICATION_METHODS}}
 
+# FRAME MB-01b S1 — THE PITCH-BREAK REINFORCEMENT, declared here because it is THIS package's number (Owner field ruling
+# MB-01 Q3, 2026-11-25): at a non-valley change of pitch between two MODBIT facets that are BOTH being replaced, ONE
+# additional base-sheet reinforcement strip, 18 in wide in total, centred on the break (9 in each side); the normal base
+# and cap courses then run across it. Core reads only that a width is declared (roof_systems.declares_pitch_break_
+# reinforcement) to stop holding such a break; the strip itself is billed by modbit_scope_expansion under the package's
+# own additional-base-sheet category, never as the base-and-cap field. The Owner also approved an editable 12-18 in
+# width; that edit is a later slice (MB-01b R3) and is deliberately NOT enabled here, so 18 is the only width.
+PITCH_BREAK_REINFORCEMENT_IN = 18.0
+
 register(SYSTEM_ID,
          resolve_profile=resolve_modbit_profile,
          disturbance={"VALLEY": valley_disturbance},
@@ -157,8 +217,21 @@ register(SYSTEM_ID,
          appurtenance_clearance_in=APPURTENANCE_CLEARANCE_IN,
          appurtenance_base_clearance_in=APPURTENANCE_BASE_CLEARANCE_IN,
          profile_settings=PROFILE_SETTINGS,
+         pitch_break_reinforcement_in=PITCH_BREAK_REINFORCEMENT_IN,   # FRAME MB-01b S1 (Owner Q3)
          # FRAME ARC-05a: the VALLEY entry above is a NAMED REFUSAL (valley_disturbance raises NotImplementedError),
          # and the registration now says so, so no capability listing can count it as an implemented strategy.
-         # No package operation is declared: a membrane has no piece count, and the roof-level eave ice & water
+         # Neither ARC-05a operation is declared: a membrane has no piece count, and the roof-level eave ice & water
          # line has never been MODBIT's — asking this package for either raises by name.
-         refused_events=("VALLEY",))
+         refused_events=("VALLEY",),
+         # FRAME MB-01b R4a r1 (Owner Q6): ONE package operation — the lines of one continuous repair patch for overlapping
+         # appurtenance cut-backs on a MODBIT facet. Core detects and holds the overlap; this package prices the patch.
+         operations={"combined_repair_patch": _combined_repair_patch,
+                     "field_repair_layers": _field_repair_layers,      # FRAME MB-01b R4b r1 (Owner Q2)
+                     "field_repair_scope": _field_repair_scope,        # FRAME MB-01b R4b r1 (Owner Q2)
+                     "wall_assembly_scope": _wall_assembly_scope,      # FRAME MB-01b R5a r1 (Owner Q1, Q-R5-1 / Q-R5-2)
+                     "valley_assembly_spec": _valley_assembly_spec,    # FRAME MB-01b Q2-VALLEY r1 (Owner Q2, 2026-12-01 lap)
+                     "layer_stack_scope": _layer_stack_scope,          # FRAME MB-01b Q5-LAYERS r1 (Owner Q5, dispatch 2026-12-03)
+                     # FRAME MB-01b OS-LOCAL r1 (Owner Q2 / Q3, OD-R3-1L, OD-R3-1W A1; build authorization 2026-12-05)
+                     "localized_transition_repair_scope": _localized_transition_repair_scope,
+                     # FRAME MB-01c / Q8-A r1 (Owner Q8; Stage B authorization 2026-12-06): the shared low-slope component adapter
+                     "low_slope_component_scope": _low_slope_component_scope})

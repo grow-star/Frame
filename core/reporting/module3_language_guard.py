@@ -52,7 +52,30 @@ def scan_text(text):
 
 # the editable surfaces that can reach the exported package
 EDITABLE_SURFACE_KEYS = ["argument_prose", "summary_prose", "photo_captions",
-                         "custom_attachment_labels", "supporting_doc_labels"]
+                         "custom_attachment_labels", "supporting_doc_labels",
+                         "user_item_labels"]   # FRAME AP-03 r1 (M3): the estimator's names for OTHER items
+
+# FRAME AP-03 r1 (M3) — an OTHER item's name ("What is it?" on page 2) is printed as the report's item text, so it is an
+# editable, report-bound surface like a caption. These are the names THE CONFIRMED SELECTION carries (the page-2 rows the
+# engine bills: an XML penetration's `appurtenances` row and a hand item's `user_appurtenance_repairs` row), read exactly
+# as the packages read them (`other_label`, stripped). A blank name is never a surface. Nothing else in the selection is
+# user-worded.
+_USER_ITEM_LABEL_ROWS = ("appurtenances", "user_appurtenance_repairs",
+                         "penetration_appurtenance_repairs")      # the confirmed-selection spelling of the XML rows
+
+
+def user_item_labels(ui_selection):
+    """The OTHER items' names a (page-2 or confirmed) selection carries, in order, each once."""
+    out = []
+    sel = ui_selection if isinstance(ui_selection, dict) else {}
+    for key in _USER_ITEM_LABEL_ROWS:
+        for row in (sel.get(key) or ()):
+            if not isinstance(row, dict) or str(row.get("kind_label") or "").strip().upper() != "OTHER":
+                continue
+            label = str(row.get("other_label") or "").strip()
+            if label and label not in out:
+                out.append(label)
+    return out
 
 def collect_editable_surfaces(project):
     """Pull ONLY user-editable, report-bound text from a project. EXCLUDES carrier-quoted
@@ -66,6 +89,7 @@ def collect_editable_surfaces(project):
         # only user-typed custom labels (source 'user_other'); fixed/controlled labels are safe
         "custom_attachment_labels": [a["label"] for a in atts if a.get("source") == "user_other"],
         "supporting_doc_labels": project.get("supporting_doc_labels", []),
+        "user_item_labels": list(project.get("user_item_labels") or []),   # FRAME AP-03 r1 (M3)
     }
 
 def guard_surfaces(surfaces):

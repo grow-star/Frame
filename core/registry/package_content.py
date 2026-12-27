@@ -10,6 +10,7 @@ renderer, the comparison argument lookup, the label map, Layer A's matcher — a
   repair_entries     (entry dict, ...)            authored repair-logic explanations,   (A2 group C)
                                                   triggered on ids the package OWNS
   texts              {key: value}                 claim-level report / argument text    (A2 groups B, C)
+  work               {key: value}                 what the package's required work IS, in its own words (FRAME IMPFIX26, below)
 
 A package registers at its own import (bridge 3), after it has registered its category ids with
 shared_category_registry. Core NEVER imports a package: it calls the lookups below, and only at CALL time — a
@@ -39,7 +40,25 @@ CarrierPattern = namedtuple("CarrierPattern", "pattern category_id in_scope conf
 CONFIDENCES = frozenset(("high", "medium", "low"))
 TEXT_KEYS = frozenset(("sec3_title", "method_explanation", "felt_interlayment_callout"))
 
-PackageContent = namedtuple("PackageContent", "display_labels carrier_patterns repair_entries texts")
+# FRAME IMPFIX26 - THE WORK DECLARATION (version 1), data only and optional. Shared report, email, title and file-name code derives the work from the
+# required lines (scope_argument_builder.required_work) and takes every word and meaning that is a material's own from here:
+#   name                   the covering, in running text
+#   rules                  {(category_id it owns, unit): operation}; BY_EVIDENCE = the line alone does not say, so its recorded provenance decides
+#   operations             {operation: {WORK_TEXT_KEYS: words, or a callable for words that carry figures}}
+#   references             {reference: (operations it supports)}
+#   acknowledgments        {carrier-summary key: words for that carrier fact}
+#   interlayment_category, dual_note     what the interlayment callout and the area / piece note need
+#   legacy_titles          fixed report names older callers send by default for this package; never treated as a user's own title
+# A package that declares nothing still takes part: its field covering is named by its own label, with no operation, method or reference claimed.
+WORK_VERSION = 1
+LOCAL_REPAIR, SECTION_REPLACEMENT, OPERATION_NOT_STATED = "LOCAL_REPAIR", "SECTION_REPLACEMENT", "OPERATION_NOT_STATED"
+WORK_OPERATIONS = (LOCAL_REPAIR, SECTION_REPLACEMENT)
+BY_EVIDENCE = "BY_EVIDENCE"
+WORK_KEYS = frozenset(("name", "rules", "operations", "references", "acknowledgments", "interlayment_category", "dual_note", "legacy_titles"))
+WORK_TEXT_KEYS = frozenset(("title", "phrase", "section_title", "reason", "installation", "labor", "versus", "quantity_label", "quantity_note",
+                            "count_callout", "callout_label", "replacement_note"))
+
+PackageContent = namedtuple("PackageContent", "display_labels carrier_patterns repair_entries texts work", defaults=(MappingProxyType({}),))
 _CONTENT: "dict[str, PackageContent]" = {}
 
 
@@ -49,7 +68,18 @@ def _freeze_entry(e):
     return e
 
 
-def register_package_content(system_id, *, display_labels=None, carrier_patterns=(), repair_entries=(), texts=None):
+def _checked_work(system_id, work, owned):
+    w = dict(work or {})
+    ops = w.get("operations") or {}
+    bad = (sorted(set(w) - WORK_KEYS) + sorted(set(ops) - set(WORK_OPERATIONS)) + sorted({k for t in ops.values() for k in t} - WORK_TEXT_KEYS)
+           + [k for k, v in (w.get("rules") or {}).items() if k[0] not in owned or v not in (*WORK_OPERATIONS, BY_EVIDENCE)]
+           + [k for k, v in (w.get("references") or {}).items() if not v or set(v) - set(WORK_OPERATIONS)])
+    if bad or (w and not w.get("name")):
+        raise ValueError(f"{system_id}: work declaration (version {WORK_VERSION}) is not valid: {bad or 'no name'}")
+    return w
+
+
+def register_package_content(system_id, *, display_labels=None, carrier_patterns=(), repair_entries=(), texts=None, work=None):
     """Called BY a package at its own import, after register_package_categories(system_id, ...). Validated: a label
     or repair entry may name only an id the package OWNS; a pattern must compile and name a known id; text keys
     must be known. Idempotent for an identical registration; a different one RAISES (one home)."""
@@ -79,11 +109,12 @@ def register_package_content(system_id, *, display_labels=None, carrier_patterns
     unknown = sorted(set(txt) - TEXT_KEYS)
     if unknown:
         raise ValueError(f"{system_id}: unknown text key(s) {unknown}; known: {sorted(TEXT_KEYS)}")
-    entry = PackageContent(MappingProxyType(labels), pats, entries, MappingProxyType(txt))
+    wrk = _checked_work(system_id, work, owned)
+    entry = PackageContent(MappingProxyType(labels), pats, entries, MappingProxyType(txt), MappingProxyType(wrk))
     existing = _CONTENT.get(system_id)
     if existing is not None:
         if (dict(existing.display_labels) == labels and existing.carrier_patterns == pats
-                and existing.repair_entries == entries and dict(existing.texts) == txt):
+                and existing.repair_entries == entries and dict(existing.texts) == txt and dict(existing.work) == wrk):
             return existing
         raise RegistryWiringError(f"FRAME wiring: package {system_id!r} registered DIFFERENT content twice — two homes "
                                   f"for one package's words. A package registers its content exactly once.")
@@ -163,6 +194,39 @@ def claim_text(key):
         f"claim-level text has more than one answer and core will not pick one. Fix: take the text from the "
         f"line's own system (ScopeLine.material_profile_id), or have one package stop claiming this section. "
         f"(v106.4)")
+
+
+# ---- BY SYSTEM (FRAME IMPFIX26): the words of the package the work belongs to; None / {} when it declares none ----------------
+def package_text(system_id, key):
+    c = _CONTENT.get(system_id)
+    return c.texts.get(key) if c else None
+
+
+def package_work(system_id):
+    c = _CONTENT.get(system_id)
+    return c.work if c else {}
+
+
+def work_text(system_id, operation, key):
+    return ((package_work(system_id).get("operations") or {}).get(operation) or {}).get(key)
+
+
+def acknowledgment_words():
+    """{carrier-summary key: (system_id, words)} over every package."""
+    return {k: (sid, words) for sid in sorted(_CONTENT) for k, words in (_CONTENT[sid].work.get("acknowledgments") or {}).items()}
+
+
+def package_references():
+    """{reference: {system_id: (operations)}} over every package."""
+    out = {}
+    for sid in sorted(_CONTENT):
+        for ref, ops in (_CONTENT[sid].work.get("references") or {}).items():
+            out.setdefault(ref, {})[sid] = tuple(ops)
+    return out
+
+
+def legacy_titles():
+    return frozenset(t for c in _CONTENT.values() for t in c.work.get("legacy_titles") or ())
 
 
 def registered_content():

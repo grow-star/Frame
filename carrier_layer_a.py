@@ -297,14 +297,191 @@ def _looks_like_area_header(raw):
     return name
 
 
-def _extract_lines(lines):
-    """Find numbered line items with description + qty + unit. RCV captured but never displayed."""
+# FRAME IMPFIX8 (H1): a numbered line that is recognised but gives no quantity leaves a record: which line, and why. It is evidence only:
+# never an item, never a quantity (none is guessed, none is zero) and never counted.
+UNREAD_NO_QUANTITY = "NO_QUANTITY"        # no quantity with the line, or on the next line
+UNREAD_NO_UNIT = "NO_UNIT"                # the next line opens with a number, but with no unit this parser knows
+_UNREAD_WORDS = {UNREAD_NO_QUANTITY: "no quantity could be read", UNREAD_NO_UNIT: "no quantity with a known unit could be read"}
+# FRAME IMPFIX9 (A1, A4, A6): a line that WAS read, but whose place in the estimate is not settled. It is listed with its own quantity, every
+# alternative included, and is not compared until a person decides. Nothing is chosen, joined or dropped here.
+HOLD_REPEATED = "REPEATED"                # the same number and wording, with a quantity, more than once, and not clearly two sections' own lines
+HOLD_CONTINUED = "CONTINUED"              # the same number twice in a row, one marked "continued", with different wording
+HOLD_SAMPLE_PAGE = "SAMPLE_PAGE"          # on a page with sample wording that may also hold work of this estimate
+_HOLD_WORDS = {HOLD_REPEATED: "the same number and wording appear more than once",
+               HOLD_CONTINUED: "marked as continued, with different wording",
+               HOLD_SAMPLE_PAGE: "on a page that also has sample wording"}
+_CONTINUED = re.compile(r"\(?\s*\bcontinued\b\s*\)?[\s:\-\u2013]*", re.I)
+_LEADS_WITH_NUMBER = re.compile(r"^\s*[\d,]*\d(?:\.\d+)?")
+# FRAME IMPFIX9: the page marker page 1 writes after each PDF page. A printed "Page: 3" is the document's own label and says nothing sure
+# about where a line is: it only parts the text, as before, and the page then stays unknown (None).
+_PAGE_MARK = re.compile(r"^Page: (\d+) of (\d+) \[FRAME\]$")
+_WEAK_SAMPLE_MARKER = "provided for reference only"          # also printed as an ordinary footer: never enough on its own
+
+
+def _segments(text):
+    """The text as lines, each with its page (None when not known) and part. A part ends at a page marker, or at a printed page label when
+    there are no markers. Segment numbers are the same for the same text, with or without page 1's markers."""
+    raw = text.splitlines()
+    marks = [m for m in (_PAGE_MARK.match(x) for x in raw) if m]
+    known = bool(marks) and [(int(m.group(1)), int(m.group(2))) for m in marks] == [(k + 1, len(marks)) for k in range(len(marks))]
+    out, part = [], 0
+    for line in raw:
+        if _PAGE_MARK.match(line):
+            pieces = ["", ""]
+        else:
+            pieces = _PAGE_SPLIT.split(line)
+        ends = _PAGE_MARK.match(line) is not None or not known
+        for k, piece in enumerate(pieces):
+            out.append({"text": piece, "page": part + 1 if known else None, "part": part})
+            if k < len(pieces) - 1 and ends:
+                part += 1
+    if known:
+        for x in out:
+            x["page"] = min(x["page"], len(marks))
+    return out
+
+
+def _sample_blocks(segs):
+    """Parts that carry sample wording, as {part: block number}; neighbours are one block. FRAME IMPFIX10: the wording says only that a page
+    needs a person. How many signs there are, or how its lines are numbered, settles nothing: a real building can stand on such a page."""
+    texts = {}
+    for x in segs:
+        texts.setdefault(x["part"], []).append(x["text"])
+    texts = {p: "\n".join(t).lower() for p, t in texts.items() if "".join(t).strip()}
+    signs = {p: {m for m in _SAMPLE_MARKERS if m in t} for p, t in texts.items()}
+    if texts and all(m == {_WEAK_SAMPLE_MARKER} for m in signs.values()):
+        return {}                               # the phrase is on every page: a footer, not a sample page
+    out, number, before = {}, 0, False
+    for p in sorted(texts):
+        if signs[p]:
+            number += 0 if before else 1
+            out[p] = number
+        before = bool(signs[p])
+    return out
+
+
+def _classify(numbered, blocks):
+    """FRAME IMPFIX9 (A1, A4, A5, A6): every numbered line met, in document order -> the reading evidence. Pure: it reads no quantity and
+    changes none; it settles which lines are clear and which are held for a person.
+
+    FRAME IMPFIX10: every line on a page with sample wording that has a quantity is held, each on its own. None is taken as an example,
+    and none is taken as work."""
+    def key(x):
+        return x["n"], x["wording"]
+
+    for x in numbered:
+        x["wording"] = re.sub(r"\s+", " ", _CONTINUED.sub("", x["description"]).lower()).strip()
+        x["continued"] = bool(_CONTINUED.search(x["description"]))
+        x["sample"] = x["part"] in blocks
+    rest = numbered
+    real = [x for x in rest if not x["sample"]]
+
+    # sections and numbering runs. A number that drops starts a new run; the same heading (or none) on both sides of a drop does not say
+    # whether it is one building or two, so both sections are left for a person to settle.
+    # FRAME IMPFIX10: nor is it clear where a line belongs that follows a page with sample wording, if its number runs on from that page or
+    # the page has a heading of its own, and no new heading stands between.
+    section, run, prev, beside = 0, 0, None, set()
+    uncertain = set()
+    for x in rest:
+        if x["sample"]:
+            beside.add(x["n"] + 1)
+            continue
+        open_place = (x["heading_ref"] == (prev["heading_ref"] if prev else None)
+                      and (bool(x["after_heading"]) or x["n"] in beside))
+        if prev is None:
+            section = run = 1
+        elif x["n"] < prev["n"]:
+            run += 1
+            section += 1
+            if x["heading"] == prev["heading"]:
+                uncertain |= {prev["section"], section}
+        elif x["heading"] != prev["heading"] or open_place:
+            section += 1
+        if open_place:
+            uncertain.add(section)
+        x["section"], x["run"], prev, beside = section, run, x, set()
+    for x in rest:
+        if x["sample"]:
+            x["section"], x["run"], x["section_uncertain"] = section + blocks[x["part"]], None, True
+            x["hold"] = HOLD_SAMPLE_PAGE
+    starts = {}
+    for x in real:
+        starts.setdefault(x["run"], x["n"])
+        x["section_uncertain"] = x["section"] in uncertain
+
+    # one line whose first printing, just before a page or "continued" break, had no quantity: one line, one quantity
+    joined = set()
+    for a, b in zip(real, real[1:]):
+        if a["n"] != b["n"] or a["heading"] != b["heading"]:
+            continue
+        for x, y in ((a, b), (b, a)):
+            if not x["wording"]:
+                x["wording"] = y["wording"]     # "7. CONTINUED" and nothing else
+        broken = a["part"] != b["part"] or a["continued"] or b["continued"]
+        if a["wording"] == b["wording"]:
+            blank = [x for x in (a, b) if x["item"] is None]
+            if broken and len(blank) == 1 and id(a) not in joined:
+                joined.add(id(blank[0]))
+        elif (a["continued"] or b["continued"]) and a["item"] is not None and b["item"] is not None:
+            a["hold"] = b["hold"] = HOLD_CONTINUED
+            a["with"], b["with"] = [b["ref"]], [a["ref"]]
+
+    # the same number and wording more than once, each with a quantity
+    groups = {}
+    for x in real:
+        if x["item"] is not None:
+            groups.setdefault(key(x), []).append(x)
+    for same in groups.values():
+        if len(same) < 2:
+            continue
+        own = (len({x["run"] for x in same}) == len(same) and all(starts[x["run"]] == 1 for x in same)
+               and all(x["heading"] for x in same) and len({x["heading"] for x in same}) == len(same))
+        if own:
+            continue                            # each under its own heading, in its own numbering from 1: two clear lines
+        for x in same:
+            x["hold"], x["with"] = HOLD_REPEATED, [y["ref"] for y in same if y is not x]
+
+    unread = [x for x in rest if x["item"] is None and id(x) not in joined]
+    # a held line on such a page fills a break in the numbers only where the estimate's own numbers do not run on without it
+    seq, at, fills = [], 0, {}
+    for i, x in enumerate(rest):
+        if id(x) in joined:
+            continue
+        if x["sample"]:
+            block = blocks[x["part"]]
+            if block not in fills:
+                after = next((y["n"] for y in rest[i:] if not y["sample"]), None)
+                fills[block] = after not in (None, 1, at, at + 1)
+            if not fills[block] or x["n"] != at + 1:
+                continue
+        seq.append(x["n"])
+        at = x["n"]
+    gaps = ([] if sorted(seq) == list(range(1, len(seq) + 1)) else
+            [{"after": a, "before": b} for a, b in zip([0] + seq, seq) if b not in (a, a + 1, 1)])
+    return {"unread": unread, "gaps": gaps, "uncertain": bool(uncertain), "listed": [x for x in rest if x["item"] is not None]}
+
+
+def _extract_lines(segs, evidence=None):
+    """Find numbered line items with description + qty + unit. RCV captured but never displayed.
+    FRAME IMPFIX9: `segs` is _segments(text). With a dict in `evidence`, it also receives unread_lines, number_gaps, sample_headings and
+    sections_uncertain. The items are the same either way."""
+    lines = [x["text"] for x in segs]
+    blocks = _sample_blocks(segs)
     items = []
+    numbered = []                     # FRAME IMPFIX8: every numbered line met, in document order, listed or not
     i = 0
     n = len(lines)
     current_structure = None          # None until an area header is actually seen
+    heading_ref = None                # FRAME IMPFIX9: which heading line that was
+    outer = None                      # FRAME IMPFIX9 (A6): the heading in force before a part with sample wording; its own never leaves it
+    own_headings, sample_headings = [], []      # FRAME IMPFIX10: headings on such a page; what follows it may stand under one of them
     while i < n:
         raw = lines[i]
+        inside = segs[i]["part"] in blocks
+        if inside and outer is None:
+            outer, current_structure, heading_ref = (current_structure, heading_ref), None, None
+        elif not inside and outer is not None:
+            (current_structure, heading_ref), outer = outer, None
         if _NOT_AN_ITEM.match(raw):
             i += 1
             continue
@@ -313,11 +490,17 @@ def _extract_lines(lines):
             # Not an item — it may be the AREA HEADER that names the structure owning what follows.
             area = _looks_like_area_header(raw)
             if area:
-                current_structure = area
+                current_structure, heading_ref = area, f"o{i + 1}"
+                if inside and not any(m in area.lower() for m in _SAMPLE_MARKERS):      # a heading that is itself the sample wording says nothing
+                    own_headings.append(area)
+                    sample_headings.append(area)
             i += 1
             continue
         number = int(head.group(1))
         desc = head.group(2).strip()
+        met = {"ref": f"o{i + 1}", "n": number, "description": re.sub(r"\s{2,}", " ", desc), "heading": current_structure,
+               "item": None, "reason": UNREAD_NO_QUANTITY,          # FRAME IMPFIX8: ref = its text line, the same for the same text
+               "heading_ref": heading_ref, "page": segs[i]["page"], "part": segs[i]["part"], "after_heading": [] if inside else own_headings, "raw": raw.strip()}
 
         qty = unit = None
         rcv = None
@@ -336,7 +519,7 @@ def _extract_lines(lines):
         if qty is None:
             while j < n and not lines[j].strip():
                 j += 1
-            if j < n:
+            if j < n and (segs[j]["part"] in blocks) == inside:      # FRAME IMPFIX9: a quantity never crosses into or out of sample wording
                 lead = _QTY_UNIT_LEAD.match(lines[j])
                 if lead:
                     qty = _to_float(lead.group(1))
@@ -344,9 +527,15 @@ def _extract_lines(lines):
                     monies = _MONEY.findall(lead.group(3) or "")
                     if len(monies) >= 3:
                         rcv = _to_float(monies[2])          # QTY UNIT | price | tax | RCV ...
+                    met["raw"] += "\n" + lines[j].strip()
                     i = j                                    # consume the qty line
+                elif _LEADS_WITH_NUMBER.match(lines[j]) and not _ITEM_HEAD.match(lines[j]):
+                    met["reason"] = UNREAD_NO_UNIT           # FRAME IMPFIX8
 
         if qty is None or not unit:
+            if not _NOT_AN_ITEM.match(desc) or _CONTINUED.match(desc):      # FRAME IMPFIX8: a numbered total is not a line
+                numbered.append(met)
+                own_headings = own_headings if inside else []           # FRAME IMPFIX10: said of the first line after such a page
             i += 1
             continue                                         # a numbered thing that isn't an item
 
@@ -363,6 +552,7 @@ def _extract_lines(lines):
             "suggested_in_scope": in_scope,
             "suggested_disposition": disposition,           # v67: proposal only — visible & overridable
             "suggested_operation": propose_operation(desc), # v72: carrier ACTIVITY from its own wording (None = unstated)
+            "suggested_operation_basis": propose_activity(desc)["basis"],   # FRAME OPFIX1: STATED, UNCLEAR, BARE or None
             "confidence": confidence,
             "needs_mapping": needs_mapping,
             "reason": reason,
@@ -371,19 +561,26 @@ def _extract_lines(lines):
             "suggested_structure_id": current_structure,
             "structure_confidence": "medium" if current_structure else "default",
         })
+        numbered.append(dict(met, item=items[-1], description=desc))         # FRAME IMPFIX8
+        own_headings = own_headings if inside else []                        # FRAME IMPFIX10
         i += 1
-    # de-dupe TRUE repeats only: a continued-page header can reprint an item (same number AND same
-    # description) — those collapse. Two DISTINCT items that happen to share a number (a boilerplate
-    # sample, a second sequence) must NOT let one silently drop the other; keying on number alone is
-    # exactly what dropped the real wood-shake lines. Key on (number, normalized description).
-    seen, out = set(), []
-    for it in items:
-        key = (it["n"], re.sub(r"\s+", " ", str(it["description"]).lower()).strip())
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(it)
-    return sorted(out, key=lambda x: x["n"])
+    # FRAME IMPFIX9 (A1, A4, A5): every line that was read is listed, in the estimate's own order, each with where it was found. Two lines with
+    # the same number and wording are no longer joined, and lines are no longer sorted by number: sections that both start at 1 stay whole.
+    found = _classify(numbered, blocks)
+    out = []
+    for x in found["listed"]:
+        x["item"]["occurrence"] = {"id": x["ref"], "page": x["page"], "raw": x["raw"], "section": x["section"],
+                                   "heading_id": x["heading_ref"], "section_uncertain": bool(x.get("section_uncertain"))}
+        x["item"]["hold"] = {"reason": x["hold"], "with": list(x.get("with") or [])} if x.get("hold") else None
+        out.append(x["item"])
+    if evidence is not None:                                                 # FRAME IMPFIX8 (H1)
+        def told(x):
+            return {"ref": x["ref"], "n": x["n"], "description": x["description"], "heading": x["heading"], "page": x["page"]}
+        evidence["unread_lines"] = [dict(told(x), reason=x["reason"]) for x in found["unread"]]
+        evidence["number_gaps"] = found["gaps"]
+        evidence["sample_headings"] = sample_headings
+        evidence["sections_uncertain"] = found["uncertain"]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -528,23 +725,49 @@ _OPERATION_PHRASES = (
 )
 
 
+# FRAME OPFIX2: what a first phrase hit alone does not show. A negation or exclusion beside an activity word, or a second activity,
+# leaves the reading UNCLEAR: the operation proposed is unchanged, but the wording is not counted as stating it.
+_ACTIVITY_WORD = (r"(?:(?:re-?)?install|remov|replac|tear[\s-]*off|detach|reset|labor|material|"
+                  r"\br\s*&\s*r\b|\bd\s*&\s*r\b)")
+_ACTIVITY_NEGATED = re.compile(
+    r"(?:\bno\b|\bnot\b|\bwithout\b|\bw/?o\b|\bexcl\w*|\bexcept\w*|\bless\b|\bomit\w*)[^.;]{0,40}?" + _ACTIVITY_WORD
+    + r"|" + _ACTIVITY_WORD + r"[^.;]{0,40}?(?:\bnot\b|\bexcl\w*|\bby\s+others?\b|\bomit\w*)")
+_ACTIVITY_FAMILIES = {
+    "REMOVE": r"remov", "TEAR_OFF": r"tear[\s-]*off", "REPLACE": r"replac", "INSTALL_ONLY": r"install|labor[\s-]*only",
+    "DETACH_RESET": r"detach|reset|\bd\s*&\s*r\b", "MATERIAL_ONLY": r"material[\s-]*only|\bmat\.?\s*only",
+    "R_AND_R": r"\br\s*&\s*r\b"}
+_ACTIVITY_WITHIN = {"R_AND_R": ("R_AND_R", "REMOVE", "REPLACE")}          # an R&R's own words
+
+
+def propose_activity(description):
+    """FRAME OPFIX1 / OPFIX2: propose_operation's reading WITH its basis: {"op", "basis"}.
+      STATED   the wording names this one activity, with no negation or exclusion beside it;
+      UNCLEAR  an activity word is there, but negated, excluded or beside another activity ("no removal", "remove and install");
+      BARE     no activity word, only a recognised material (the v76 rule reads it as REPLACE, which proves nothing written);
+      None     nothing decisive.
+    The one reader: propose_operation returns this op, whatever the basis."""
+    low = str(description or "").lower()
+    for pat, op in _OPERATION_PHRASES:
+        if re.search(pat, low):
+            own = _ACTIVITY_WITHIN.get(op, (op,))
+            other = any(re.search(rx, low) for fam, rx in _ACTIVITY_FAMILIES.items() if fam not in own)
+            return {"op": op, "basis": "UNCLEAR" if other or _ACTIVITY_NEGATED.search(low) else "STATED"}
+    if propose_category(description)[0] is not None:
+        return {"op": "REPLACE", "basis": "BARE"}
+    return {"op": None, "basis": None}
+
+
 def propose_operation(description):
     """Layer A's PROPOSED canonical operation for a carrier line, read from the description's own
     wording. None when nothing decisive is present — never guessed. The comparison treats None as
     'no operation asserted' and holds the line (the §1.3 discipline), so this only ever ADDS a
     divergence the carrier's words actually support (material-only, labor-only, detach & reset, …)."""
-    low = str(description or "").lower()
-    for pat, op in _OPERATION_PHRASES:
-        if re.search(pat, low):
-            return op
     # v76 DEFECT 2 (Joseph, binding): a bare line that NAMES A MATERIAL but carries no operation verb
     # is a REPLACE — "the material and the labor to install a new item", NOT the removal. It is not R&R
     # (which would overstate the removal the carrier did not write and weaken the argument, since R&R
     # already contains the removal we argue for), and it is not "install only" (the carrier did not write
     # install-only). Only a recognised material line qualifies; an unrecognised line still returns None.
-    if propose_category(description)[0] is not None:
-        return "REPLACE"
-    return None
+    return propose_activity(description)["op"]
 
 
 def propose_category(description):
@@ -656,7 +879,13 @@ def summarize_non_roof(lines):
 def parse_carrier_estimate_text(text):
     """Raw estimate text -> provider-neutral structured result. Never raises.
 
-    { status, claim_header{...}, lines[...], notes[] }
+    { status, claim_header{...}, lines[...], notes[], reading{...} }
+
+    FRAME IMPFIX8 (H1): `reading` keeps two things apart. unread_lines [{ref, n, description, heading, reason}] and number_gaps
+    [{after, before}] say whether a numbered line may be missing from `lines`; header_missing names header fields that were not found
+    and says nothing about the lines. Both empty means only that every numbered line recognised here is listed.
+    FRAME IMPFIX10: no line is taken as sample text any more; sample_headings [name] are headings on pages with sample wording. Each entry of
+    `lines` has `occurrence` {id, page or None, raw, section, heading_id, section_uncertain} and `hold` None or {reason, with: [ids]}.
     """
     notes = []
     raw = text if isinstance(text, str) else ""
@@ -671,10 +900,13 @@ def parse_carrier_estimate_text(text):
             "lines": [],
             "notes": ["No readable text layer was found in this file (it looks like a scan or "
                       "photo). Enter the line items manually."],
+            "reading": {"unread_lines": [], "number_gaps": [], "header_missing": [],      # FRAME IMPFIX8: nothing was read at all
+                        "sample_headings": [], "sections_uncertain": False},
         }
 
-    body = _strip_sample_pages(raw)
-    lines = body.splitlines()
+    # Claim details are never read from a page with sample wording (its values are decoys). FRAME IMPFIX9 (A6): its numbered lines are
+    # read and held for a person (_classify); none is dropped, and none is counted without a decision.
+    lines = _strip_sample_pages(re.sub(r"(?m)^(Page: \d+) of \d+ \[FRAME\]$", r"\1", raw)).splitlines()
 
     header = _find_header(lines)
     # Carrier is detected from the RAW text, not the sample-stripped body: the brand is a
@@ -684,7 +916,8 @@ def parse_carrier_estimate_text(text):
     if carrier:
         header["carrier"] = carrier
 
-    items = _extract_lines(lines)
+    reading = {}
+    items = _extract_lines(_segments(raw), reading)
 
     claim_header = _blank_header()
     claim_header.update({k: v for k, v in header.items() if v})
@@ -702,8 +935,43 @@ def parse_carrier_estimate_text(text):
     if not items:
         notes.append("No line items could be read from this file. Add them manually below.")
 
-    status = PARSED if (items and not missing) else PARSED_PARTIAL
-    return {"status": status, "claim_header": claim_header, "lines": items, "notes": notes}
+    # FRAME IMPFIX8 (H1): said here, so the page shows it beside what was read
+    unread, gaps = reading["unread_lines"], reading["number_gaps"]
+    if unread:
+        notes.append("Not listed: " + "; ".join(f"line {u['n']}, \u201c{u['description'][:80]}\u201d ({_UNREAD_WORDS[u['reason']]})"
+                                               for u in unread[:10])
+                     + (f"; and {len(unread) - 10} more" if len(unread) > 10 else "")
+                     + ". Check the estimate and add by hand any that apply.")
+    if gaps:
+        notes.append("The line numbers do not run on " + "; ".join(
+            (f"from {g['after']} to {g['before']}" if g["after"] else f"from the start (the first is {g['before']})") for g in gaps[:10])
+                     + (f"; and at {len(gaps) - 10} more places" if len(gaps) > 10 else "")
+                     + ". A line may be missing there. Check the estimate.")
+    # FRAME IMPFIX9: the same for lines that were read but are not settled, and for what was taken as sample text
+    def place(x):
+        return f"line {x['n']}" + (f" (p. {x['page']})" if x["page"] else "")
+
+    def several(words):
+        return "; ".join(words[:10]) + (f"; and {len(words) - 10} more" if len(words) > 10 else "")
+    held = [i for i in items if i["hold"]]
+    for why in (HOLD_REPEATED, HOLD_CONTINUED, HOLD_SAMPLE_PAGE):
+        mine = [i for i in held if i["hold"]["reason"] == why]
+        if mine:
+            notes.append(f"Held, {_HOLD_WORDS[why]}: " + several([place(dict(i, page=i["occurrence"]["page"])) for i in mine])
+                         + ". Each is listed below with its own quantity and is not compared until you decide on it."
+                         + (" It may be an example or real work. Section, ticked-line and batch choices do not decide it."
+                            if why == HOLD_SAMPLE_PAGE else ""))
+    if reading["sections_uncertain"]:
+        notes.append("For some lines the estimate does not make the building clear: the numbers start again under the same heading or none, or "
+                     "the lines follow a page with sample wording. Confirm the building of each section.")
+    if reading["sample_headings"] and reading["sections_uncertain"]:           # FRAME IMPFIX10
+        notes.append("Headings on a page with sample wording: " + several([f"\u201c{h}\u201d" for h in dict.fromkeys(reading["sample_headings"])])
+                     + ". The lines after that page may stand under one of them.")
+    reading["header_missing"] = missing
+
+    status = (PARSED if (items and not missing and not unread and not gaps and not held and not reading["sections_uncertain"])
+              else PARSED_PARTIAL)
+    return {"status": status, "claim_header": claim_header, "lines": items, "notes": notes, "reading": reading}
 
 
 def _blank_header():

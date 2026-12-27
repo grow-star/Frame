@@ -79,8 +79,8 @@ OP_FLAGS = {
 
 # Deterministic emit order for operation_delta. The flagship divergence the spec exists
 # to surface is the MISSING MATERIAL (§0), so material_new leads, then disposal, then the
-# removal/handling/labor components. This yields the spec's thrice-stated flagship literal
-# R_AND_R vs DETACH_RESET -> ["material_new","dispose"] exactly. For other pairs the SET is
+# removal/handling/labor components. FRAME IMPFIX18: R_AND_R vs DETACH_RESET -> ["material_new"]
+# (operation_delta says why disposal is no longer in it). For other pairs the SET is
 # authoritative (spec §7.3 writes "or per §1.2" for the non-flagship examples).
 _COMPONENT_EMIT_ORDER = (
     "material_new", "dispose", "remove_existing", "careful_handling_store", "install_labor",
@@ -155,11 +155,10 @@ def normalize_operation(op_label):
 # ---------------------------------------------------------------------------
 # §1.3 Remove + Install pairing (Option A)
 # ---------------------------------------------------------------------------
-# When a carrier's line composition (source_lines) is REMOVE + INSTALL/REPLACE with matching
-# quantity and NO material line, the EFFECTIVE operation is Detach & Reset (labor-only reuse),
-# regardless of the stated op label — this is the "silent divergence" the spec targets. If a
-# Material line is also present, the effective operation is R&R. The raw lines are preserved by
-# the caller (source_detail); this function never silently collapses to R&R.
+# FRAME IMPFIX23 (Owner decisions 6C and v2.530): a REMOVE side beside an INSTALL / REPLACE side states no Detach & Reset,
+# whether the quantities agree or not. The operation is not established and each side keeps its own quantity. An actual
+# Detach & Reset is a label of its own. If a Material line is also present, the effective operation is R&R. The raw lines
+# are preserved by the caller (source_detail).
 _SIDE_ALIASES = {
     "remove": "REMOVE",
     "install": "INSTALL",
@@ -192,12 +191,20 @@ def _qty_match(a, b, rel=0.02, floor=0.01):
     return diff <= floor or (diff / base) <= rel
 
 
+def _side_total(quantities):
+    """The summed quantity of one side, or None when any of its lines states no readable quantity."""
+    try:
+        return round(sum(float(q) for q in quantities), 4)
+    except (TypeError, ValueError):
+        return None
+
+
 def infer_effective_operation(op_label, source_lines):
     """Derive the effective canonical carrier operation for ONE category from its op label
     and its source_lines (list of {"side","qty"}), applying §1.3 Option A.
 
     Returns (effective_op, basis) where basis is a short machine tag describing how it was
-    determined ("label" | "pairing_detach_reset" | "pairing_r_and_r" | "combined_rr" | ...).
+    determined ("label" | "pairing_not_established" | "pairing_r_and_r" | "combined_rr" | ...).
     """
     sides = {}
     for s in (source_lines or []):
@@ -212,15 +219,21 @@ def infer_effective_operation(op_label, source_lines):
     has_rr = "RR" in sides
 
     if has_remove and has_install and not has_material:
-        rq = sides["REMOVE"][0]
-        iq = (sides.get("INSTALL") or sides.get("REPLACE") or [None])[0]
+        rq = _side_total(sides["REMOVE"])                        # FRAME RB2: every line of the side, never only the first
+        iq = _side_total(sides.get("INSTALL", []) + sides.get("REPLACE", []))
         if rq is None or iq is None or _qty_match(rq, iq):
-            return DETACH_RESET, "pairing_detach_reset"          # Option A: labor-only reuse
+            return UNKNOWN_OP, "pairing_not_established"         # FRAME IMPFIX23: equal amounts are no statement of reuse
         return UNKNOWN_OP, "pairing_qty_mismatch_held"           # ambiguous -> held, not guessed
     if has_remove and has_install and has_material:
         return R_AND_R, "pairing_r_and_r"                        # Option A: +material -> R&R
+    # FRAME RB2: an explicit activity is the statement; a lone side never overrides it. Page 3 used to write a default "RR" (or
+    # "INSTALL") side beside an explicit Detach & Reset, Replace or Tear-off, which then read as R&R (or install only). The
+    # "R&R" label alone stays open to its line's composition (the v72 rule), because older rows carry it as a default.
+    stated = normalize_operation(op_label)
+    if stated not in (UNKNOWN_OP, R_AND_R):
+        return stated, "label"
     if has_rr:
-        return R_AND_R, "combined_rr"
+        return stated, "combined_rr"                             # R&R only when the label says so; no label -> not established
     if has_material and not (has_remove or has_install):
         return MATERIAL_ONLY, "material_only_line"
     if has_remove and not (has_install or has_material):
@@ -238,31 +251,33 @@ def carrier_operation_for_category(carrier_summary, category_id):
     — in which case no operation divergence can be asserted and the line stays as-is."""
     if not isinstance(carrier_summary, dict):
         return None
+    # FRAME RB2: the keyed entry carries the operation its own lines state (manual_carrier_entry), so the pooled, single and
+    # per-building views read the same one. None there = more than one operation; the entry's `operations` lists them.
+    approved = carrier_summary.get("approved")
+    if isinstance(approved, dict):
+        entry = approved.get(category_id)
+        if entry is None:
+            return None                                          # no approved line in THIS view (never another building's)
+        if isinstance(entry, dict) and "carrier_operation" in entry:
+            return entry["carrier_operation"]
     lines = carrier_summary.get("approved_lines")
     if not lines:
         return None
     matched = [l for l in lines if isinstance(l, dict) and l.get("category_id") == category_id]
     if not matched:
         return None
-    # aggregate source_lines across the category's approved lines (handles the two-line split too)
-    src = []
-    labels = []
-    for l in matched:
-        labels.append(l.get("op"))
-        src.extend(l.get("source_lines") or [])
-    # if lines split remove/install across separate approved entries with no source_lines,
-    # synthesize sides from the op labels
-    if not src and len(matched) > 1:
-        for lbl in labels:
-            n = normalize_operation(lbl)
-            if n == REMOVE:
-                src.append({"side": "REMOVE", "qty": None})
-            elif n in (INSTALL_ONLY, REPLACE):
-                src.append({"side": "INSTALL", "qty": None})
-            elif n == MATERIAL_ONLY:
-                src.append({"side": "MATERIAL", "qty": None})
-    op, _basis = infer_effective_operation(labels[0] if labels else None, src)
-    return op
+    # each line's own operation first; the answer never depends on which line was entered first
+    ops = [infer_effective_operation(l.get("op"), l.get("source_lines"))[0] for l in matched]
+    distinct = set(ops)
+    if len(distinct) == 1:
+        return ops[0]
+    if distinct == {REMOVE, R_AND_R}:
+        return R_AND_R                                           # the removal is already part of the R&R
+    if REMOVE in distinct and distinct <= {REMOVE, INSTALL_ONLY, REPLACE, MATERIAL_ONLY}:
+        side_of = {REMOVE: "REMOVE", INSTALL_ONLY: "INSTALL", REPLACE: "REPLACE", MATERIAL_ONLY: "MATERIAL"}
+        return infer_effective_operation(None, [{"side": side_of[o], "qty": l.get("qty")}
+                                                for o, l in zip(ops, matched)])[0]
+    return UNKNOWN_OP                                            # unlike operations: no single one is stated
 
 
 # ---------------------------------------------------------------------------
@@ -318,10 +333,15 @@ def operation_match(required_op, carrier_op):
 
 def operation_delta(required_op, carrier_op):
     """§3.2/§1.2: cost components present in the REQUIRED operation but ABSENT in the carrier
-    operation, in the deterministic emit order. Empty when not comparable or when equal."""
+    operation, in the deterministic emit order. Empty when not comparable or when equal.
+    FRAME IMPFIX18 (Director ruling, v2.517): a Detach & Reset puts the existing material back. It says nothing about
+    disposal, so its silence is not reported as disposal left out. What the estimate does say about haul-off is
+    stated on its own (manual_carrier_entry). The table above and every other pair are unchanged."""
     if not operations_comparable(required_op, carrier_op):
         return []
     missing = COST_COMPONENTS[required_op] - COST_COMPONENTS[carrier_op]
+    if carrier_op == DETACH_RESET:
+        missing = missing - {"dispose"}
     return [c for c in _COMPONENT_EMIT_ORDER if c in missing]
 
 
@@ -346,7 +366,9 @@ def apply_operation_overlay(line, required_op, carrier_op):
     re-routes a would-be MATCHED line to OPERATION_DIFFERENCE when (and only when) the
     operations are comparable and differ. QUANTITY_DIFFERENCE keeps its state; the operation
     rides as supplementary detail. All other states are untouched."""
-    match = operation_match(required_op, carrier_op)
+    # FRAME RB2: None = the work was not compared (an operation is not established on one side). operation_match() keeps its
+    # "never a divergence" answer for routing; the row itself never reports an uncompared operation as a match.
+    match = operation_match(required_op, carrier_op) if operations_comparable(required_op, carrier_op) else None
     line["required_operation"] = required_op
     line["carrier_operation"] = carrier_op
     line["operation_match"] = match

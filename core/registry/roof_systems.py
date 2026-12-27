@@ -39,6 +39,7 @@ SCOPE YET (v104b dispatches on it); with one package registered every claim rend
 """
 from __future__ import annotations
 
+import math
 from collections import namedtuple
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -72,18 +73,67 @@ FacetGrid = namedtuple("FacetGrid", "gx gy X Y")
 #       defaulted, and the citation for the asserted basis.
 # Until ARC-05a both were reached by DIRECT imports of the wood-shake package from shared modules
 # (package_isolation_gate exceptions E3 and E2). Now they are declared at registration and dispatched.
-OPERATION_TYPES = frozenset(("field_piece_count", "roof_eave_ice_and_water"))
+#   combined_repair_patch(area_SF, members, width_ft, height_ft) -> [ScopeLine, ...]          (FRAME MB-01b R4a r1)
+#       the lines of ONE continuous repair patch of `area_SF` (the estimator-confirmed rectangle width_ft x height_ft)
+#       that replaces the separate repair patches of the overlapping appurtenances `members` (their display ids) on one
+#       facet of this covering (Owner field ruling MB-01 Q6). Every returned line carries ONE category id — the package's
+#       own repair-patch id — which is how core knows which of the members' own lines the combined patch replaces. Asked
+#       PER FACET SYSTEM (declares_operation / require_operation), never roof-level. A covering with no repair patch
+#       (wood shake) declines by omission, so overlap detection never runs on it.
+#   field_repair_layers(repair_type, damage_box) -> {"removal": (role, box) | None, "base": box | None, "cap": box}
+#                                                                                              (FRAME MB-01b R4b r1)
+#       the PHYSICAL layer footprints of ONE estimator-confirmed field repair of this covering (Owner field ruling MB-01
+#       Q2): `repair_type` is the package's own repair-type name, `damage_box` the confirmed damage rectangle
+#       (x0, y0, x1, y1) in the host facet's frame, true feet. Every returned box is in the same frame. The package owns
+#       the extensions; core owns only rectangle geometry, overlap, holds and the gate. Asked PER FACET SYSTEM. A
+#       covering that declines it (wood shake) offers no field repair: a row on such a facet is held by name.
+#   field_repair_scope(units) -> [ScopeLine, ...]                                              (FRAME MB-01b R4b r1)
+#       the material lines of the confirmed, unheld field-repair units core hands over (one repair, or one estimator-
+#       confirmed continuous / combined-cap group), each in this package's own repair-layer categories. Never a price,
+#       an estimating code, a removal line or a carrier pattern.
+#   wall_assembly_scope(units) -> [None | {"holds", "lines", "facts", "run_LF"}, ...]           (FRAME MB-01b R5a r1)
+#       the ordinary wall assembly of each wall-run CANDIDATE core found on a replaced facet of this covering (Owner field
+#       ruling MB-01 Q1, R5a rulings Q-R5-1 / Q-R5-2): None for an edge type that is not this covering's wall; otherwise the
+#       termination / cant lines the estimator's answers bill (each selected item once, at the run's contact LF), the
+#       affirmative non-billable facts, and every named reason the run cannot export yet. Core owns the run inventory,
+#       ownership, staleness and the gate. A covering that declines it offers no wall question. Never a price or a code.
+#   layer_stack_scope(units) -> [{"holds", "removal_facts", "retained", "installed", "lines"}, ...]   (FRAME MB-01b Q5-LAYERS r1)
+#       the physical layer facts of each whole-facet replacement core released (Owner field ruling MB-01 Q5): the package's own
+#       existing-layer vocabulary, which proposed sequence it supports, the removed assemblies / plies / coverings / boards as
+#       UNPRICED physical facts and a like-kind Remove & Replace board as one installed-board line (SF, shared lazy category).
+#       Core owns the assignment records, accessibility, unknowns, confirmations, area, staleness, holds and the gate. A covering
+#       that declines it asks no layer-stack question. Never a price, an estimating code, a tear-off line or a carrier pattern.
+#   localized_transition_repair_scope(units) -> [{"holds", "layers", "facts", "lines"}, ...]    (FRAME MB-01b OS-LOCAL r1)
+#       ONE estimator-confirmed localized full-depth repair across a genuine concave pitch break between two retained facets of this
+#       covering (Owner field rulings MB-01 Q2 / Q3, OD-R3-1L, OD-R3-1W A1): every box in the run's developed-surface frame (s
+#       along the break, d across it on each facet's own slope plane). The package owns the base / cap extents (the 12 in upslope
+#       minimum), the restored-strip fit and the words; core owns the run, the frames, containment, interference, confirmations,
+#       staleness, holds and the gate. A covering that declines it offers no localized pitch-break repair. Never a price or code.
+#   low_slope_component_scope(request) -> {"supersede": {...} | None, "facts": [str, ...], "refuse": str | None}   (FRAME MB-01c / Q8-A r1)
+#       ONE shared low-slope physical object (drain, pitch pocket, custom pan, expansion-joint identity) on a facet of this covering
+#       (Owner field ruling MB-01 Q8): the package declares the identity line its own OTHER branch emitted for a bound blank-category
+#       host (so core can supersede exactly that line), its membrane facts in words, or a named refusal of the kind. Core owns the
+#       record, the marker inventory, the binding, the decision tables, the hardware lines from a fixed (kind, part, operation)
+#       table, receipts, holds and the gate. A covering that declines it bills no shared low-slope component. Never a price or code.
+OPERATION_TYPES = frozenset(("field_piece_count", "roof_eave_ice_and_water", "combined_repair_patch",
+                             "field_repair_layers", "field_repair_scope",
+                             "wall_assembly_scope",    # FRAME MB-01b R5a r1
+                             "valley_assembly_spec",   # FRAME MB-01b Q2-VALLEY r1 (Owner registry amendment, 2026-12-01)
+                             "layer_stack_scope",      # FRAME MB-01b Q5-LAYERS r1 (Owner dispatch 2026-12-03: the optional one name)
+                             "localized_transition_repair_scope",    # FRAME MB-01b OS-LOCAL r1 (the optional one name, 2026-12-05)
+                             "low_slope_component_scope"))           # FRAME MB-01c / Q8-A r1 (Owner Stage B authorization 2026-12-06)
 
 RoofSystem = namedtuple("RoofSystem", "system_id resolve_profile disturbance claims_unlabelled_profiles expand_scope "
                                        "course_top_ft tie_in_courses appurtenance_clearance_in "
                                        "appurtenance_base_clearance_in profile_settings profile_presets "
-                                       "refused_events operations",
-                        defaults=(None, None, None, None, None, None, frozenset(), MappingProxyType({})))
+                                       "refused_events operations pitch_break_reinforcement_in",
+                        defaults=(None, None, None, None, None, None, frozenset(), MappingProxyType({}), None))
                                                        # FRAME v105.4: course_top_ft OPTIONAL;
                                                        # v106.3b: tie_in_courses; v106.6c: appurtenance_clearance_in;
                                                        # v106.6g: appurtenance_base_clearance_in;
                                                        # ARC-03a: profile_settings + profile_presets (see register)
                                                        # ARC-05a: refused_events + operations (see register)
+                                                       # MB-01b S1: pitch_break_reinforcement_in (see register)
 
 
 class RoofSystemRegistryError(LookupError):
@@ -98,7 +148,7 @@ _UNLABELLED_CLAIMANT = None
 def register(system_id, *, resolve_profile, disturbance, expand_scope, claims_unlabelled_profiles=False,
              course_top_ft=None, tie_in_courses=None, appurtenance_clearance_in=None,
              appurtenance_base_clearance_in=None, profile_settings=None, profile_presets=None,
-             refused_events=None, operations=None):
+             refused_events=None, operations=None, pitch_break_reinforcement_in=None):
     """Called BY a package, at its own import. Idempotent for an identical registration. A second, DIFFERENT
     registration of one id raises (one rule, one home), as does a second claimant of unlabelled profiles.
 
@@ -157,7 +207,15 @@ def register(system_id, *, resolve_profile, disturbance, expand_scope, claims_un
     `operations` is OPTIONAL — {name: callable} for the package-owned operations in OPERATION_TYPES (above) that
     this package implements. An unknown name, or a non-callable, raises here. A package that omits an operation
     DECLINES it: asking that package for it raises a named error (require_operation), never a default. Both join the
-    idempotency comparison (operations by identity, like expand_scope)."""
+    idempotency comparison (operations by identity, like expand_scope).
+
+    FRAME MB-01b S1: `pitch_break_reinforcement_in` is OPTIONAL — a positive number of inches: the TOTAL width of the
+    one reinforcement strip THIS non-coursed covering installs, centred on a non-valley pitch break between two of its
+    own facets that are BOTH being replaced (Owner field ruling MB-01 Q3, 2026-11-25). It is the only route by which
+    such a break stops being held (transition_events.transition_hold): core asks the declaration, never a package
+    name, and holds no width of its own. A package that omits it DECLINES, and its non-coursed pitch breaks stay held
+    exactly as in MB-01a. Declaring it alongside `course_top_ft` raises: a coursed covering's pitch break is already
+    computed by course geometry, and one break must not have two rules. It joins the idempotency comparison."""
     global _UNLABELLED_CLAIMANT
     if not isinstance(system_id, str) or not system_id.strip():
         raise ValueError(f"system_id must be a non-empty string; got {system_id!r}")
@@ -183,6 +241,15 @@ def register(system_id, *, resolve_profile, disturbance, expand_scope, claims_un
         raise TypeError(f"{system_id}: appurtenance_base_clearance_in must be a positive number of inches "
                         f"when declared (FRAME v106.6g), or omitted; got "
                         f"{appurtenance_base_clearance_in!r}")
+    if pitch_break_reinforcement_in is not None:
+        _w = pitch_break_reinforcement_in
+        if not (isinstance(_w, (int, float)) and not isinstance(_w, bool) and math.isfinite(float(_w)) and _w > 0):
+            raise TypeError(f"{system_id}: pitch_break_reinforcement_in must be a positive, finite number of inches "
+                            f"when declared (FRAME MB-01b S1), or omitted; got {_w!r}")
+        if course_top_ft is not None:
+            raise ValueError(f"{system_id}: pitch_break_reinforcement_in is for a NON-coursed covering; this package "
+                             f"also declares course_top_ft, whose pitch breaks are computed by course geometry. One "
+                             f"pitch break, one rule (FRAME MB-01b S1).")
     profile_settings, profile_presets = _frozen_profile_declaration(system_id, resolve_profile,
                                                                     profile_settings, profile_presets)
     if not isinstance(disturbance, Mapping) or not disturbance:
@@ -213,7 +280,8 @@ def register(system_id, *, resolve_profile, disturbance, expand_scope, claims_un
                        None if appurtenance_clearance_in is None else float(appurtenance_clearance_in),
                        None if appurtenance_base_clearance_in is None
                        else float(appurtenance_base_clearance_in),
-                       profile_settings, profile_presets, refused, MappingProxyType(ops))
+                       profile_settings, profile_presets, refused, MappingProxyType(ops),
+                       None if pitch_break_reinforcement_in is None else float(pitch_break_reinforcement_in))
     existing = _SYSTEMS.get(system_id)
     if existing is not None:
         if (existing.resolve_profile is entry.resolve_profile
@@ -227,7 +295,8 @@ def register(system_id, *, resolve_profile, disturbance, expand_scope, claims_un
                 and existing.profile_settings == entry.profile_settings
                 and existing.profile_presets == entry.profile_presets
                 and existing.refused_events == entry.refused_events
-                and dict(existing.operations) == dict(entry.operations)):
+                and dict(existing.operations) == dict(entry.operations)
+                and existing.pitch_break_reinforcement_in == entry.pitch_break_reinforcement_in):
             return existing
         raise RoofSystemRegistryError(
             f"roof system {system_id!r} is already registered with different strategies — two homes for one "
@@ -370,6 +439,18 @@ def tie_in_courses(system_id):
     """This system's own manufacturer tie-in count, or None when it declares none (FRAME v106.3b). Membership, like
     declares_course_top_ft: a covering with no boundary-termination rule of its own is not an error."""
     return get(system_id).tie_in_courses
+
+
+def declares_pitch_break_reinforcement(system_id) -> bool:
+    """FRAME MB-01b S1: does this system declare a pitch-break reinforcement strip? MEMBERSHIP, so it answers without
+    raising — the same pairing as course_top_ft / declares_course_top_ft. An unknown system_id still raises (get)."""
+    return get(system_id).pitch_break_reinforcement_in is not None
+
+
+def pitch_break_reinforcement_in(system_id):
+    """FRAME MB-01b S1: this system's own declared reinforcement-strip width in inches, or None when it declares none.
+    Core never substitutes a width: a package that declined has no strip, and its pitch breaks stay held."""
+    return get(system_id).pitch_break_reinforcement_in
 
 
 def appurtenance_clearance_in(system_id, flashing_method=None) -> float:
@@ -561,6 +642,7 @@ def capabilities(system_id):
         "appurtenance_base_clearance_in": e.appurtenance_base_clearance_in,
         "profile_declaration": profile_declaration(system_id),
         "operations": {name: (IMPLEMENTED if name in e.operations else NOT_DECLARED) for name in sorted(OPERATION_TYPES)},
+        "pitch_break_reinforcement_in": e.pitch_break_reinforcement_in,   # FRAME MB-01b S1
         "owned_category_ids": owns,
         "field_category_id": field,
         "repairability": "NOT_IMPLEMENTED",

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Repair scope report — Wood Shake Workbench</title>
+  <title>Repair scope report</title>
   <style>
     :root {
       --ink: #1f2733; --muted: #5b6573; --line: #d8dfeb; --accent: #33485e;
@@ -86,12 +86,22 @@
       cursor: pointer; display: inline-flex; align-items: center; }
     .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     .btn:disabled { opacity: .5; cursor: not-allowed; }
+    /* FRAME MB-01d K9 r1b — PRINT GUARD (a supplement only: the script itself clears an unsafe report synchronously). A page 4
+       whose report is not the current, re-checked one never prints a report frame — only the hold note in its place. */
+    #reportHoldNote { display: none; }
+    @media print {
+      body:not([data-report-state="ready"]) #reportFrame,
+      body[data-report-print-hold] #reportFrame { display: none !important; }
+      body:not([data-report-state="ready"]) #reportHoldNote,
+      body[data-report-print-hold] #reportHoldNote { display: block !important; }
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <header class="top">
+    <header class="top" style="flex-wrap:wrap">
       <h1>Repair scope report</h1>
+      <button class="btn" id="newClaimButton" type="button" style="font-size:13px;padding:7px 12px">Start new claim</button>
       <span class="step">Step 4 of 4</span>
     </header>
 
@@ -105,6 +115,7 @@
     <div class="notice err" id="errNotice"></div>
 
     <div class="reportbox">
+      <div class="notice err" id="reportHoldNote">No report is printed from this page right now: what was shown here is not the current, re-checked report for your confirmed scope. Wait for the report above to rebuild (or follow the notice above), then use Print / PDF.</div>
       <div class="loading" id="loadingBox">Building the report from your confirmed scope…</div>
       <iframe id="reportFrame" title="Repair scope report" style="display:none;"></iframe>
     </div>
@@ -118,7 +129,7 @@
 
       <div class="sub">
         <h3>Photos <span class="count" id="photoCount"></span></h3>
-        <p class="hint">Photos are what make the measured shake dimensions defensible. Each can carry a caption.</p>
+        <p class="hint">Photos support the measurements and conditions in the report. Each can carry a caption.</p>
         <div id="photoList" class="photo-list"></div>
         <label class="addbtn" for="photoInput">+ Add photos</label>
         <input id="photoInput" type="file" accept="image/*" multiple hidden />
@@ -130,6 +141,7 @@
         <p class="hint">What is actually included with THIS report. Named only — never priced.</p>
         <div id="attachList"></div>
         <button class="addbtn" id="addAttachBtn" type="button">+ Add attachment</button>
+        <div class="warn" id="attachWarn"></div>
       </div>
 
       <div class="authoring-actions">
@@ -168,7 +180,7 @@
     // or the repair-logic explanations — that is all engine output. The §10.5 language guard runs
     // inside the engine's safe_export; this page never bypasses or duplicates it.
 
-    import { ready, buildModule3Report } from './pyodide_bridge.js';
+    import { ready, buildModule3Report, roofLayout } from './pyodide_bridge.js';
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
@@ -176,6 +188,67 @@
     // while a load is pending, so an ordinary visit runs exactly as before.
     if (sessionStorage.getItem('woodShakeWorkbench.claimLoadTxn') !== null) {
       (await import('./claim_codec.js')).settleOrStop(sessionStorage, document);
+    }
+
+    // ===================== FRAME IMPFIX4 — THIS PAGE BELONGS TO ONE CLAIM SESSION =====================
+    // The browser can show this page again exactly as it was left, after the claim was cleared, replaced or another one opened, and a
+    // photo can finish loading after that. So the page keeps the intake stamp it was opened with (new on every page-1 Continue, claim
+    // load and new claim; a session begun before stamps existed is compared by its payload) and the evidence as it last read or
+    // wrote it. The stamp is read once, here, before anything else, and is never replaced by a later one. Out of date, the page
+    // clears what it shows, stores nothing and offers the current report or Intake. The same roof, ids or project are not enough.
+    let pageMark = null;                 // null = this browser's storage could not be read: nothing is shown or stored
+    let evidenceRaw;                     // undefined until the evidence has been read
+    let pageClosed = false;
+    function sessionMark() {
+      const stamp = sessionStorage.getItem('woodShakeWorkbench.sessionStamp');
+      return stamp !== null ? 's:' + stamp : 'p:' + sessionStorage.getItem('woodShakeWorkbench.page2Payload');
+    }
+    try { pageMark = sessionMark(); } catch (_e) { pageMark = null; }
+    function sessionIsCurrent() {
+      if (pageClosed || pageMark === null) return false;
+      try {
+        return sessionMark() === pageMark && (evidenceRaw === undefined || sessionStorage.getItem(EVIDENCE_KEY) === evidenceRaw);
+      } catch (_e) { return false; }
+    }
+    // The check before every display, write, save, export and link, and after every wait.
+    function pageUsable() {
+      if (sessionIsCurrent()) return true;
+      closePage();
+      return false;
+    }
+    // Stops this page for good: the report, the photos and the attachments shown here are cleared (from the page, not from storage).
+    function closePage(closing) {        // closing: the user's own Start new claim
+      if (pageClosed) return;
+      pageClosed = true;
+      if (_renderTimer) { clearTimeout(_renderTimer); _renderTimer = null; }
+      activeLinkHold = null;
+      evidence.photos = []; evidence.attachments = [];
+      invalidateReport('superseded');    // retires every build still running
+      for (const el of [errNotice, document.getElementById('claimLoadNotice'), document.getElementById('photoWarn'),
+        document.getElementById('attachWarn')]) {
+        el.textContent = ''; el.classList.remove('show');
+      }
+      loadingBox.textContent = 'No report.'; statusText.textContent = ''; modePill.textContent = 'on hold';
+      renderPhotos(); renderAttachments();
+      const box = document.createElement('div');
+      box.setAttribute('role', 'alert');
+      box.setAttribute('data-page-superseded', '');
+      box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#fff;color:#7a1b1b;padding:32px;font:16px system-ui,sans-serif;';
+      const text = document.createElement('p');
+      text.textContent = closing || (pageMark === null
+        ? 'This browser\u2019s storage could not be read, so no report can be shown and nothing can be stored here.'
+        : 'This page shows an earlier version of the claim. The claim or its photos were changed, replaced or cleared after this page was '
+          + 'opened. Nothing more will be stored from here.');
+      box.append(text);
+      if (!closing) {
+        const again = document.createElement('button');
+        again.type = 'button'; again.textContent = 'Open the current report'; again.style.marginRight = '16px';
+        again.addEventListener('click', () => window.location.reload());
+        const intake = document.createElement('a');
+        intake.href = './index.html'; intake.textContent = 'Go to Intake';
+        box.append(again, intake);
+      }
+      document.body.appendChild(box);
     }
 
     const modePill = document.getElementById('modePill');
@@ -212,12 +285,606 @@
       catch (_e) { return null; }
     };
 
+    // >>> AP01b-r4 LINK-DISTANCE CORE — byte-identical in page2.html and page4.html (pinned by
+    // verification/ap01b_r4_link_core_pin_regression.py). Pure functions over the session's own data: the roof
+    // layout (roofData), page 2's penetration definitions and user items, the "same physical item" groups and the
+    // user's distance acknowledgements. Page 2 uses it to offer links and to warn; page 4 uses the SAME code on the
+    // SAME stored data, so the two pages can never disagree about whether a link still needs the user's review.
+    //
+    // OWNER RULE (2026-11-17): 2.5 ft in horizontal plan, footprint to footprint, is the ordinary SUGGESTION cutoff.
+    // It is not a prohibition: a farther, otherwise eligible counterpart can be linked after the user explicitly
+    // confirms ONE physical object, and a confirmed link that is (or becomes) farther apart needs that confirmation
+    // for its current geometry before a report is exported. Nothing here links, unlinks or regroups anything.
+    const LINK_SUGGEST_FT = 2.5;
+    const LINK_GAP_EPS_FT = 1e-9;
+    const LINK_CORE_LINKABLE = ['CHIMNEY', 'SKYLIGHT', 'OTHER'];
+    // Acknowledgements are EPHEMERAL session state, never claim data: this key is outside the claim codec's
+    // file/session key lists, so it is never saved into a .wsclaim, and page 4 clears it when a claim is loaded.
+    const LINK_ACK_KEY = 'frameAp01b.linkDistanceAcks';
+
+    function linkCoreClosestPoint(p, a, b) {
+      const ax = Number(a[0]), ay = Number(a[1]), bx = Number(b[0]), by = Number(b[1]);
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy || 1e-30;
+      const t = Math.max(0, Math.min(1, ((Number(p[0]) - ax) * dx + (Number(p[1]) - ay) * dy) / len2));
+      return [ax + t * dx, ay + t * dy];
+    }
+    function linkCorePointSegmentFt(p, a, b) {
+      const q = linkCoreClosestPoint(p, a, b);
+      return Math.hypot(Number(p[0]) - q[0], Number(p[1]) - q[1]);
+    }
+    function linkCorePointInPolygon(p, poly) {
+      if (poly.length < 3) return false;
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i], [xj, yj] = poly[j];
+        if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    }
+    function linkCoreSegmentsCross(a, b, c, d) {
+      const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+      return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
+    }
+    // Smallest plan distance between two footprints (a point is a one-vertex footprint); 0 when they touch or
+    // overlap. Unchanged from r3 (planFootprintGapFt).
+    function linkCoreGapFt(A, B) {
+      const edges = (P) => P.length < 2 ? [[P[0], P[0]]] : P.map((p, i) => [p, P[(i + 1) % P.length]]);
+      if (A.some((p) => linkCorePointInPolygon(p, B)) || B.some((p) => linkCorePointInPolygon(p, A))) return 0;
+      const ea = edges(A), eb = edges(B);
+      if (ea.some(([a1, a2]) => eb.some(([b1, b2]) => linkCoreSegmentsCross(a1, a2, b1, b2)))) return 0;
+      let best = Infinity;
+      for (const p of A) for (const [b1, b2] of eb) best = Math.min(best, linkCorePointSegmentFt(p, b1, b2));
+      for (const p of B) for (const [a1, a2] of ea) best = Math.min(best, linkCorePointSegmentFt(p, a1, a2));
+      return best;
+    }
+    const linkCoreIsNear = (gap) => gap != null && gap <= LINK_SUGGEST_FT + LINK_GAP_EPS_FT;
+
+    // Every typed appurtenance marker, XML and user-placed, exactly as page 2's allAppurtMarkers() lists them.
+    function linkCoreMarkers(roofData, defs, userApps) {
+      const out = [];
+      for (const pen of (roofData && roofData.penetrations) || []) {
+        const id = String(pen.penetration_id || '');
+        const def = (defs && defs[id]) || {};
+        if (!def.type) continue;
+        out.push({ id, kind: 'xml', type: String(def.type).toUpperCase(), hostFacetId: String(pen.host_facet_id || '') });
+      }
+      for (const item of userApps || []) {
+        if (!item || !item.type || !item.hostFacetId) continue;
+        out.push({ id: String(item.designator), kind: 'user', type: String(item.type).toUpperCase(),
+                   hostFacetId: String(item.hostFacetId) });
+      }
+      return out;
+    }
+
+    // The footprint in the SHARED PLAN FRAME (feet): an XML marker's own polygon; a user marker's placed point,
+    // plus its width x height rectangle through its facet's local_to_shared axes. null = cannot be located, which
+    // is never treated as zero separation or as permission to link.
+    function linkCoreFootprint(m, roofData, userApps) {
+      if (!m) return null;
+      if (m.kind === 'xml') {
+        const pen = ((roofData && roofData.penetrations) || []).find((p) => String(p.penetration_id || '') === m.id);
+        const poly = pen && Array.isArray(pen.polygon) ? pen.polygon : null;
+        return poly && poly.length ? poly.map((q) => [Number(q[0]), Number(q[1])]) : null;
+      }
+      const item = (userApps || []).find((x) => x && String(x.designator) === m.id);
+      if (!item || !Array.isArray(item.sharedPoint)) return null;
+      const c = [Number(item.sharedPoint[0]), Number(item.sharedPoint[1])];
+      if (!Number.isFinite(c[0]) || !Number.isFinite(c[1])) return null;
+      if (item.shape !== 'dimensioned') return [c];
+      const facet = ((roofData && roofData.facets) || []).find((f) => String(f.facet_id) === String(item.hostFacetId));
+      const a = facet && facet.local_to_shared;
+      const w = Number(item.width), h = Number(item.height);
+      if (!a || !Array.isArray(a.du) || !Array.isArray(a.dv) || !(w > 0) || !(h > 0)) return null;
+      const du = [Number(a.du[0]), Number(a.du[1])], dv = [Number(a.dv[0]), Number(a.dv[1])];
+      if (![...du, ...dv].every(Number.isFinite)) return null;
+      const corner = (su, sv) => [c[0] + su * (w / 2) * du[0] + sv * (h / 2) * dv[0],
+                                  c[1] + su * (w / 2) * du[1] + sv * (h / 2) * dv[1]];
+      return [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)];
+    }
+
+    function linkCoreAdjacent(roofData, a, b) {
+      const adj = (roofData && roofData.facet_adjacency) || {};
+      return Array.isArray(adj[a]) && adj[a].includes(b);
+    }
+
+    // The acknowledgement of ONE pair at ITS CURRENT GEOMETRY. Moving either marker changes the key, so an old
+    // acknowledgement simply stops matching — the user is asked again for the new geometry, never silently kept.
+    function linkCorePairKey(projectKey, a, fa, b, fb) {
+      const one = (m, fp) => m.id + '@' + m.hostFacetId + ':' + fp.map((p) => p[0].toFixed(3) + ',' + p[1].toFixed(3)).join(';');
+      return String(projectKey || '') + '|' + [one(a, fa), one(b, fb)].sort().join('~');
+    }
+
+    // Is this confirmed group still ordinary (every member joined through adjacent pairs within 2.5 ft), confirmed
+    // by the user for its current geometry, in need of review (far), or no longer a valid one-object group?
+    //   state: 'single' | 'near' | 'confirmed' | 'far' | 'invalid'
+    //   spanFt: the gap of the farthest join the group needs (the bottleneck of its adjacent pairs); null if unknown
+    //   farPairs: the joins beyond 2.5 ft that hold the group together — what the user is asked to confirm
+    function linkCoreGroupStatus(memberIds, markers, roofData, userApps, acks, projectKey) {
+      const byId = new Map(markers.map((m) => [m.id, m]));
+      const ms = memberIds.map((id) => byId.get(String(id))).filter(Boolean);
+      if (ms.length < 2) return { state: 'single', members: ms.map((m) => m.id), spanFt: null, farPairs: [] };
+      const type = ms[0].type;
+      const hosts = ms.map((m) => m.hostFacetId);
+      if (!ms.every((m) => m.type === type && LINK_CORE_LINKABLE.includes(m.type)) || new Set(hosts).size !== hosts.length) {
+        return { state: 'invalid', members: ms.map((m) => m.id), spanFt: null, farPairs: [], reason: 'type-or-facet' };
+      }
+      const fps = ms.map((m) => linkCoreFootprint(m, roofData, userApps));
+      const edges = [];
+      for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
+        if (!linkCoreAdjacent(roofData, ms[i].hostFacetId, ms[j].hostFacetId)) continue;
+        const gap = (fps[i] && fps[j]) ? linkCoreGapFt(fps[i], fps[j]) : null;
+        const acked = Boolean(fps[i] && fps[j] && acks && acks.has(linkCorePairKey(projectKey, ms[i], fps[i], ms[j], fps[j])));
+        edges.push({ i, j, gap, near: linkCoreIsNear(gap), acked });
+      }
+      const connected = (use) => {
+        const parent = ms.map((_, k) => k);
+        const find = (k) => (parent[k] === k ? k : (parent[k] = find(parent[k])));
+        for (const e of edges) if (use(e)) parent[find(e.i)] = find(e.j);
+        return ms.every((_, k) => find(k) === find(0));
+      };
+      // Kruskal on the adjacent pairs, nearest first (an unmeasurable pair last): the joins a spanning set needs.
+      const gk = (e) => (e.gap == null ? Infinity : e.gap);
+      const sorted = edges.slice().sort((x, y) => (gk(x) === gk(y) ? 0 : (gk(x) < gk(y) ? -1 : 1)));
+      const parent = ms.map((_, k) => k);
+      const find = (k) => (parent[k] === k ? k : (parent[k] = find(parent[k])));
+      const tree = [];
+      for (const e of sorted) { const a = find(e.i), b = find(e.j); if (a !== b) { parent[a] = b; tree.push(e); } }
+      const members = ms.map((m) => m.id);
+      if (tree.length !== ms.length - 1) return { state: 'invalid', members, spanFt: null, farPairs: [], reason: 'not-adjacent' };
+      const spanFt = tree.some((e) => e.gap == null) ? null : Math.max(...tree.map((e) => e.gap));
+      const farPairs = tree.filter((e) => !e.near).map((e) => ({
+        a: ms[e.i].id, b: ms[e.j].id, gapFt: e.gap,
+        key: (fps[e.i] && fps[e.j]) ? linkCorePairKey(projectKey, ms[e.i], fps[e.i], ms[e.j], fps[e.j]) : null }));
+      if (connected((e) => e.near)) return { state: 'near', members, spanFt, farPairs: [] };
+      if (connected((e) => e.near || e.acked)) return { state: 'confirmed', members, spanFt, farPairs };
+      return { state: 'far', members, spanFt, farPairs };
+    }
+
+    // Every linked group that may not go to a report as it stands: far and not confirmed for its current
+    // geometry, or no longer a valid one-object group.
+    function linkCoreGroupsNeedingReview(roofData, defs, userApps, groupEntries, acks, projectKey) {
+      const markers = linkCoreMarkers(roofData, defs, userApps);
+      const byGroup = new Map();
+      for (const [mid, gid] of groupEntries || []) {
+        const g = String(gid);
+        if (!byGroup.has(g)) byGroup.set(g, []);
+        byGroup.get(g).push(String(mid));
+      }
+      const out = [];
+      for (const [gid, ids] of byGroup.entries()) {
+        if (ids.length < 2) continue;
+        const st = linkCoreGroupStatus(ids, markers, roofData, userApps, acks, projectKey);
+        if (st.state === 'far' || st.state === 'invalid') out.push(Object.assign({ groupId: gid }, st));
+      }
+      return out;
+    }
+
+    function linkCoreReadAcks(storage) {
+      try {
+        const v = JSON.parse(storage.getItem(LINK_ACK_KEY) || 'null');
+        return new Set(v && v.v === 1 && Array.isArray(v.keys) ? v.keys.map(String) : []);
+      } catch (_e) { return new Set(); }
+    }
+    function linkCoreWriteAcks(storage, set) {
+      try { storage.setItem(LINK_ACK_KEY, JSON.stringify({ v: 1, keys: Array.from(set).slice(-500) })); }
+      catch (_e) { /* storage unavailable: the user is simply asked again */ }
+    }
+    function linkCoreProjectKey(storage) {
+      try {
+        const cfg = JSON.parse(storage.getItem('woodShakeWorkbench.projectConfig') || 'null');
+        return cfg && cfg.project_id ? String(cfg.project_id) : '';
+      } catch (_e) { return ''; }
+    }
+    // <<< AP01b-r4 LINK-DISTANCE CORE
+
+    // ===================== AP-01b r4/r5: A LINKED GROUP REACHES A REPORT ONLY AS PAGE 2 LAST CARRIED IT FORWARD =======
+    // r4: a claim loaded from a file opens HERE, so page 2's own review (its banner and its Continue gate) has not run.
+    // A pre-r3 claim, or a claim saved after a linked marker was moved, can hold a link the user has not confirmed for
+    // its current geometry, and the report would bill one flashing for it. Page 4 runs the SAME link-distance core, with
+    // the roof layout built exactly as page 2 builds it (the bridge's roofLayout of the confirmed XML), so the two pages
+    // always agree; a link that needs review holds the report and sends the user to page 2 to confirm or unlink it.
+    //
+    // r5 (QA-AP01b-r4-B1): the hold judges the grouping the report would actually BILL, not only page 2's workbench.
+    // r4 read the workbench snapshot alone, so an Unlink made on page 2 and never carried forward (no Continue) emptied
+    // the snapshot while the confirmed selection still billed the unreviewed far link as one item, and browser Back
+    // released the report. Now:
+    //   1. the billed groups are the multi-member groups of the confirmed claim.uiSelection rows the engine bills (an
+    //      XML row, or a user row whose repair_event is not false);
+    //   2. page 2's workbench must agree with them: the same PARTITION of the billed markers into groups (membership,
+    //      never the group-id strings) and, for every linked billed marker, the same type and placement. If it does
+    //      not, page 2 holds link changes that were never carried forward, and the report waits for page 2's Continue;
+    //   3. billed groups with no usable workbench (missing, unreadable, another roof) cannot be checked: held;
+    //   4. the billed groups, and only those, then go through the unchanged link-distance core.
+    // Page 4 never picks either version, and never links, unlinks or rewrites anything; Save claim stays available.
+    const LINK_HOLD_EPS = 1e-9;
+    let linkHoldRoof = { xml: null, data: null };      // roofLayout of the confirmed XML, computed once per XML
+    let activeLinkHold = null;                         // the hold on screen, if any
+
+    function linkBilledMarkers(sel) {
+      const out = new Map();                           // marker id -> { kind, row }
+      for (const r of (sel && sel.appurtenances) || []) {
+        if (!r || r.repair_event === false || r.penetration_face_id == null) continue;
+        out.set(String(r.penetration_face_id), { kind: 'xml', row: r });
+      }
+      for (const r of (sel && sel.user_appurtenance_repairs) || []) {
+        if (!r || r.repair_event === false || r.designator == null) continue;
+        out.set(String(r.designator), { kind: 'user', row: r });
+      }
+      return out;
+    }
+
+    // For each id: the sorted ids it is grouped with (itself included), as one string — group ids never compared.
+    function linkBlocks(ids, keyOf) {
+      const by = new Map();
+      for (const id of ids) { const k = keyOf(id); if (!by.has(k)) by.set(k, []); by.get(k).push(id); }
+      const out = new Map();
+      for (const members of by.values()) { const s = members.slice().sort().join(' + '); for (const id of members) out.set(id, s); }
+      return out;
+    }
+
+    // Is the billed row's marker, as page 2's workbench now has it, the same item in the same place?
+    function linkSameOnPage2(id, entry, snap) {
+      const r = entry.row;
+      const kind = String(r.kind_label || '').toUpperCase();
+      if (entry.kind === 'xml') {
+        const d = (snap.penetrationDefinitions || {})[id];
+        return Boolean(d && d.type && String(d.type).toUpperCase() === kind);
+      }
+      const it = (snap.userAppurtenances || []).find((x) => x && String(x.designator) === id);
+      if (!it) return false;
+      const same = (a, b) => Number.isFinite(Number(a)) && Number.isFinite(Number(b))
+        && Math.abs(Number(a) - Number(b)) <= LINK_HOLD_EPS;
+      const lp = it.localPosition || {}, p = r.position || {};
+      return String(it.type || 'OTHER').toUpperCase() === kind && String(it.hostFacetId) === String(r.host_facet_id)
+        && same(lp.x, p.x) && same(lp.y, p.y) && String(it.shape || '') === String(r.shape || '')
+        && (r.shape !== 'dimensioned' || (same(it.width, r.width) && same(it.height, r.height)));
+    }
+
+    async function linkReviewHolds(claim) {
+      const billed = linkBilledMarkers((claim && claim.uiSelection) || {});
+      const ids = Array.from(billed.keys());
+      const billedBlocks = linkBlocks(ids, (id) => {
+        const g = billed.get(id).row.group;
+        return (g != null && String(g) !== '') ? 'g:' + String(g) : 's:' + id;
+      });
+      const billedGroups = Array.from(new Set(ids.map((id) => billedBlocks.get(id)))).filter((s) => s.includes(' + '));
+      const snap = readJson('woodShakeWorkbench.page2Restore');
+      // FRAME AP-03 r1 (M5 / P-A) — ANY uncarried page-2 change holds the report (workbenchUncarried). It ADDS to the holds
+      // below and replaces none of them: when one of those already holds, its own (more specific) message is shown.
+      const wb = await workbenchUncarried(claim, snap);
+      const usable = Boolean(snap && snap.xmlText === claim.xmlText && Array.isArray(snap.appurtGroups)
+        && snap.appurtGroups.every((e) => Array.isArray(e) && e.length === 2));
+      if (!usable) {
+        if (billedGroups.length) return [{ members: billedGroups.map((s) => s.split(' + ')), state: 'unverifiable', spanFt: null }];
+        return wb.map((c) => ({ members: c.members, state: 'uncarried', how: c.how, spanFt: null, wb: true }));
+      }
+      // 2. the workbench partition of the BILLED markers must equal the billed one, and linked markers must be unchanged
+      const onPage2 = new Map(snap.appurtGroups.map(([m, g]) => [String(m), String(g)]));
+      const snapBlocks = linkBlocks(ids, (id) => (onPage2.has(id) ? 'g:' + onPage2.get(id) : 's:' + id));
+      const changed = [];
+      for (const id of ids) {
+        const b = billedBlocks.get(id), w = snapBlocks.get(id);
+        if (b !== w) {
+          if (b.includes(' + ')) changed.push({ members: b.split(' + '), how: 'linked in the confirmed scope' });
+          if (w.includes(' + ')) changed.push({ members: w.split(' + '), how: 'linked on page 2' });
+        } else if (b.includes(' + ') && !linkSameOnPage2(id, billed.get(id), snap)) {
+          changed.push({ members: b.split(' + '), how: 'changed on page 2 (moved or retyped)' });
+        }
+      }
+      // FRAME AP-04b r1b (C1): a carrier pipe-jack size the user VERIFIED on page 3 is bound to page 2's confirmed pipe
+      // jacks. If page 2's workbench now holds different repaired pipe jacks (a 6 in corrected to 8 in, a repair answer,
+      // a host, an added or removed jack) and Continue has not carried that forward, this report would compare the
+      // jacks as last confirmed under a verification made for them. Held exactly like an uncarried link change. Only
+      // when a verified pipe-jack size exists, so every other claim is checked exactly as before.
+      for (const c of pipeJackUncarried(billed, snap)) changed.push(c);
+      // FRAME AP-04b r2: a rain-cap / collar choice changed on page 2 and not carried forward (Continue) is held the same
+      // way — this report would otherwise bill the rain caps as they were last confirmed.
+      for (const c of await rainCapUncarried(claim, snap)) changed.push(c);
+      // FRAME AP-04c r1: a chimney-top choice (or a chimney link that owns one) changed on page 2 and not carried forward
+      // is held the same way — this report would otherwise bill the chimney-top parts as they were last confirmed.
+      for (const c of await chimneyTopUncarried(claim, snap)) changed.push(c);
+      if (!changed.length) for (const c of wb) changed.push(c);                         // FRAME AP-03 r1 (M5 / P-A)
+      if (changed.length) {
+        const seen = new Set();
+        const list = changed.filter((c) => { const k = c.members.join(' + ') + '|' + c.how; if (seen.has(k)) return false; seen.add(k); return true; });
+        return list.map((c) => ({ members: c.members, state: 'uncarried', how: c.how, spanFt: null, pj: Boolean(c.pj),
+                                  rc: Boolean(c.rc), ct: Boolean(c.ct), wb: Boolean(c.wb) }));
+      }
+      if (!billedGroups.length) return [];
+      // 4. the billed groups through the unchanged core (their markers are identical on page 2, checked above)
+      let roofData = linkHoldRoof.xml === claim.xmlText ? linkHoldRoof.data : null;
+      if (!roofData) {
+        try { await ready(); roofData = await roofLayout(claim.xmlText); } catch (_e) { roofData = null; }
+        if (roofData && Array.isArray(roofData.facets)) linkHoldRoof = { xml: claim.xmlText, data: roofData };
+      }
+      if (!roofData || !Array.isArray(roofData.facets)) {
+        return [{ members: billedGroups.map((s) => s.split(' + ')), state: 'unverifiable', spanFt: null }];
+      }
+      const entries = ids.filter((id) => billedBlocks.get(id).includes(' + ')).map((id) => [id, billedBlocks.get(id)]);
+      return linkCoreGroupsNeedingReview(roofData, snap.penetrationDefinitions || {}, snap.userAppurtenances || [],
+                                         entries, linkCoreReadAcks(sessionStorage), linkCoreProjectKey(sessionStorage));
+    }
+
+    // FRAME AP-04b r1b (C1) — see linkReviewHolds. Facts are (marker, type[, host for a hand item]); an XML marker's
+    // host is fixed by the measurement. Repaired = a confirmed billed row / a workbench item whose repair answer is Yes.
+    const PJ_TYPES = ['PIPE', 'PIPE_6', 'PIPE_8'];
+    function pjIsJack(type, otherCategory) {
+      const ty = String(type || '').toUpperCase();
+      return PJ_TYPES.includes(ty) || (ty === 'OTHER' && String(otherCategory || '').toUpperCase() === 'PIPE_JACK_FLASH');
+    }
+    function pipeJackUncarried(billed, snap) {
+      const cc = readJson('woodShakeWorkbench.carrierConfirmation');
+      const verified = Boolean(cc && Array.isArray(cc.rows)
+        && cc.rows.some((r) => r && r.category_id === 'PIPE_JACK_FLASH' && r.pipe_jack_verified === true));
+      if (!verified) return [];
+      const confirmed = new Map();
+      for (const [id, entry] of billed) {
+        const r = entry.row;
+        if (!pjIsJack(r.kind_label, r.other_category)) continue;
+        confirmed.set(id, entry.kind === 'xml' ? 'x|' + String(r.kind_label).toUpperCase()
+          : 'u|' + String(r.kind_label).toUpperCase() + '|' + String(r.host_facet_id));
+      }
+      const live = new Map();
+      for (const [id, d] of Object.entries(snap.penetrationDefinitions || {})) {
+        if (d && d.repairEvent === true && pjIsJack(d.type, d.otherCategory)) live.set(String(id), 'x|' + String(d.type).toUpperCase());
+      }
+      for (const it of (snap.userAppurtenances || [])) {
+        if (it && it.repairEvent === true && pjIsJack(it.type, it.otherCategory)) {
+          live.set(String(it.designator), 'u|' + String(it.type || 'OTHER').toUpperCase() + '|' + String(it.hostFacetId));
+        }
+      }
+      const ids = new Set([...confirmed.keys(), ...live.keys()]);
+      const differing = Array.from(ids).filter((id) => confirmed.get(id) !== live.get(id)).sort();
+      return differing.length
+        ? [{ members: differing, how: 'changed on page 2 after the carrier pipe-jack size was verified', pj: true }]
+        : [];
+    }
+
+    // FRAME AP-04b r2 — the confirmed rain caps against the ones page 2's workbench now holds (claim_codec.js
+    // workbenchRainCapRows: the same derivation page 2 sends). Compared per marker: jack type, cap size, collar, and a hand
+    // item's host (an XML marker's host is fixed by the measurement). Nothing to compare when neither side has a cap.
+    async function rainCapUncarried(claim, snap) {
+      const confirmed = (((claim && claim.uiSelection) || {}).appurtenance_components || [])
+        .filter((r) => r && typeof r === 'object');
+      const awaiting = rainCapAwaitingAnswer(snap);                                      // FRAME AP-04b r2b
+      let live = null;
+      try { live = (await import('./claim_codec.js')).workbenchRainCapRows(snap); } catch (_e) { live = null; }
+      if (live === null) {
+        const ids = Array.from(new Set(confirmed.map((r) => String(r.marker_id)).concat(awaiting))).sort();
+        return ids.length ? [{ members: ids, how: 'could not be checked against page 2', rc: true }] : [];
+      }
+      const sig = (r) => [r.jack_type, r.rain_cap, r.collar].concat(r.source === 'USER' ? [r.host_face_id] : []).map(String).join('|');
+      const a = new Map(confirmed.map((r) => [String(r.source) + ':' + String(r.marker_id), sig(r)]));
+      const b = new Map(live.map((r) => [String(r.source) + ':' + String(r.marker_id), sig(r)]));
+      const differing = Array.from(new Set(Array.from(new Set([...a.keys(), ...b.keys()])).filter((k) => a.get(k) !== b.get(k))
+        .map((k) => k.slice(k.indexOf(':') + 1)).concat(awaiting))).sort();
+      return differing.length ? [{ members: differing, how: 'rain-cap choice changed on page 2', rc: true }] : [];
+    }
+
+    // FRAME AP-04b r2b (BLD-r2a-1) — a cap (or a stray collar) on an XML 6 in / 8 in jack whose repair Yes / No is not
+    // answered is never sent: the derivation above (page 2's own, mirrored by the codec) skips that marker, so both lists
+    // can agree while page 2 holds a cap the report does not bill. Such a marker is an uncarried rain-cap change too.
+    // Read-only: nothing is answered or cleared. `snap` is the current claim's own workbench (linkReviewHolds returns
+    // before calling here when snap.xmlText is not the claim's); a malformed definition contributes nothing.
+    const RC_JACK_TYPES = ['PIPE_6', 'PIPE_8'];
+    function rainCapAwaitingAnswer(snap) {
+      const out = [];
+      const defs = snap && snap.penetrationDefinitions;
+      if (defs && typeof defs === 'object' && !Array.isArray(defs)) {
+        for (const [id, d] of Object.entries(defs)) {
+          if (!d || typeof d !== 'object' || !RC_JACK_TYPES.includes(String(d.type || '').toUpperCase())) continue;
+          if (d.repairEvent === true || d.repairEvent === false) continue;
+          if ((d.rainCap === undefined || d.rainCap === null) && d.collar !== true) continue;
+          out.push(String(id));
+        }
+      }
+      // FRAME AP-04b r2c (QA-AP04b-r2b-H1) — the hand-placed twin. The derivation above skips a hand item that is not
+      // complete (page 2's isUserAppComplete), so a cap (or a stray collar) on an INCOMPLETE hand 6 in / 8 in jack is in
+      // neither list. Such an item — repair Yes / No not answered, OR placement not confirmed, OR no host facet — is an
+      // uncarried rain-cap change, named by its designator. "Complete" is page 2's own test (isUserAppComplete, for a
+      // jack: a boolean repair answer, a truthy hostFacetId and a truthy confirmed), so an item page 2 carries is never
+      // held here and an item page 2 skips always is. Read-only; checked even when the XML definitions are missing or
+      // malformed; a malformed entry (or one without a designator) contributes nothing.
+      const items = snap && snap.userAppurtenances;
+      if (Array.isArray(items)) {
+        for (const it of items) {
+          if (!it || typeof it !== 'object' || !RC_JACK_TYPES.includes(String(it.type || '').toUpperCase())) continue;
+          if ((it.rainCap === undefined || it.rainCap === null) && it.collar !== true) continue;
+          const complete = (it.repairEvent === true || it.repairEvent === false) && !!it.confirmed && !!it.hostFacetId;
+          if (complete) continue;
+          const name = typeof it.designator === 'string' ? it.designator.trim() : '';
+          if (name) out.push(name);
+        }
+      }
+      return out;
+    }
+
+    // FRAME AP-04c r1 — the confirmed chimney-top rows against the ones page 2's workbench now holds (claim_codec.js
+    // workbenchChimneyTopRows: the same derivation page 2 sends, chimney links included), plus every marker page 2 holds
+    // parts on but cannot send as they stand (workbenchChimneyTopAwaiting: page 2's own completeness test). Compared per
+    // marker: chimney group, flue-cap count, chase cover, shroud, rain caps, operation, and a hand item's host. When the
+    // codec cannot be read, ANY chimney-top part on either side holds the report (fail closed). Read-only.
+    async function chimneyTopUncarried(claim, snap) {
+      const confirmed = (((claim && claim.uiSelection) || {}).chimney_top_components || [])
+        .filter((r) => r && typeof r === 'object');
+      let live = null, awaiting = null;
+      try {
+        const codec = await import('./claim_codec.js');
+        live = codec.workbenchChimneyTopRows(snap);
+        awaiting = codec.workbenchChimneyTopAwaiting(snap);
+      } catch (_e) { live = null; awaiting = null; }
+      if (!Array.isArray(live) || !Array.isArray(awaiting)) {
+        const held = confirmed.map((r) => String(r.marker_id));
+        const defs = (snap && snap.penetrationDefinitions && typeof snap.penetrationDefinitions === 'object') ? snap.penetrationDefinitions : {};
+        for (const [id, d] of Object.entries(defs)) if (d && typeof d === 'object' && d.chimneyTop !== undefined) held.push(String(id));
+        for (const it of (snap && Array.isArray(snap.userAppurtenances) ? snap.userAppurtenances : [])) {
+          if (it && typeof it === 'object' && it.chimneyTop !== undefined && typeof it.designator === 'string') held.push(it.designator);
+        }
+        const ids = Array.from(new Set(held)).sort();
+        return ids.length ? [{ members: ids, how: 'chimney-top parts could not be checked against page 2', ct: true }] : [];
+      }
+      const sig = (r) => JSON.stringify([r.group, r.flue_caps, r.chase_cover, r.shroud,
+        (Array.isArray(r.vent_caps) ? r.vent_caps : []).map((v) => [v && v.rain_cap, v && v.collar]), r.operation]
+        .concat(r.source === 'USER' ? [r.host_face_id] : []));
+      const a = new Map(confirmed.map((r) => [String(r.source) + ':' + String(r.marker_id), sig(r)]));
+      const b = new Map(live.map((r) => [String(r.source) + ':' + String(r.marker_id), sig(r)]));
+      const differing = Array.from(new Set(Array.from(new Set([...a.keys(), ...b.keys()])).filter((k) => a.get(k) !== b.get(k))
+        .map((k) => k.slice(k.indexOf(':') + 1)).concat(awaiting))).sort();
+      return differing.length ? [{ members: differing, how: 'chimney-top choice changed on page 2', ct: true }] : [];
+    }
+
+    // FRAME AP-03 r1 (M5 / P-A, Owner decision D-AP03-4) — page 2's whole workbench against the confirmed scope, through
+    // claim_codec.workbenchMatchesConfirmed: the SAME comparison Save claim makes (snapshotMatchesSelection), plus an
+    // unfinished hand item. Any difference holds the report: no frame, no Print, no Save HTML, until a successful Continue
+    // carries page 2 forward (after which the two agree and nothing is held). When the codec cannot be read the report is
+    // held (fail closed). Read-only: nothing on either page is changed here.
+    async function workbenchUncarried(claim, snap) {
+      let res = null;
+      try {
+        const codec = await import('./claim_codec.js');
+        res = (typeof codec.workbenchMatchesConfirmed === 'function')
+          ? codec.workbenchMatchesConfirmed(snap, (claim && claim.uiSelection) || null, claim && claim.xmlText) : null;
+      } catch (_e) { res = null; }
+      if (!res || typeof res !== 'object') return [{ members: ['Page 2'], how: 'could not be checked against the confirmed scope', wb: true }];
+      if (res.ok === true) return [];
+      return [{ members: ['Page 2'], how: 'differs from the confirmed scope: ' + String(res.reason || 'a difference'), wb: true }];
+    }
+
+    function linkHoldBox(list) {
+      const uncarried = list.some((g) => g.state === 'uncarried');
+      const box = document.createElement('div');
+      box.id = 'linkReviewHold';
+      box.setAttribute('data-link-review-groups', JSON.stringify(list.map((g) => g.members)));
+      box.setAttribute('data-link-hold-reason', uncarried ? 'uncarried' : (list.some((g) => g.state === 'unverifiable') ? 'unverifiable' : 'review'));
+      const go = document.createElement('a');
+      go.id = 'linkReviewGoBtn';
+      go.className = 'btn';
+      go.href = './page2.html';
+      go.textContent = uncarried ? 'Return to page 2 and press Continue' : 'Review linked items on page 2';
+      box.appendChild(go);
+      return box;
+    }
+
+    function showLinkReviewHold(list) {
+      if (list.some((g) => g.state === 'uncarried')) {
+        const what = list.filter((g) => g.state === 'uncarried').map((g) => `${g.members.join(' + ')} ${g.how}`).join('; ');
+        const pjOnly = list.filter((g) => g.state === 'uncarried').every((g) => g.pj);   // FRAME AP-04b r1b
+        const rcAny = list.some((g) => g.state === 'uncarried' && g.rc);                 // FRAME AP-04b r2
+        const rcOnly = rcAny && list.filter((g) => g.state === 'uncarried').every((g) => g.rc);
+        const ctAny = list.some((g) => g.state === 'uncarried' && g.ct);                 // FRAME AP-04c r1
+        const ctOnly = ctAny && list.filter((g) => g.state === 'uncarried').every((g) => g.ct);
+        const wbAny = list.some((g) => g.state === 'uncarried' && g.wb);                 // FRAME AP-03 r1 (P-A)
+        showError(wbAny
+          ? 'Report on hold — Page 2 has changes that have not been carried forward; return and press Continue. ('
+            + what + '.) Until then this report would show the scope as it was last confirmed, so nothing is printed or '
+            + 'saved.'
+          : ctOnly
+          ? 'Report on hold — Page 2 has chimney-top changes that have not been carried forward; return and press '
+            + 'Continue. (' + what + '.) Until then this report would show the chimney-top parts as they were last '
+            + 'confirmed, so nothing is printed or saved.'
+          : (rcAny || ctAny)
+          ? (rcOnly
+            ? 'Report on hold — Page 2 has rain-cap changes that have not been carried forward; return and press '
+              + 'Continue. (' + what + '.) Until then this report would show the rain caps as they were last confirmed, '
+              + 'so nothing is printed or saved.'
+            : 'Report on hold — Page 2 has changes that have not been carried forward; return and press Continue. ('
+              + what + '.) Until then this report would show the scope as it was last confirmed, so nothing is printed '
+              + 'or saved, and nothing is linked or unlinked here.')
+          : pjOnly
+          ? 'Report on hold — Page 2 has pipe-jack changes that have not been carried forward; return and press '
+            + 'Continue. (' + what + '.) Until then this report would compare the pipe jacks as they were last '
+            + 'confirmed, under a carrier size verified for them, so nothing is printed or saved.'
+          : 'Report on hold — Page 2 has link changes that have not been carried forward; return and press '
+          + 'Continue. (' + what + '.) Until then this report would bill the links as they were last confirmed, so '
+          + 'nothing is printed or saved, and nothing is linked or unlinked here.');
+      } else {
+        const what = list.map((g) => g.state === 'unverifiable'
+          ? 'linked items that page 2 has not checked in this session'
+          : `${g.members.join(' + ')} (${g.state === 'invalid' ? 'no longer a valid link'
+              : (g.spanFt == null ? 'distance not measurable' : g.spanFt.toFixed(2) + ' ft apart in plan')})`).join('; ');
+        showError('Report on hold — linked items need your review: ' + what + '. Each is billed as ONE physical item '
+          + 'while linked. Go back to page 2 and either confirm it is still one physical item or Unlink it; the report '
+          + 'is then built as you decide. (Save claim still works and keeps the link exactly as it is.)');
+      }
+      errNotice.appendChild(linkHoldBox(list));
+      activeLinkHold = list;
+      document.body.setAttribute('data-report-hold', 'link-review');   // FRAME MB-01d K9 r1b: the named hold
+      backBtn.setAttribute('href', './page2.html');
+      reportHtml = '';                        // nothing earlier survives to be printed or saved
+      builtBasis = null;
+      printBtn.disabled = true;               // nothing to print or save until the user has decided
+      downloadBtn.disabled = true;
+      frame.style.display = 'none';
+      if (frame.srcdoc) frame.srcdoc = '';
+    }
+
+    function clearLinkReviewHold() {
+      if (!activeLinkHold) return;
+      activeLinkHold = null;
+      errNotice.textContent = '';
+      errNotice.classList.remove('show');
+      loadingBox.textContent = 'Building the report from your confirmed scope…';
+    }
+
+    // What the shown report was built from. Print and Save HTML compare it with the session at the moment of the click,
+    // so a page 4 restored by the browser (back/forward cache) can never emit a report of an older confirmed scope.
+    let builtBasis = null;
+    function reportBasis() {
+      try {
+        return ['claimState', 'carrierConfirmation', 'projectConfig']
+          .map((k) => String(sessionStorage.getItem('woodShakeWorkbench.' + k))).join('\u0001');
+      } catch (_e) { return null; }
+    }
+
+    // FRAME MB-01d K9 r1b (QAB-E4-F01) — ONE INVALIDATION PATH. Every state in which the shown report is not the current,
+    // re-checked report for the confirmed scope goes through here, SYNCHRONOUSLY: the report text, its basis, the frame (and
+    // what it would print), the exports and the obsolete status line are all cleared together, and the page carries a named
+    // hold (body[data-report-hold]). The generation counter retires every build already in flight, so an earlier build that
+    // completes later can never publish its report again. Authoring (photos, captions, order, attachments, live/manual mode,
+    // the stale-preview note) and Save claim are untouched: they are the user's work, not the report.
+    let reportGen = 0;
+    function invalidateReport(reason, leaving) {
+      reportGen += 1;
+      reportHtml = '';
+      builtBasis = null;
+      printBtn.disabled = true;
+      downloadBtn.disabled = true;
+      frame.style.display = 'none';
+      frame.style.height = '';
+      // Leaving the page (pagehide) the frame is hidden but not navigated: navigating it while the browser keeps the page would
+      // evict the page from the back/forward cache. The restore (pageshow) clears it, synchronously, before anything can print.
+      if (frame.srcdoc && !leaving) frame.srcdoc = '';
+      loadingBox.style.display = '';
+      warnNotice.textContent = '';
+      warnNotice.classList.remove('show');
+      document.body.setAttribute('data-report-state', 'hold');
+      document.body.setAttribute('data-report-hold', reason || 'invalidated');
+    }
+
+    // A RESTORED or re-checked page 4 waits on its rebuild under this named hold (the rebuild then shows the report again, or
+    // the specific hold that applies — declaration changed, links to review, changes not carried forward).
+    function holdForRecheck(reason, leaving) {
+      invalidateReport(reason, leaving);
+      loadingBox.textContent = 'Re-checking the report against your current confirmed scope…';
+      modePill.textContent = 'on hold';
+      statusText.textContent = 'Report on hold while it is rebuilt from your current confirmed scope — nothing can be printed or '
+        + 'saved until it is.';
+    }
+
     function showError(msg) {
+      invalidateReport('error');                    // FRAME MB-01d K9 r1b: an error never leaves an earlier report behind it
       errNotice.textContent = msg;
       errNotice.classList.add('show');
       loadingBox.textContent = 'No report.';
       modePill.textContent = 'error';
       statusText.textContent = '';
+    }
+
+    // Is the shown report exactly the current, re-checked one? (Synchronous: used by the print / hide guards below.)
+    function reportCurrentNow() {
+      return sessionIsCurrent() && Boolean(reportHtml) && builtBasis !== null && reportBasis() === builtBasis && !activeLinkHold
+        && !recheckRunning && document.body.getAttribute('data-report-state') === 'ready';
     }
 
     // ===================== PAGE 4 IS THE AUTHORING SURFACE =====================
@@ -237,16 +904,33 @@
     function loadEvidence() {
       try {
         const raw = sessionStorage.getItem(EVIDENCE_KEY);
+        evidenceRaw = raw;                                    // FRAME IMPFIX4
         const saved = raw ? JSON.parse(raw) : null;
         if (!saved) return;
         if (Array.isArray(saved.photos)) evidence.photos = saved.photos;
         if (Array.isArray(saved.attachments) && saved.attachments.length) evidence.attachments = saved.attachments;
       } catch (_e) { /* keep the defaults */ }
+      finally { committed = evidenceCopy(); }                // FRAME IMPFIX5
+    }
+
+    // FRAME IMPFIX5: the evidence as it was last stored (or first read). Every edit is stored at once or undone at once, so what is on
+    // screen, what is stored and what a report or a saved claim uses are the same. The same photo and attachment objects are kept,
+    // so an image still being read finds its own photo after an undo.
+    let committed = null;
+    let evidenceRev = 0;                                      // counts stored edits: a report built before one is behind it
+    function evidenceCopy() {
+      const copy = (list) => list.map((o) => [o, { ...o }]);
+      return { photos: copy(evidence.photos), attachments: copy(evidence.attachments) };
+    }
+    function undoLastEdit() {
+      const back = (list) => list.map(([o, was]) => { for (const k of Object.keys(o)) delete o[k]; return Object.assign(o, was); });
+      evidence.photos = back(committed.photos);
+      evidence.attachments = back(committed.attachments);
     }
 
     // sessionStorage has a hard quota (~5-10 MB) and raw phone photos will blow straight through it.
-    // Photos are downscaled BEFORE they are stored; if the quota still bites, say so plainly and drop
-    // the photo that would not fit — never crash the app and never lose the report.
+    // Photos are downscaled BEFORE they are stored; if the quota still bites, say so plainly and undo
+    // only the edit that would not fit (FRAME IMPFIX5) — never crash the app and never lose the report.
     // Debounced so typing a caption does not re-run the engine on every keystroke, but the report
     // can never be out of step with the evidence panel for more than a moment.
     let _renderTimer = null;
@@ -261,6 +945,7 @@
     // never rebuilds while you work — it marks the report STALE and waits for "Update now" (or a print/save,
     // which rebuilds first — see below). This is the whole fix: authoring edits stop rebuilding unasked.
     function onEdit(delay) {
+      if (pageClosed) return;                                 // FRAME IMPFIX4
       if (liveMode) { scheduleRerender(delay); }
       else { markStale(); }
     }
@@ -293,19 +978,37 @@
       if (liveMode && reportStale) buildReport();     // entering Live brings the preview current at once (as page 2 does)
     }
 
-    function saveEvidence() {
-      const warn = document.getElementById('photoWarn');
+    // FRAME IMPFIX4: the ONLY writer of the evidence. The session is checked in the same step as the write. IMPFIX5: there is no retry.
+    // -> false when this page is out of date (it is then closed and nothing was written). Throws when the browser refuses the write.
+    function writeEvidence() {
+      if (!pageUsable()) return false;
+      const raw = JSON.stringify(evidence);
+      sessionStorage.setItem(EVIDENCE_KEY, raw);
+      evidenceRaw = raw;
+      committed = evidenceCopy();
+      evidenceRev += 1;
+      return true;
+    }
+
+    // FRAME IMPFIX5: store the edit just made, or undo exactly that edit. A refused write leaves the stored copy as it was, so nothing
+    // is deleted, shortened or stored in its place. what: 'photo' | 'image' | 'caption' | 'photos' | 'attachment'.
+    // -> true when stored. false: the edit is undone (or the page closed), and the caller redraws and rebuilds nothing.
+    const UNSAVED_EDIT = { photo: 'That photo was not added', image: 'That image was not attached', caption: 'That caption change was not saved',
+                           photos: 'That change to the photos was not saved', attachment: 'That attachment change was not saved' };
+    function saveEvidence(what) {
+      const warns = [document.getElementById('photoWarn'), document.getElementById('attachWarn')];
       try {
-        sessionStorage.setItem(EVIDENCE_KEY, JSON.stringify(evidence));
-        warn.classList.remove('show');
+        if (!writeEvidence()) return false;
+        for (const w of warns) { w.textContent = ''; w.classList.remove('show'); }
         return true;
       } catch (err) {
-        if (evidence.photos.length) evidence.photos.pop();       // undo the one that overflowed
-        try { sessionStorage.setItem(EVIDENCE_KEY, JSON.stringify(evidence)); } catch (_e) {}
-        warn.textContent = 'That photo could not be stored — this browser\u2019s storage is full. '
-          + 'Remove a photo and try again; your report is safe.';
+        if (!pageUsable()) return false;                      // out of date, or the stored copy is no longer the one this page knows
+        undoLastEdit();
+        const full = Boolean(err) && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED' || err.code === 22);
+        const warn = warns[what === 'attachment' ? 1 : 0];
+        warn.textContent = UNSAVED_EDIT[what] + (full ? ', because this browser\u2019s storage is full. ' : ', because this browser refused to store it. ')
+          + 'Everything saved before it is unchanged. ' + (full ? 'To make room, remove a photo you do not need, then try again.' : 'Try again.');
         warn.classList.add('show');
-        renderPhotos();
         return false;
       }
     }
@@ -353,9 +1056,10 @@
       const moved = evidence.photos[i];
       evidence.photos[i] = evidence.photos[j];
       evidence.photos[j] = moved;                 // caption, image and pending re-attach state move with it
-      saveEvidence();
+      const saved = saveEvidence('photos');
       renderPhotos();
       window.scrollTo(x, y);
+      if (!saved) return;                          // FRAME IMPFIX5: undone, so the report has nothing new to follow
       _pendingScroll = { x, y };                   // held across the async report resize (see frame load)
       onEdit(0);                         // §6 follows the new order with no "Update now" click
     }
@@ -397,12 +1101,17 @@
           const file = (ev.target.files || [])[0];
           ev.target.value = '';
           if (!file) return;
+          const photo = evidence.photos[idx];               // FRAME IMPFIX4: this photo, even if the list is reordered meanwhile
           try {
             const src = await downscaleImage(file);
-            evidence.photos[idx].src = src;                 // caption + order preserved; only bytes restored
-            if (!evidence.photos[idx].name) evidence.photos[idx].name = String(file.name || '');
-            saveEvidence(); renderPhotos(); onEdit(0);
+            if (!pageUsable() || !evidence.photos.includes(photo)) return;      // another claim now, or removed while it was read
+            photo.src = src;                                // caption + order preserved; only bytes restored
+            if (!photo.name) photo.name = String(file.name || '');
+            const saved = saveEvidence('image');
+            renderPhotos();
+            if (saved) onEdit(0);
           } catch (err) {
+            if (!pageUsable()) return;
             const warn = document.getElementById('photoWarn');
             warn.textContent = err && err.message ? err.message : 'That image could not be added.';
             warn.classList.add('show');
@@ -411,15 +1120,18 @@
       });
       host.querySelectorAll('input[data-i]').forEach((el) => {
         el.addEventListener('input', () => {
-          evidence.photos[Number(el.dataset.i)].caption = el.value;
-          saveEvidence();                       // persists immediately; focus is never touched
-          onEdit(700);                // the report follows the caption, automatically
+          const photo = evidence.photos[Number(el.dataset.i)];
+          photo.caption = el.value;
+          if (saveEvidence('caption')) onEdit(700);           // persists immediately; focus is never touched; the report follows
+          else if (!pageClosed) el.value = photo.caption || '';        // FRAME IMPFIX5: the field shows what is stored
         });
       });
       host.querySelectorAll('button[data-remove]').forEach((b) => {
         b.addEventListener('click', () => {
           evidence.photos.splice(Number(b.dataset.remove), 1);
-          saveEvidence(); renderPhotos(); onEdit(0);
+          const saved = saveEvidence('photos');
+          renderPhotos();
+          if (saved) onEdit(0);
         });
       });
       host.querySelectorAll('button[data-up]').forEach((b) => {
@@ -440,20 +1152,26 @@
         </div>`).join('');
       host.querySelectorAll('input[data-a]').forEach((el) => {
         el.addEventListener('input', () => {
-          evidence.attachments[Number(el.dataset.a)].label = el.value;
-          saveEvidence(); onEdit(700);
+          const item = evidence.attachments[Number(el.dataset.a)];
+          item.label = el.value;
+          if (saveEvidence('attachment')) onEdit(700);
+          else if (!pageClosed) el.value = item.label || '';
         });
       });
       host.querySelectorAll('input[data-inc]').forEach((el) => {
         el.addEventListener('change', () => {
-          evidence.attachments[Number(el.dataset.inc)].included = el.checked;
-          saveEvidence(); onEdit(0);
+          const item = evidence.attachments[Number(el.dataset.inc)];
+          item.included = el.checked;
+          if (saveEvidence('attachment')) onEdit(0);
+          else if (!pageClosed) el.checked = Boolean(item.included);
         });
       });
       host.querySelectorAll('button[data-del]').forEach((b) => {
         b.addEventListener('click', () => {
           evidence.attachments.splice(Number(b.dataset.del), 1);
-          saveEvidence(); renderAttachments(); onEdit(0);
+          const saved = saveEvidence('attachment');
+          renderAttachments();
+          if (saved) onEdit(0);
         });
       });
     }
@@ -464,25 +1182,32 @@
     document.getElementById('photoInput').addEventListener('change', async (ev) => {
       const files = Array.from(ev.target.files || []);
       ev.target.value = '';                                   // allow re-picking the same file
+      let added = 0;
       for (const file of files) {
         try {
           const src = await downscaleImage(file);
+          if (!pageUsable()) return;                          // FRAME IMPFIX4: the claim changed while the image was read
           evidence.photos.push({ id: 'p' + Date.now() + '_' + evidence.photos.length, src,
                                  name: String(file.name || ''), caption: '' });
-          if (!saveEvidence()) break;                         // quota hit — stop, message already shown
+          if (!saveEvidence('photo')) break;                  // not stored: only this photo is undone; the message is shown
+          added += 1;
         } catch (err) {
+          if (!pageUsable()) return;
           const warn = document.getElementById('photoWarn');
           warn.textContent = err && err.message ? err.message : 'That image could not be added.';
           warn.classList.add('show');
         }
       }
+      if (pageClosed) return;
       renderPhotos();
-      onEdit(0);            // a photo added is a photo IN the report — no click required
+      if (added) onEdit(0);            // a photo added is a photo IN the report — no click required
     });
 
     document.getElementById('addAttachBtn').addEventListener('click', () => {
       evidence.attachments.push({ label: '', included: true });
-      saveEvidence(); renderAttachments();
+      const saved = saveEvidence('attachment');
+      renderAttachments();
+      if (!saved) return;
       const inputs = document.querySelectorAll('#attachList input[data-a]');
       if (inputs.length) inputs[inputs.length - 1].focus();
     });
@@ -503,19 +1228,29 @@
     function claimFileName() {
       const conf = readJson('woodShakeWorkbench.carrierConfirmation');
       const vci = (conf && conf.vci) || {};
-      const base = (vci.claim_number || vci.insured || 'wood_shake_claim');
-      const slug = String(base).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'wood_shake_claim';
+      const base = (vci.claim_number || vci.insured || 'claim');
+      const slug = String(base).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'claim';
       const day = new Date().toISOString().slice(0, 10);
       return `${slug}_${day}.wsclaim`;
     }
 
     document.getElementById('saveClaimBtn').addEventListener('click', async () => {
+      if (!pageUsable()) return;                     // FRAME IMPFIX4: never another claim's file from this page
       let claimObj;
       try {
         const codec = await import('./claim_codec.js');
+        if (!pageUsable()) return;
         claimObj = codec.encodeClaim(sessionStorage);
       } catch (e) {
-        showError(e && e.message ? e.message : 'The claim could not be saved.');
+        if (!pageUsable()) return;
+        const why = e && e.message ? e.message : 'The claim could not be saved.';
+        if (reportCurrentNow()) {                    // FRAME MB-01d K9 r1b: a refused save leaves a CURRENT report as it is
+          errNotice.textContent = why;
+          errNotice.classList.add('show');
+        } else {
+          showError(why);                            // ... and never leaves an obsolete one behind the notice
+        }
+        if (activeLinkHold) errNotice.appendChild(linkHoldBox(activeLinkHold));   // AP-01b r5: keep the way back
         return;
       }
       const blob = new Blob([JSON.stringify(claimObj, null, 2)], { type: 'application/json' });
@@ -552,7 +1287,15 @@
       box.classList.add('show');
     }
 
+    // FRAME IMPFIX6 (R07): the confirmed state (reportBasis) for which the user chose, after the notice, a required-scope report beside an
+    // estimate that could not be compared. This page's memory only: it is not saved, and any change of the claim asks again.
+    let requiredOnlyFor = null;
+
     async function buildReport() {
+      if (!pageUsable()) return;                   // FRAME IMPFIX4: checked again after every wait below (live)
+      const gen = ++reportGen;                     // FRAME MB-01d K9 r1b: this build; any later build or invalidation retires it
+      const live = () => gen === reportGen && pageUsable();
+      const basis = reportBasis();                 // AP-01b r5: what this build is built from (see ensureFreshForEmit)
       const claim = readJson('woodShakeWorkbench.claimState');
       if (!claim || !claim.xmlText || !claim.uiSelection) {
         showError('No confirmed scope found in this session. Start from Page 1 and confirm a selection on Page 2.');
@@ -574,6 +1317,15 @@
           backBtn.setAttribute('href', './page2.html');
           return;
         }
+      }
+
+      // AP-01b r4/r5: a billed link that needs the user's review, or link changes page 2 has not carried forward,
+      // hold the report (see linkReviewHolds).
+      {
+        const holds = await linkReviewHolds(claim);
+        if (!live()) return;                       // FRAME MB-01d K9 r1b: retired while waiting — a later build decides
+        if (holds.length) { showLinkReviewHold(holds); return; }
+        clearLinkReviewHold();
       }
 
       // Carrier-absent path: page 2 routes straight here when no estimate was attached, so there is
@@ -605,24 +1357,114 @@
       // (iii) an estimate was attached but nothing could be read from it, and no lines were entered to
       // make up for it. The tool does not know what the carrier wrote, so it MUST NOT assert they scoped
       // nothing — BLOCK with a clear message instead of emitting a report that claims they scoped zero.
-      if (estimateAttached && parseStatus === 'TEXT_LAYER_ABSENT' && carrierLineCount === 0) {
-        showError('The attached estimate could not be read \u2014 it looks like a scan or has no text layer \u2014 '
-          + 'and no carrier lines were entered. The report cannot say what the carrier did or did not scope, so '
-          + 'it will not be written. Go back and either re-attach a text-based PDF, type the carrier lines in by '
-          + 'hand, or \u2014 only if there is genuinely no carrier estimate \u2014 start without one for a '
-          + 'repair-scope report.');
+      // FRAME IMPFIX6 (R07): the required scope and the photos do not depend on that estimate, so they are not lost with it. The user is told
+      // what could not be read and can then choose the required scope alone; the report says an estimate was supplied and not compared.
+      // The same holds when text was read but no line was found, and when every line was deleted: neither is "no estimate". Every other
+      // check below, the export review and the language check still apply.
+      // FRAME IMPFIX7 (Q-01): nor is it a review when no line of the estimate was read and every line typed in was set aside.
+      const toCompare = rows.filter((r) => r && r.disposition !== 'OUTSIDE_ANALYSIS' && r.disposition !== 'REVIEWED_NO_APPLICABLE_ROOFING').length;
+      const nothingRead = mode === 'comparison' && !toCompare && Boolean(confirmation.reading) && confirmation.reading.lines === 0;
+      const notCompared = !(estimateAttached && (carrierLineCount === 0 || nothingRead)) ? null
+        : !nothingRead && Number(confirmation.droppedLines || 0) > 0 ? 'LINES_REMOVED' : parseStatus === 'TEXT_LAYER_ABSENT' ? 'NO_TEXT' : 'NO_LINES';
+      if (notCompared && requiredOnlyFor !== basis) {
+        const file = ((readJson('woodShakeWorkbench.page2Payload') || {}).estimate || {}).name;
+        showError('The attached estimate' + (file ? ' (' + file + ')' : '') + { NO_TEXT: ' has no text this page can read. It looks like a scan or an image. ',
+          NO_LINES: ' was opened, but no line items could be read from it. ', LINES_REMOVED: ' was read, but every line was deleted from the list. ' }[notCompared]
+          + 'Nothing can be compared, and nothing is concluded about it. To compare it, go back and attach a text-based file or type the '
+          + 'carrier lines in. Or build the required scope and photos now: the report will say that an estimate was supplied and not compared. ');
+        const go = document.createElement('button');
+        go.type = 'button'; go.className = 'btn'; go.id = 'requiredOnlyBtn'; go.textContent = 'Build the required scope without a comparison';
+        go.addEventListener('click', () => {
+          if (!pageUsable() || reportBasis() !== basis) return;
+          requiredOnlyFor = basis;
+          buildReport();
+        });
+        errNotice.appendChild(go);
         backBtn.setAttribute('href', './page3.html');
         return;
       }
 
       // (i) repair-scope vs (ii) comparison — decided by the carried mode, the single authority. A
       // pre-v87 claim has no stored mode; fall back to the old row-count behaviour so it still renders.
-      const comparisonIntended = (mode === 'comparison') || (mode == null && rows.length > 0);
+      // FRAME IMPFIX5 (F05): 'reviewed-outside' = every line of a supplied estimate was reviewed and none applies. The engine is told so
+      // by page 3's own review row; the codec says whether that record holds. No line to compare WITHOUT that record is not a finding:
+      // an earlier save, or anything else, goes back to page 3 and is never reported as "every item missing".
+      let reviewedOutside = false;
+      if (mode === 'reviewed-outside') {
+        // FRAME IMPFIX6: and made on THIS measurement, by the project's own identity of it
+        const record = ((claim.uiSelection.project_config || {}).source || {}).record_id;
+        try {
+          const codec = await import('./claim_codec.js');
+          reviewedOutside = codec.estimateReviewStands(confirmation) === true                    // FRAME IMPFIX7 (Q-01): and on evidence
+            && codec.estimateReviewBound(confirmation, record) === true;
+        } catch (_e) { reviewedOutside = false; }
+        if (!live()) return;
+      }
+      if (!reviewedOutside && !toCompare && (mode === 'reviewed-outside' || mode === 'comparison' || (mode == null && rows.length > 0))) {
+        showError('No carrier line is set to be compared, and this claim holds no completed review saying that none applies to this '
+          + 'repair. Nothing is concluded about the estimate. Go back to the carrier estimate page, check every line, and press Continue.');
+        backBtn.setAttribute('href', './page3.html');
+        return;
+      }
+      // FRAME IMPFIX9: lines confirmed before each kept its own place in the estimate may be counted twice, merged or missing. Page 3 reads the
+      // estimate again and matches them; nothing is compared until then.
+      if (toCompare && !notCompared) {
+        let current = false;
+        try { current = (await import('./claim_codec.js')).estimateRowsCurrent(confirmation) === true; } catch (_e) { current = false; }
+        if (!live()) return;
+        if (!current) {
+          showError('These carrier lines were confirmed before FRAME showed every line for a decision: some could be repeated, or set aside as '
+            + 'sample text. Go back to the carrier estimate page. It reads the estimate again, keeps your choices for the lines it can match and shows any that need a decision. '
+            + 'Then press Continue.');
+          backBtn.setAttribute('href', './page3.html');
+          return;
+        }
+      }
+      const comparisonIntended = reviewedOutside || Boolean(notCompared) || (mode === 'comparison') || (mode == null && rows.length > 0);
+
+      // FRAME IMPFIX1: the carrier page must have been confirmed for THIS measurement. A confirmation made for another roof is
+      // never reported, even when the two roofs use the same building ids.
+      {
+        let current = null;
+        try { current = (await import('./claim_codec.js')).roofKeyOf(claim.xmlText); } catch (_e) { current = null; }
+        if (!live()) return;
+        const other = confirmation.roofReview === true || (typeof confirmation.roofKey === 'string' && confirmation.roofKey !== current);
+        if (other) {
+          showError(current === null
+            ? 'The page could not check which roof the carrier lines were confirmed for. Reload the page.'
+            : 'The roof measurement was replaced after the carrier lines and claim details were confirmed. Go back to the carrier '
+              + 'estimate page, check them for this roof, and press Continue.');
+          backBtn.setAttribute('href', './page3.html');
+          return;
+        }
+      }
+
+      // FRAME IMPFIX7 (M3): lines are compared, but the supplied estimate may hold more than was read or listed. The engine is told why, in one
+      // record beside the lines; the report states the limit and draws no conclusion from what is not listed.
+      let readLimit = null;
+      if (toCompare && comparisonIntended && !notCompared) {
+        try { readLimit = (await import('./claim_codec.js')).estimateReadLimit(confirmation); }
+        catch (_e) { readLimit = estimateAttached ? 'NOT_RECORDED' : null; }
+        if (!live()) return;
+      }
 
       try {
         await ready();
+        if (!live()) return;                       // FRAME MB-01d K9 r1b
         statusText.textContent = 'Running the scope comparison and building the report…';
-        const result = await buildModule3Report(claim.xmlText, claim.uiSelection, rows, vci, {
+        const builtRev = evidenceRev;                // FRAME IMPFIX5: the evidence handed over in this same step
+        // FRAME IMPFIX21: beside each row from the estimate, the quantity and unit of its own estimate line(s), by their recorded references, so a
+        // corrected figure is not given as the estimate's. For this report only: nothing is saved, and a row without one clear record goes as it is.
+        const reads = (Array.isArray(confirmation.displayRows) ? confirmation.displayRows : [])
+          .flatMap((r) => (r && Array.isArray(r.source) ? r.source : [])).filter((x) => x && x.id);
+        const readById = new Map(reads.filter((x) => typeof x.qty === 'number' && Number.isFinite(x.qty) && typeof x.unit === 'string'
+          && reads.filter((y) => String(y.id) === String(x.id)).length === 1).map((x) => [String(x.id), { qty: x.qty, unit: x.unit }]));
+        const sentRows = rows.map((r) => (r && r.line_origin === 'ESTIMATE' && Array.isArray(r.source_ids) && r.source_ids.length
+          && r.source_ids.every((id) => readById.has(String(id)))
+          ? { ...r, source_read: r.source_ids.map((id) => readById.get(String(id))) } : r));
+        const result = await buildModule3Report(claim.xmlText, claim.uiSelection,
+          notCompared ? [{ disposition: 'ESTIMATE_NOT_COMPARED', reason: notCompared }]
+            : readLimit ? sentRows.concat([{ disposition: 'ESTIMATE_READ_LIMIT', reason: readLimit }]) : sentRows, vci, {
           // The user's own evidence — never a hardcoded list.
           attachments: evidence.attachments
             .filter((a) => a.included && String(a.label || '').trim())
@@ -630,12 +1472,14 @@
           // Only photos whose bytes are present reach §6. A loaded claim's not-yet-re-attached photos
           // are held out here and flagged on screen (never in the report) so §6 is never silently wrong.
           photos: evidence.photos.filter((p) => p.src).map((p) => ({ src: p.src, caption: String(p.caption || '') })),
-          reference_tags: ['CSSB', 'IRC R905.8'],
-          claim_name: 'Wood Shake Repair' + (vci.insured ? ' — ' + vci.insured : ''),
+          // FRAME IMPFIX26: the report names itself from its required scope, and each package supplies its own references. This page adds
+          // only whose claim it is, which the document and print title carry after that name, as before.
+          claim_name: vci.insured || '',
           // v87: carry page 3's mode so the engine builds a COMPARISON even when there are no in-scope
           // roof rows (every required item missing) — the strongest case, not a repair-scope degrade.
           comparison_intended: comparisonIntended
         });
+        if (!live()) return;                       // FRAME MB-01d K9 r1b: an earlier build completing late never republishes
 
         // FRAME ARC-06a — the engine refused to export an UNRESOLVED roof-system scope (an event the facet's own
         // package refused, or a held mixed-roof operation). Its own message names every item; nothing is rendered.
@@ -653,36 +1497,108 @@
           downloadBtn.disabled = true;
           return;
         }
-        modePill.textContent = result.mode === 'COMPARISON' ? 'Comparison' : 'Required scope only';
+        // FRAME IMPFIX1: an estimate that could not be compared is not "no estimate". The report carries the same reason.
+        const withheld = {
+          CARRIER_NEEDS_STRUCTURE_MAPPING: 'Comparison withheld: one or more carrier lines are not confirmed to a measured '
+            + 'building. Go back to the carrier estimate page, confirm the building of each in-scope line (or mark lines for a structure '
+            + 'that was not measured as outside this analysis), and press Continue.',
+          CARRIER_NEEDS_ESTIMATE_SELECTION: 'Comparison withheld: the carrier lines come from more than one named estimate. Go '
+            + 'back to the carrier estimate page, keep the lines of one estimate, and press Continue.'
+        }[result.status];
+        // FRAME IMPFIX5 (F05): the report itself says when it states no comparison (module3_report_renderer._required_scope_alone)
+        const alone = (/ data-no-comparison='(reviewed|elsewhere|not-compared|empty-scope|scope-unknown|scope-building-unknown)'/.exec(result.html || '') || [])[1] || null;
+        modePill.textContent = alone ? ({ 'not-compared': 'Estimate not compared', 'empty-scope': 'No repair work selected',     // FRAME IMPFIX11
+            'scope-unknown': 'Not compared', 'scope-building-unknown': 'Not compared' }[alone] || 'Required scope only')
+          : result.mode === 'COMPARISON' ? 'Comparison' : (withheld ? 'Comparison withheld' : 'Required scope only');
         const bits = [];
-        if (result.mode === 'COMPARISON') {
-          const divergent = (result.lines || []).filter(l => l.operation_match === false).length;
-          bits.push((result.lines || []).length + ' compared lines');
+        if (alone === 'reviewed') {
+          bits.push('The estimate was reviewed and no line applies to this roof repair — required scope only, no comparison.');
+        } else if (alone === 'not-compared') {
+          bits.push('The supplied estimate was not compared — required scope only, as you chose. The report says so.');
+        } else if (alone === 'elsewhere') {
+          bits.push('No carrier line is confirmed for the buildings in this repair scope — required scope only, no comparison.');
+        } else if (alone) {                          // FRAME IMPFIX11: about the repair scope, not the estimate; nothing is counted
+          bits.push({ 'empty-scope': 'No repair work is selected, so there is no selected repair work to compare with the carrier lines',
+            'scope-unknown': 'This repair scope lists no required item, and it is not recorded whether any repair work was selected. No comparison is made',
+            'scope-building-unknown': 'It is not recorded which measured building this repair scope is for. No comparison is made' }[alone]);
+          if (rows.some((r) => r && r.contribution_hold)) bits.push('at least one carrier line is still held for a decision');
+          if (readLimit) bits.push('the estimate may hold lines that are not listed');
+          bits.push('nothing is concluded about the carrier estimate');
+        } else if (result.mode === 'COMPARISON') {
+          // FRAME IMPFIX1: on a multi-building scope each row is counted from its buildings' own results, never a combined one
+          const listed = (result.lines || []).flatMap(l => (Array.isArray(l.building_results) && l.building_results.length)
+            ? l.building_results : [l]);
+          const divergent = listed.filter(l => l.operation_match === false).length;
+          // FRAME RB2: agreement = quantity AND work; a quantity match with no work comparison is counted apart
+          const agreed = listed.filter(l => l.state === 'MATCHED' && l.operation_match === true).length;
+          // FRAME IMPFIX16: replacement compared, a separate removal line not settled: neither an agreement nor "work not compared"
+          const qualified = listed.filter(l => l.removal_qualified === true).length;
+          const quantityOnly = listed.filter(l => l.state === 'MATCHED' && l.operation_match == null && l.removal_qualified !== true).length;
+          const notCompared = listed.filter(l => ['QUANTITY_DIFFERENCE', 'OPERATION_SPLIT'].includes(l.state)
+            && l.operation_match == null && l.removal_qualified !== true).length;
+          bits.push(listed.length + ' lines listed');
+          if (agreed) bits.push(agreed + ' in agreement');
+          if (qualified) bits.push(qualified + ' with replacement compared and a separate removal line not settled');
+          if (quantityOnly) bits.push(quantityOnly + ' matched on quantity only (work not compared)');
+          if (notCompared) bits.push(notCompared + ' more with work not compared');
           if (divergent) bits.push(divergent + ' with an operation difference');
+          // FRAME IMPFIX9 / IMPFIX21: counted like the lines listed: one per building where the row has buildings, else the row itself
+          const held = listed.filter(l => l.held === true || (Array.isArray(l.hold_reasons) && l.hold_reasons.length > 0)).length;
+          if (held) bits.push(held + (held === 1 ? ' item row' : ' item rows') + ' held and not compared (counted per building); the report says why '
+            + 'and lists each held carrier line once');                                              // FRAME IMPFIX23
+          if (readLimit) bits.push('the estimate may hold lines that are not listed; the report says so and concludes nothing about them');   // FRAME IMPFIX7
+        } else if (withheld) {
+          bits.push(withheld);
+          const heads = result.status !== 'CARRIER_NEEDS_STRUCTURE_MAPPING' ? [] : Array.from(new Set(rows
+            .filter((r) => r && r.structure_basis !== 'USER' && r.disposition !== 'OUTSIDE_ANALYSIS')
+            .map((r) => String(r.source_structure || (r.structure_id && r.structure_id !== 'roof' ? r.structure_id : '')))
+            .filter(Boolean)));
+          if (heads.length) bits.push('Check: ' + heads.join(', '));      // shown as text only (textContent below)
+        } else if (comparisonIntended) {
+          bits.push('The comparison was not produced — required scope only, no comparison sections.');
+        } else if (estimateAttached) {
+          bits.push('Required scope only, as chosen on the carrier estimate page — no comparison sections.');
         } else {
           bits.push('No carrier estimate — required scope only, no comparison sections.');
         }
         statusText.textContent = bits.join(' · ');
 
-        if (result.language_gate_hard && result.language_gate_hard.length) {
-          warnNotice.textContent = 'The language guard blocked export: '
-            + result.language_gate_hard.map(h => h.term || h).join(', ');
-          warnNotice.classList.add('show');
-        }
+        const showGate = () => {                   // FRAME MB-01d K9 r1b: shown after any invalidation, so it is never lost
+          if (result.language_gate_hard && result.language_gate_hard.length) {
+            warnNotice.textContent = 'The language guard blocked export: '
+              + result.language_gate_hard.map(h => h.term || h).join(', ');
+            warnNotice.classList.add('show');
+          }
+        };
+        showGate();
         if (!result.exported || !result.html) {
           showError('The engine did not export a report (language gate or render gate). Nothing is shown rather than showing something unverified.');
+          showGate();
           return;
         }
 
+        if (basis !== reportBasis()) {             // FRAME MB-01d K9 r1b: the session moved during the build — not this report
+          holdForRecheck('basis-moved');
+          buildReport();
+          return;
+        }
+        if (document.body.getAttribute('data-report-state') === 'hold' && !activeLinkHold) {
+          errNotice.textContent = '';               // FRAME MB-01d K9 r1b: the hold this report replaces is over
+          errNotice.classList.remove('show');
+        }
         reportHtml = result.html;
-        reportStale = false;                       // the preview now matches the evidence
+        builtBasis = basis;
+        reportStale = evidenceRev !== builtRev;    // FRAME IMPFIX5: false only when nothing was edited while it was built
         updateModeUi();
         frame.srcdoc = reportHtml;                 // isolate the report's own CSS from this shell
         frame.style.display = 'block';
         loadingBox.style.display = 'none';
-        printBtn.disabled = false;
-        downloadBtn.disabled = false;
+        document.body.setAttribute('data-report-state', 'ready');   // FRAME MB-01d K9 r1b
+        document.body.removeAttribute('data-report-hold');
+        printBtn.disabled = recheckAgain;          // FRAME MB-01d K9 r1b: a re-check already queued keeps exports off
+        downloadBtn.disabled = recheckAgain;
       } catch (err) {
+        if (!live()) return;                       // FRAME MB-01d K9 r1b
         showError('Could not build the report: ' + (err && err.message ? err.message : String(err)));
       }
     }
@@ -706,44 +1622,145 @@
     // iframe to actually show the rebuilt report — then emit. If the rebuild fails, emit NOTHING rather than
     // a stale document. This is the one place the toggle's ergonomics give way to being honest on paper.
     async function ensureFreshForEmit() {
-      if (!reportStale) return true;
+      if (!pageUsable()) return false;               // FRAME IMPFIX4
+      // AP-01b r5: checked at EVERY print and save, not only when this page marked itself stale. A page restored by
+      // the browser (back/forward cache), or one whose session changed under it, may show a report that no longer
+      // matches the confirmed scope (rebuild first), or links page 2 has changed since (hold, emit nothing).
+      if (reportBasis() !== builtBasis) reportStale = true;
+      if (!reportStale) {
+        const holds = await linkReviewHolds(readJson('woodShakeWorkbench.claimState') || {});
+        if (!pageUsable()) return false;             // FRAME IMPFIX4
+        if (holds.length) { showLinkReviewHold(holds); return false; }
+        return true;
+      }
       const loaded = new Promise((res) => frame.addEventListener('load', res, { once: true }));
       await buildReport();
       if (reportStale) return false;                 // build failed — do not emit a stale report
       await Promise.race([loaded, new Promise((r) => setTimeout(r, 2000))]);
-      return true;
+      return pageUsable();                           // FRAME IMPFIX4: nothing waits between here and the print or the file
     }
 
     printBtn.addEventListener('click', async () => {
       if (!(await ensureFreshForEmit())) return;
       if (!reportHtml) return;
+      if (!reportCurrentNow()) return;               // FRAME MB-01d K9 r1b: retired or re-held while waiting — emit nothing
       const win = frame.contentWindow;
       if (win) { win.focus(); win.print(); }         // prints the REPORT, not the page shell
     });
 
+    // FRAME IMPFIX26: the file is named by the report being saved, read from that same text at the click, so it cannot be an earlier scope's name.
+    // The report makes it from the kinds of work alone (no name, address or claim number); anything else falls back to a neutral name.
+    function reportFileName(text) {
+      const meta = new DOMParser().parseFromString(text, 'text/html').querySelector('meta[name="report-file-name"]');
+      const name = (meta && meta.getAttribute('content')) || '';
+      return (/^[a-z0-9_]{1,100}$/.test(name) ? name : 'scope_report') + '.html';
+    }
+
     downloadBtn.addEventListener('click', async () => {
       if (!(await ensureFreshForEmit())) return;
       if (!reportHtml) return;
+      if (!reportCurrentNow()) return;               // FRAME MB-01d K9 r1b: retired or re-held while waiting — emit nothing
       const blob = new Blob([reportHtml], { type: 'text/html' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'wood_shake_repair_report.html';
+      a.download = reportFileName(reportHtml);
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
 
+    // AP-01b r5: a page 4 brought back by the browser's back/forward cache runs no script of its own, so it would show
+    // whatever it showed when the user left. Re-check on that restore — and again when the session the other pages wrote
+    // arrives: page 2 saves its workbench as it is left, and that write can reach a restored page a few milliseconds
+    // AFTER pageshow (measured: ~15-30 ms), so a check made only at pageshow would read the old workbench. Event-driven,
+    // coalesced, no timers and no polling; exports stay off until the last re-check has run its holds. (Print and Save
+    // HTML re-check at the click as well — ensureFreshForEmit.)
+    const LINK_RECHECK_KEYS = new Set(['claimState', 'carrierConfirmation', 'projectConfig', 'page2Restore']
+      .map((k) => 'woodShakeWorkbench.' + k).concat([LINK_ACK_KEY]));
+    let recheckRunning = false;
+    let recheckAgain = false;
+    async function recheckRestoredPage(reason) {
+      // FRAME MB-01d K9 r1b (QAB-E4-F01): the restored / changed page is put on a named hold SYNCHRONOUSLY, before any wait —
+      // the report it showed is cleared, so neither a native print (Ctrl+P) nor an export can reach it; the rebuild below
+      // then shows the current report again or the hold that applies.
+      holdForRecheck(reason || 'recheck');
+      printBtn.disabled = true;
+      downloadBtn.disabled = true;
+      if (recheckRunning) { recheckAgain = true; return; }
+      recheckRunning = true;
+      try {
+        do {
+          recheckAgain = false;
+          printBtn.disabled = true;
+          downloadBtn.disabled = true;
+          await buildReport();
+        } while (recheckAgain);
+      } finally { recheckRunning = false; }
+    }
+    // FRAME IMPFIX4: a page of an earlier claim is cleared and read again from the session, never re-checked with its old evidence. Once
+    // only: a reloaded page reads the session afresh.
+    function reconcileWithSession() {
+      if (pageClosed) return true;
+      if (pageMark === null || sessionIsCurrent()) return false;
+      closePage();
+      window.location.reload();
+      return true;
+    }
+    window.addEventListener('pageshow', (e) => { if (e.persisted && !reconcileWithSession()) recheckRestoredPage(); });
+    window.addEventListener('storage', (e) => {
+      if (e.storageArea === sessionStorage && reconcileWithSession()) return;
+      if (e.storageArea === sessionStorage && (e.key === null || LINK_RECHECK_KEYS.has(e.key))) recheckRestoredPage();
+    });
+    // FRAME MB-01d K9 r1b (QAB-E4-F01) — SYNCHRONOUS GUARDS, no Promise awaited. Leaving the page clears the report before the
+    // browser keeps the page (a restored page can never show the old one); a print of the page itself (Ctrl+P, the browser's
+    // menu) first clears a report that is not the current, re-checked one, and hides a current preview that is behind the
+    // user's own edits (manual mode) for that print only — Print / PDF rebuilds such a preview first.
+    window.addEventListener('pagehide', () => { holdForRecheck('left-page', true); });
+    window.addEventListener('beforeprint', () => {
+      if (!reportCurrentNow()) {
+        if (reportHtml || frame.srcdoc || frame.style.display !== 'none') recheckRestoredPage('print-guard');  // held now,
+        else document.body.setAttribute('data-report-print-hold', 'no-report');                                // rebuilt after
+      } else if (reportStale) {
+        document.body.setAttribute('data-report-print-hold', 'behind-edits');
+      }
+    });
+    window.addEventListener('afterprint', () => { document.body.removeAttribute('data-report-print-hold'); });
+
     liveModeButton.addEventListener('click', () => setLiveMode(true));
     manualModeButton.addEventListener('click', () => setLiveMode(false));
 
+    // FRAME IMPFIX4: the links away from this page (the overlay has its own).
+    for (const el of [backBtn, errNotice]) el.addEventListener('click', (e) => { if (!pageUsable()) e.preventDefault(); });
+
+    // FRAME IMPFIX4: the one reset, in the claim codec. This page is cleared and stops storing before the claim is.
+    document.getElementById('newClaimButton').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      button.disabled = true;
+      let result = '';
+      try {
+        const codec = await import('./claim_codec.js');
+        if (!pageUsable()) return;
+        result = codec.startNewClaim(window, { close: () => closePage('Starting a new claim…') });
+      } catch (_e) {
+        window.alert('Start new claim could not be loaded. Nothing was cleared. Check the connection and try again.');
+      } finally { if (result !== 'started') button.disabled = false; }
+    });
+
     updateModeUi();      // reflect the persisted mode (default: Manual) before the first build
+    if (pageUsable()) {  // FRAME IMPFIX4: false here only when this browser's storage cannot be read
     loadEvidence();      // photos, captions and attachments survive leaving page 4 and coming back
+    // AP-01b r4: a claim just loaded from a file starts with NO distance acknowledgements — every far link it holds
+    // is reviewed once for this load (the one-shot load notice is still present only on the first page-4 visit).
+    try { if (sessionStorage.getItem('woodShakeWorkbench.loadNotice') !== null) sessionStorage.removeItem(LINK_ACK_KEY); }
+    catch (_e) { /* storage unavailable: no acknowledgements exist either */ }
     showClaimLoadNotice();   // version + re-attach banners for a claim just loaded from a file
     renderPhotos();
     renderAttachments();
     buildReport();
+    }
   </script>
 </body>
 </html>

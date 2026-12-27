@@ -28,6 +28,9 @@ import numpy as np
 
 # ONE AUTHORITY, shared with module2_assembly, for "does this appurtenance disturb the field?".
 from shared_category_registry import appurtenance_carves
+from geometry_core import union_increment   # FRAME AP-01b r2 (O1): the scope's own union rule, one authority
+from geometry_core import merged_candidate_is_one_slope   # FRAME WS03j1 (WS-K-08): a plain split merges only where declared
+from notch_candidate_emitter import emit_merged_slope_candidates   # FRAME WS03j1 (WS-K-08): plain splits too
 from shared_category_registry import field_category_ids   # FRAME ARC-04a: shake_EA by declared field covering, no literal
 from candidate_emitters import (
     emit_face_candidates,
@@ -76,6 +79,9 @@ affected_area = _engine.affected_area
 mkframe_pts = _engine.mkframe_pts
 appurtenance_zone_geometry = _engine.appurtenance_zone_geometry   # FRAME v102: the TYPE decides the zone
 appurtenance_zone_holes = _engine.appurtenance_zone_holes         # FRAME v103: a point zone is not carved by its own hole
+declares_net_of_all_openings = _engine.declares_net_of_all_openings   # FRAME WS03d (D2): the package's opening rule
+exact_retained_remainder = _engine.exact_retained_remainder   # FRAME WS03f (IQA5-B1): the exact retained set
+with_exact = _engine.with_exact   # FRAME WS03f (IQA5-B1): a display mask carrying exact geometry
 # FRAME ARC-05a: the installed roof-system packages are registered through the application's ONE composition root
 # (package isolation exception E1 retired). Until ARC-05a this module imported both packages' geometry modules here,
 # only to register them (A11); install_roof_systems() registers exactly those two, in that order, and names no package
@@ -156,7 +162,7 @@ def build_candidate_package(xml_text: str) -> CandidatePackage:
         valleys=emit_valley_candidates(geom),
         penetrations=emit_penetration_candidates(geom),
         transitions=emit_transition_candidates(geom),
-        notches=emit_notch_candidates(geom),
+        notches=emit_merged_slope_candidates(geom),   # FRAME WS03j1 (WS-K-08): plain splits too, as the scope resolves them
     )
 
 
@@ -174,10 +180,21 @@ def _dimensional_pens(polys):
     return [p for p in polys if _polyarea_xy(p) >= _DIM_MIN_SF]
 
 
+def _opening_pens(polys, system_id):
+    """FRAME WS03d (Director v2.406 D2; Formula Spec v3.4 §6 / §7): the holes a facet's affected area is net of. A package that
+    DECLARES it (geometry_core.declares_net_of_all_openings — today wood shake) subtracts EVERY physical opening with area,
+    chimneys, vents and pipes alike, whatever their size, so its line driver and its slope-share numerator are one net
+    figure; every other package keeps the dimensional (>= 0.5 SF) holes it always had."""
+    if declares_net_of_all_openings(system_id):
+        return [p for p in polys if _polyarea_xy(p) > 0.0]
+    return _dimensional_pens(polys)
+
+
 _ONE_SHAKE_SF = 1.0 / 2.25
 
 def _filter_subshake_components(mask, gx, gy, threshold_sf: float = _ONE_SHAKE_SF):
-    """Drop 4-connected mask components smaller than one replaceable shake."""
+    """Drop 4-connected mask components smaller than one replaceable shake. FRAME WS03e (Director v2.408): DISPLAY only — the
+    billed increment is decided on exact components (geometry_core.exact_kept_remainder_area)."""
     src = np.asarray(mask, dtype=bool)
     out = np.zeros_like(src, dtype=bool)
     if src.size == 0 or len(gx) < 2 or len(gy) < 2:
@@ -291,6 +308,20 @@ def run_module1_service(xml_text: str, confirmed_selection: Mapping[str, object]
             "source": "all valley ids validated against emitted valley candidates bordering the confirmed face; area comes from frozen affected_area",
         })
 
+    # FRAME AP-01b r2 (O1): THE DIAGRAM COUNTS OVERLAP ONCE, EXACTLY AS THE SCOPE DOES. Distinct appurtenances whose
+    # zones overlap on one host draw and count the shared cells once: each component carries the part of its zone
+    # not already claimed by an earlier appurtenance on the same host, in the SAME order and under the SAME claim
+    # conditions as module2_assembly (carving, host not replaced), via the SAME geometry_core.union_increment.
+    _appurt_claimed = {}
+    _replaced_appurt_hosts = {str(_confirmed_mapping(_it)["face_id"]) for _it in confirmed_selection.get("replaced_facets", [])}
+
+    def _claim(area, zone, gx, gy, zone_face_id, host, carves):
+        if zone is None or not carves or str(host) in _replaced_appurt_hosts:
+            return area, zone
+        inc, inc_area, _appurt_claimed[str(zone_face_id)] = union_increment(
+            _appurt_claimed.get(str(zone_face_id)), zone, gx, gy, area)
+        return inc_area, inc
+
     for item in confirmed_selection.get("penetration_appurtenance_repairs", []):
         row = _confirmed_mapping(item)
         penetration_id = str(row["penetration_face_id"])
@@ -322,6 +353,7 @@ def run_module1_service(xml_text: str, confirmed_selection: Mapping[str, object]
             components.append(_refused_component(str(row.get("label", f"{host_face_id}:{penetration_id}:appurtenance")),
                                                  host_face_id, _e))
             continue
+        area, _zone = _claim(area, _zone, _gx, _gy, _zone_face_id, host_face_id, appurtenance_carves(row))
         components.append(Module1ComponentResult(
             label=str(row.get("label", f"{host_face_id}:{penetration_id}:appurtenance")),
             affected_SF_raw=float(area),
@@ -350,6 +382,7 @@ def run_module1_service(xml_text: str, confirmed_selection: Mapping[str, object]
         except NotImplementedError as _e:
             components.append(_refused_component(label, host_face_id, _e))
             continue
+        area, _zone = _claim(area, _zone, _gx, _gy, _zone_face_id, host_face_id, appurtenance_carves(row))
         components.append(Module1ComponentResult(
             label=label,
             affected_SF_raw=float(area),
@@ -430,7 +463,7 @@ def run_module1_service(xml_text: str, confirmed_selection: Mapping[str, object]
 
 def _appurtenance_net_affected_area(geom: EagleViewGeometry, host_face_id: str, candidate: Candidate, confirmed_selection: Mapping[str, object]):
     shake_measurements = _facet_geometry_profile(host_face_id, confirmed_selection)   # FRAME ARC-06a (B1)
-    merged_candidate = _merged_candidate_for_member_face(geom, host_face_id)
+    merged_candidate = _merged_candidate_for_member_face(geom, host_face_id, confirmed_selection)
     if merged_candidate is not None:
         return _merged_appurtenance_net_affected_area(geom, merged_candidate, candidate, confirmed_selection)
 
@@ -450,7 +483,7 @@ def _appurtenance_net_affected_area(geom: EagleViewGeometry, host_face_id: str, 
         [],
         appurtenances=[dict(candidate.params["appurtenance_geometry"])],
         facet_system_id=system_for_facet(host_face_id, confirmed_selection or {}),   # FRAME v106.6c
-        penetrations=appurtenance_zone_holes(candidate.params["appurtenance_geometry"], _penetrations_with_user_footprints(geom, confirmed_selection, host_face_id)),  # FRAME v103: a point zone is not carved by its own hole
+        penetrations=appurtenance_zone_holes(candidate.params["appurtenance_geometry"], _penetrations_with_user_footprints(geom, confirmed_selection, host_face_id), system_for_facet(host_face_id, confirmed_selection or {})),  # FRAME v103 / WS03d (D2)
         return_zone=True,
         shake_measurements=shake_measurements,
     )
@@ -464,9 +497,31 @@ def _appurtenance_net_affected_area(geom: EagleViewGeometry, host_face_id: str, 
         shake_measurements=shake_measurements,
     )
     cell = float((gx[1] - gx[0]) * (gy[1] - gy[0]))
-    net_zone = (np.asarray(app_zone, bool) & ~np.asarray(repair_zone, bool))
-    net_zone = _filter_subshake_components(net_zone, gx, gy)
-    return float(net_zone.sum() * cell), net_zone, gx, gy, host_face_id
+    net_raw = (np.asarray(app_zone, bool) & ~np.asarray(repair_zone, bool))
+    net_zone = _filter_subshake_components(net_raw, gx, gy)
+    # FRAME WS03d (Director v2.406 D2/D3): the net AREA is the exact union increment — area(appurtenance U repairs) less
+    # area(repairs), on the same holes. FRAME WS03e (Director v2.408 B1 IQA4-D3a): the sub-shake drop is decided on the EXACT
+    # connected components of that physical remainder (geometry_core.exact_kept_remainder_area: shared positive-length
+    # boundary = connected, exact area >= one shake kept, equality kept); the raster filter above is DISPLAY only and no raster
+    # count or classification reaches the billed figure. The raster formula below stays only for a zone that carries no exact
+    # geometry (a valley package declaring no exact band: none today).
+    _per_u, _union_area, _union_zone, _ugx, _ugy = affected_area(
+        engine_face.facet,
+        repair_events,
+        appurtenances=[dict(candidate.params["appurtenance_geometry"])],
+        facet_system_id=system_for_facet(host_face_id, confirmed_selection or {}),
+        penetrations=_penetrations_with_user_footprints(geom, confirmed_selection, host_face_id),
+        return_zone=True,
+        shake_measurements=shake_measurements,
+    )
+    _ex_u, _ex_r = getattr(_union_zone, "exact", None), getattr(repair_zone, "exact", None)
+    if _ex_u is not None and _ex_r is not None:
+        # FRAME WS03f (Director v2.410 IQA5-B1): the display mask also CARRIES the exact retained set (the kept components,
+        # possibly empty), so the host's later claim (union_increment) owns and bills that set — never the cells.
+        _kept, _marks, _retained = exact_retained_remainder(_ex_u, _ex_r, _ONE_SHAKE_SF)
+        return float(_kept), with_exact(net_zone, _retained), gx, gy, host_face_id
+    _dropped = float(net_raw.sum() - net_zone.sum()) * cell
+    return float(max(float(_union_area) - float(_repair_area) - _dropped, 0.0)), net_zone, gx, gy, host_face_id
 
 
 def _merged_appurtenance_net_affected_area(geom: EagleViewGeometry, notch_candidate: Candidate, appurtenance_candidate: Candidate, confirmed_selection: Mapping[str, object]):
@@ -485,17 +540,24 @@ def _merged_appurtenance_net_affected_area(geom: EagleViewGeometry, notch_candid
         for notch_ids in notch_candidate.params["notch_polygon_point_ids"]
     ]
     pens = []
+    # FRAME WS03j1 (Director v2.427): the openings are chosen exactly as on a single host (_opening_pens on the polygons): a package
+    # that nets EVERY opening (WS03d D2) keeps a point item's own small opening, which the parser's rounded size reports as 0 and
+    # which this filter used to drop (the +0.25 SF of a 0.5 x 0.5 pipe on every merged-slope carve). Other packages: unchanged.
+    _net_all = declares_net_of_all_openings(system_for_facets(notch_candidate.params["member_face_ids"], confirmed_selection or {},
+                                                              "an appurtenance carve on a merged slope"))
     for member_face_id in notch_candidate.params["member_face_ids"]:
         member_face = geom.faces.get(str(member_face_id))
         for child_id in (member_face.children if member_face else []):
             pen_face = geom.penetration_faces.get(child_id)
-            if pen_face is not None and getattr(pen_face, "size", 0) > 0:
+            if pen_face is not None and (getattr(pen_face, "size", 0) > 0 or _net_all):
                 pens.append([tuple(float(v) for v in frame(geom.points[pid])) for pid in geom.ordered_face_point_ids(child_id)])
     pens.extend(_user_footprints_for_merged_members(geom, confirmed_selection, notch_candidate.params["member_face_ids"], frame))
-    holes = _dimensional_pens(pens)
+    _msys = system_for_facets(notch_candidate.params["member_face_ids"], confirmed_selection or {},
+                              "an appurtenance carve on a merged slope")   # FRAME WS03d (D2)
+    holes = _opening_pens(pens, _msys)
     app = _candidate_appurtenance_geometry_in_frame(geom, appurtenance_candidate, frame)
     _per_app, _app_area, app_zone, gx, gy = affected_area(
-        facet, [], notches=notches, appurtenances=[app], penetrations=appurtenance_zone_holes(app, holes), return_zone=True,  # FRAME v103
+        facet, [], notches=notches, appurtenances=[app], penetrations=appurtenance_zone_holes(app, holes, _msys), return_zone=True,  # FRAME v103 / WS03d
         facet_system_id=system_for_facets(notch_candidate.params["member_face_ids"], confirmed_selection or {},
                                           "an appurtenance carve on a merged slope"),   # FRAME v106.6c: a point zone is not carved by its own hole
         shake_measurements=shake_measurements
@@ -503,6 +565,7 @@ def _merged_appurtenance_net_affected_area(geom: EagleViewGeometry, notch_candid
 
     member_set = {str(v) for v in notch_candidate.params.get("member_face_ids", ())}
     repair_masks = []
+    _all_repair_events = []                                         # FRAME WS03d (D2/D3)
     for item in confirmed_selection.get("notch_repairs", ()):
         row = _as_mapping(item)
         if {str(v) for v in row.get("member_face_ids", ())} == member_set:
@@ -513,17 +576,35 @@ def _merged_appurtenance_net_affected_area(geom: EagleViewGeometry, notch_candid
                 shake_measurements=shake_measurements
             )
             repair_masks.append(np.asarray(z_r, bool))
+            _all_repair_events.extend(valley_events)
     if not repair_masks:
         return float(_app_area), app_zone, gx, gy, "+".join(str(v) for v in notch_candidate.params["member_face_ids"])
     repair_union = np.logical_or.reduce(repair_masks)
     cell = float((gx[1] - gx[0]) * (gy[1] - gy[0]))
-    net_zone = (np.asarray(app_zone, bool) & ~repair_union)
-    net_zone = _filter_subshake_components(net_zone, gx, gy)
-    return float(net_zone.sum() * cell), net_zone, gx, gy, "+".join(str(v) for v in notch_candidate.params["member_face_ids"])
+    net_raw = (np.asarray(app_zone, bool) & ~repair_union)
+    net_zone = _filter_subshake_components(net_raw, gx, gy)
+    # FRAME WS03d (Director v2.406 D2/D3): exact union increment over the union of the repairs, on the same holes. FRAME WS03e
+    # (Director v2.408 B1 IQA4-D3a): the sub-shake drop is decided on the EXACT connected components of that remainder (as the
+    # single-facet twin above); the raster filter is DISPLAY only; the raster formula stays only for a zone with no exact geometry.
+    _fsys = system_for_facets(notch_candidate.params["member_face_ids"], confirmed_selection or {},
+                              "an appurtenance carve on a merged slope")
+    _p_r, _rep_union_area, _rep_union_zone, _rgx, _rgy = affected_area(facet, _all_repair_events, notches=notches, penetrations=holes,
+                                                                     return_zone=True, shake_measurements=shake_measurements)
+    _p_u, _all_union_area, _all_union_zone, _ugx, _ugy = affected_area(facet, _all_repair_events, notches=notches, appurtenances=[app],
+                                                                     penetrations=holes, facet_system_id=_fsys, return_zone=True,
+                                                                     shake_measurements=shake_measurements)
+    _ex_u, _ex_r = getattr(_all_union_zone, "exact", None), getattr(_rep_union_zone, "exact", None)
+    if _ex_u is not None and _ex_r is not None:
+        # FRAME WS03f (IQA5-B1): the exact retained set rides on the display mask (as the single-facet twin above).
+        _kept, _marks, _retained = exact_retained_remainder(_ex_u, _ex_r, _ONE_SHAKE_SF)
+        return float(_kept), with_exact(net_zone, _retained), gx, gy, "+".join(str(v) for v in notch_candidate.params["member_face_ids"])
+    _dropped = float(net_raw.sum() - net_zone.sum()) * cell
+    return (float(max(float(_all_union_area) - float(_rep_union_area) - _dropped, 0.0)), net_zone, gx, gy,
+            "+".join(str(v) for v in notch_candidate.params["member_face_ids"]))
 
 def _appurtenance_affected_area(geom: EagleViewGeometry, host_face_id: str, candidate: Candidate, confirmed_selection: Mapping[str, object] | None = None):
     shake_measurements = _facet_geometry_profile(host_face_id, confirmed_selection or {})   # FRAME ARC-06a (B1)
-    merged_candidate = _merged_candidate_for_member_face(geom, host_face_id)
+    merged_candidate = _merged_candidate_for_member_face(geom, host_face_id, confirmed_selection)
     if merged_candidate is not None:
         return _merged_appurtenance_affected_area(geom, merged_candidate, candidate, confirmed_selection or {})
 
@@ -533,17 +614,18 @@ def _appurtenance_affected_area(geom: EagleViewGeometry, host_face_id: str, cand
         [],
         appurtenances=[dict(candidate.params["appurtenance_geometry"])],
         facet_system_id=system_for_facet(host_face_id, confirmed_selection or {}),   # FRAME v106.6c
-        penetrations=appurtenance_zone_holes(candidate.params["appurtenance_geometry"], _penetrations_with_user_footprints(geom, confirmed_selection or {}, host_face_id)),  # FRAME v103: a point zone is not carved by its own hole
+        penetrations=appurtenance_zone_holes(candidate.params["appurtenance_geometry"], _penetrations_with_user_footprints(geom, confirmed_selection or {}, host_face_id), system_for_facet(host_face_id, confirmed_selection or {})),  # FRAME v103 / WS03d (D2)
         return_zone=True,
         shake_measurements=shake_measurements,
     )
     return float(area), zone, gx, gy, host_face_id
 
 
-def _merged_candidate_for_member_face(geom: EagleViewGeometry, face_id: str) -> Candidate | None:
-    for candidate in emit_notch_candidates(geom):
+def _merged_candidate_for_member_face(geom: EagleViewGeometry, face_id: str, confirmed_selection=None) -> Candidate | None:
+    for candidate in emit_merged_slope_candidates(geom):
         if str(face_id) in {str(v) for v in candidate.params.get("member_face_ids", ())}:
-            return candidate
+            # FRAME WS03j1 (WS-K-08): a plain split hosts a carve as one slope only for a declaring single covering
+            return candidate if merged_candidate_is_one_slope(candidate, confirmed_selection) else None
     return None
 
 
@@ -563,13 +645,20 @@ def _merged_appurtenance_affected_area(geom: EagleViewGeometry, notch_candidate:
         for notch_ids in notch_candidate.params["notch_polygon_point_ids"]
     ]
     pens = []
+    # FRAME WS03j1 (Director v2.427): the openings are chosen exactly as on a single host (_opening_pens on the polygons): a package
+    # that nets EVERY opening (WS03d D2) keeps a point item's own small opening, which the parser's rounded size reports as 0 and
+    # which this filter used to drop (the +0.25 SF of a 0.5 x 0.5 pipe on every merged-slope carve). Other packages: unchanged.
+    _net_all = declares_net_of_all_openings(system_for_facets(notch_candidate.params["member_face_ids"], confirmed_selection or {},
+                                                              "an appurtenance carve on a merged slope"))
     for member_face_id in notch_candidate.params["member_face_ids"]:
         member_face = geom.faces.get(str(member_face_id))
         for child_id in (member_face.children if member_face else []):
             pen_face = geom.penetration_faces.get(child_id)
-            if pen_face is not None and getattr(pen_face, "size", 0) > 0:
+            if pen_face is not None and (getattr(pen_face, "size", 0) > 0 or _net_all):
                 pens.append([tuple(float(v) for v in frame(geom.points[pid])) for pid in geom.ordered_face_point_ids(child_id)])
     pens.extend(_user_footprints_for_merged_members(geom, confirmed_selection or {}, notch_candidate.params["member_face_ids"], frame))
+    _msys = system_for_facets(notch_candidate.params["member_face_ids"], confirmed_selection or {},
+                              "an appurtenance carve on a merged slope")   # FRAME WS03d (D2)
     app = _candidate_appurtenance_geometry_in_frame(geom, appurtenance_candidate, frame)
     _per_event, area, zone, gx, gy = affected_area(
         facet,
@@ -578,7 +667,7 @@ def _merged_appurtenance_affected_area(geom: EagleViewGeometry, notch_candidate:
         appurtenances=[app],
         facet_system_id=system_for_facets(notch_candidate.params["member_face_ids"], confirmed_selection or {},
                                           "an appurtenance carve on a merged slope"),   # FRAME v106.6c
-        penetrations=appurtenance_zone_holes(app, _dimensional_pens(pens)),  # FRAME v103: a point zone is not carved by its own hole
+        penetrations=appurtenance_zone_holes(app, _opening_pens(pens, _msys), _msys),  # FRAME v103 / WS03d (D2): the package decides
         return_zone=True,
         shake_measurements=shake_measurements,
     )
@@ -588,9 +677,10 @@ def _merged_appurtenance_affected_area(geom: EagleViewGeometry, notch_candidate:
 def _penetrations_with_user_footprints(geom: EagleViewGeometry, confirmed_selection: Mapping[str, object], face_id: str):
     """Return XML dimensional penetrations plus confirmed user dimensioned footprint holes in facet-local frame."""
     engine_face = geom.engine_facet(str(face_id))
-    pens = list(_dimensional_pens(engine_face.penetrations))
+    _sid = system_for_facet(str(face_id), confirmed_selection or {})   # FRAME WS03d (D2): the facet's own package decides
+    pens = list(_opening_pens(engine_face.penetrations, _sid))
     pens.extend(_user_footprints_for_face(confirmed_selection, str(face_id)))
-    return _dimensional_pens(pens)
+    return _opening_pens(pens, _sid)
 
 
 def _user_footprints_for_face(confirmed_selection: Mapping[str, object], face_id: str):
@@ -775,16 +865,20 @@ def _derived_notch_union_area(geom: EagleViewGeometry, candidate: Candidate, con
         for line_id in (override_valley_ids if override_valley_ids else candidate.params["bordering_valley_line_ids"])
     ]
     _notch_pens = []
+    # FRAME WS03j1 (Director v2.427): the scope's opening rule (module2_assembly._notch_reframe_geometry): a package that nets
+    # EVERY opening keeps a small opening whose rounded size is 0; other packages unchanged
+    _net_all = declares_net_of_all_openings(system_for_facets(candidate.params["member_face_ids"], confirmed_selection or {},
+                                                              "the diagram's notch merge"))
     for _mfid in candidate.params["member_face_ids"]:
         _mface = geom.faces.get(str(_mfid))
         for _cid in (_mface.children if _mface else []):
             _pf = geom.penetration_faces.get(_cid)
-            if _pf is not None and getattr(_pf, "size", 0) > 0:
+            if _pf is not None and (getattr(_pf, "size", 0) > 0 or _net_all):
                 _notch_pens.append([tuple(frame(geom.points[pid])) for pid in geom.ordered_face_point_ids(_cid)])
     _notch_pens.extend(_user_footprints_for_merged_members(geom, confirmed_selection or {}, candidate.params["member_face_ids"], frame))
     _gp = _members_geometry_profile(candidate.params["member_face_ids"], confirmed_selection,
                                     "the diagram's notch merge")   # FRAME ARC-06a (B1)
-    _per_event, area, _zone, _gx, _gy = affected_area(facet, valleys, notches=notches, penetrations=_dimensional_pens(_notch_pens), return_zone=True, shake_measurements=_gp)
+    _per_event, area, _zone, _gx, _gy = affected_area(facet, valleys, notches=notches, penetrations=_opening_pens(_notch_pens, system_for_facets(candidate.params["member_face_ids"], confirmed_selection or {}, "the diagram's notch merge")), return_zone=True, shake_measurements=_gp)
     return float(area), _zone, _gx, _gy
 
 

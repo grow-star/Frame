@@ -382,6 +382,9 @@
         </div>
       </label>
       <div class="profile-warning" id="claimError" role="alert"></div>
+      <!-- FRAME IMPFIX2 (Owner decision 5): a different claim starts here; replacing the roof file below keeps the SAME claim. -->
+      <p class="drop-help">Working on a different claim? <button class="secondary visible" id="newClaimButton" type="button">Start new claim</button>
+        This clears the claim open in this browser. Saved claim files, your logo and your settings are not touched.</p>
     </section>
 
     <section class="panel" aria-label="Project intake">
@@ -421,7 +424,7 @@
               </div>
               <div class="field">
                 <label for="soffitDepth">Soffit depth (in)</label>
-                <input id="soffitDepth" type="number" min="0" max="48" step="0.5" placeholder="e.g. 12" />
+                <input id="soffitDepth" autocomplete="off" type="number" min="0" max="48" step="0.5" placeholder="e.g. 12" />
                 <p class="help">Measured overhang depth. Sets the eave ice &amp; water coverage width and layer count. Leave blank if not measured.</p>
               </div>
             </div>
@@ -536,7 +539,11 @@
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
     // showing why — so it never reads a half-written claim (claim_codec.js settleOrStop). The codec is imported only
     // while a load is pending, so an ordinary visit runs exactly as before.
-    if (sessionStorage.getItem('woodShakeWorkbench.claimLoadTxn') !== null) {
+    // FRAME IMPFIX5 (M-02): a browser that refuses to let this page read its storage must not leave the page dead and silent. The page
+    // still starts; showStorageProblem says what is wrong, and nothing is carried forward, opened or cleared.
+    let loadPending = false;
+    try { loadPending = sessionStorage.getItem('woodShakeWorkbench.claimLoadTxn') !== null; } catch (_e) { loadPending = false; }
+    if (loadPending) {
       (await import('./claim_codec.js')).settleOrStop(sessionStorage, document);
     }
     const ready = Bridge.ready;
@@ -549,7 +556,8 @@
       xmlText: '',
       roofData: null,
       estimateText: '',            // Layer A: text layer of the uploaded carrier estimate ('' if a scan)
-      restoredEstimate: null
+      restoredEstimate: null,
+      estimateTouched: false       // FRAME IMPFIX2: a carrier estimate was chosen or removed on this visit
     };
 
     const xmlInput = document.getElementById('xmlInput');
@@ -929,7 +937,8 @@
     }
 
     function updateNextState() {
-      nextButton.disabled = !state.xmlFile;
+      // FRAME IMPFIX2: a newly chosen estimate can be read against the roof already loaded
+      nextButton.disabled = !(state.xmlFile || (state.estimateFile && state.xmlText && state.roofData));
     }
 
     function showFile(kind, file) {
@@ -944,31 +953,108 @@
       }
     }
 
+    // ===================== FRAME IMPFIX2 (Owner decision 5) — REPLACING A ROOF NEVER COSTS WORK BY ACCIDENT =====================
+    // Choosing a file only STAGES it. Next reads and lays it out; a file that cannot be read or holds no roof changes nothing. A
+    // good file that differs from the current roof is confirmed by the user before it takes the roof's place on this page, and the
+    // stored claim changes only on Continue, in one step. Until then the claim in this browser is exactly as it was.
+    const CLAIM_KEYS = ['page2Payload', 'claimState', 'carrierConfirmation', 'projectConfig', 'page2Restore', 'page2Selection', 'reportEvidence'];
+
+    function readSession(key) {
+      try { const raw = sessionStorage.getItem(SESSION + key); return raw ? JSON.parse(raw) : null; } catch (_e) { return null; }
+    }
+
+    // The roof and estimate text of the claim STORED in this browser ('' when there is none).
+    function storedIntake() {
+      const p = readSession('page2Payload') || {}, c = readSession('claimState') || {};
+      return { xmlText: String(p.xmlText || c.xmlText || ''), estimateText: String(p.estimateText || c.estimateText || '') };
+    }
+    const currentXml = () => state.xmlText || storedIntake().xmlText;
+
+    // ===================== FRAME IMPFIX3 — A PAGE THE BROWSER KEPT NEVER BRINGS AN EARLIER CLAIM BACK =====================
+    // The browser can show this page again exactly as it was left. pageMark is what the session held when this page read or last wrote
+    // it: the intake stamp (new on every Continue, claim load and new claim) and the project declaration, which page 2 also writes. The same roof, ids or project are not enough. A session begun before stamps existed is compared by its payload.
+    let pageMark = null;
+    let intakeOp = 0;            // the latest Continue, claim load, file choice or new claim; an earlier one still waiting then stops
+    function sessionMark() {
+      const stamp = sessionStorage.getItem(SESSION + 'sessionStamp');
+      let config = sessionStorage.getItem(SESSION + 'projectConfig');
+      try {                      // page 2 may store the same facet exceptions in another order: that is not a change
+        const c = JSON.parse(config);
+        const f = c.materials.by_facet || {};
+        c.materials.by_facet = Object.keys(f).sort().map((k) => [k, f[k]]);
+        config = JSON.stringify(c);
+      } catch (_e) { /* none, or unreadable: compared as stored */ }
+      return (stamp !== null ? 's:' + stamp : 'p:' + sessionStorage.getItem(SESSION + 'page2Payload')) + '\u0001' + config;
+    }
+    function sessionIsCurrent() {
+      try { return pageMark !== null && sessionMark() === pageMark; } catch (_e) { return false; }
+    }
+    // FRAME IMPFIX5 (M-02): storage that cannot be read is not a claim that changed. Each has its own words.
+    function storageReadable() {
+      try { sessionMark(); return pageMark !== null; } catch (_e) { return false; }
+    }
+    const STORAGE_PROBLEM = 'This browser is not letting this page read its storage, so a claim cannot be carried to the next page, opened or '
+      + 'cleared here. Nothing was changed. Allow site data (cookies) for this site, or leave private browsing, then reload this page.';
+    function showStorageProblem() {
+      continueButton.classList.remove('visible');
+      setStatus('error', 'Browser storage could not be read', STORAGE_PROBLEM);
+    }
+    // Is anything stored, chosen or typed that a new or opened claim would replace?
+    function workAtRisk() {
+      return Boolean(state.xmlText || state.xmlFile || state.estimateFile || project.predominant || project.extras.size
+        || project.shakeProvenance !== 'NONE' || soffitDepthIn() !== null) || CLAIM_KEYS.some((k) => sessionStorage.getItem(SESSION + k) !== null);
+    }
+    function showSuperseded() {
+      if (!storageReadable()) { showStorageProblem(); return; }
+      continueButton.classList.remove('visible');
+      setStatus('error', 'This page shows an earlier version of the claim', 'The claim in this browser was changed, replaced or cleared '
+        + 'after this page was opened. Nothing was stored from this page. ');
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'secondary visible'; go.textContent = 'Open the current claim';
+      go.addEventListener('click', function () { window.location.reload(); });
+      statusPanel.appendChild(go);
+    }
+    // Reloads at most once: only a page brought back by the browser has `persisted`, and a reloaded page reads the session afresh.
+    window.addEventListener('pageshow', function (event) {
+      if (event.persisted && pageMark !== null && !sessionIsCurrent()) window.location.reload();
+    });
+
     function assignFile(kind, file) {
+      intakeOp += 1;             // FRAME IMPFIX3
       if (kind === 'xml') {
         state.xmlFile = file;
-        state.xmlText = '';
-        state.roofData = null;
-        // A new/changed roof abandons any in-progress claim: clear all downstream + restore state
-        // so nothing stale rehydrates on page 1, 2, or 3.
-        ['claimState', 'page2Selection', 'page2Restore', 'page2Payload', 'loadNotice', 'projectConfig'].forEach(function (k) {
-          sessionStorage.removeItem('woodShakeWorkbench.' + k);
-        });
-        // ARC-03a: structure and facet assignments name the OLD roof's ids, so they go; the project id and the
-        // declared systems/profiles on screen stay (the same project, re-measured).
-        project.structures = {};
-        project.byFacet = {};
-        if (typeof renderProjectUi === 'function') renderProjectUi();
-        state.restoredEstimate = null;
+        if (!file && !storedIntake().xmlText) {        // nothing stored: removing the file empties the page, as before
+          state.xmlText = '';
+          state.roofData = null;
+          project.structures = {};
+          project.byFacet = {};
+          if (typeof renderProjectUi === 'function') renderProjectUi();
+        }
       } else {
         state.estimateFile = file;
-        state.estimateText = '';                       // a new estimate invalidates the old text
-        sessionStorage.removeItem('woodShakeWorkbench.carrierConfirmation');
+        state.estimateTouched = true;
+        state.estimateText = '';                       // a new estimate invalidates the old text (the stored claim is unchanged)
+        state.restoredEstimate = null;
       }
-      continueButton.classList.remove('visible');
       clearStatus();
       showFile(kind, file);
       updateNextState();
+      // Continue is offered only when nothing chosen is still unread
+      const waiting = Boolean(state.xmlFile || state.estimateFile);
+      continueButton.classList.toggle('visible', Boolean(!waiting && state.roofData && state.xmlText));
+      if (waiting && currentXml()) {
+        setStatus('loading', 'File selected', 'Press Next to check it. Your current claim has not been changed.');
+      } else if (!waiting && state.roofData) {
+        setStatus('success', 'Roof loaded', 'The current roof measurement is still in use.');
+      }
+    }
+
+    // The checked file is not wanted, or the check failed: back to the roof that was in use.
+    function keepCurrentRoof() {
+      state.xmlFile = null;
+      xmlInput.value = '';
+      showFile('xml', null);
+      continueButton.classList.toggle('visible', Boolean(state.roofData && state.xmlText && !state.estimateFile));
     }
 
     function setupDropZone(dropId, input, kind) {
@@ -1038,6 +1124,13 @@
       return pdfjsPromise;
     }
 
+    // FRAME IMPFIX9: page markers, in this form and the earlier one. The same estimate read before and after the change is the same estimate.
+    const PAGE_MARK = /^Page:\s*\d+(?: of \d+ \[FRAME\])?\s*$/gm;
+    const sameEstimateText = (a, b) => {
+      const plain = (t) => String(t || '').replace(/^(Page: \d+) of \d+ \[FRAME\]$/gm, '$1');
+      return plain(a) === plain(b);
+    };
+
     async function extractEstimateText(file) {
       if (!file) return '';
       const name = String(file.name || '').toLowerCase();
@@ -1067,7 +1160,8 @@
             const line = parts.map(p => p.s).join(' ').replace(/\s{2,}/g, ' ').trim();
             if (line) pages.push(line);
           }
-          pages.push('Page: ' + p);          // page marker: lets Layer A drop the sample page
+          // page marker. FRAME IMPFIX9: in a form no estimate prints, so Layer A can tell it from the document's own "Page: 3"
+          pages.push('Page: ' + p + ' of ' + pdf.numPages + ' [FRAME]');
         }
         return pages.join('\n');
       } catch (_e) {
@@ -1084,15 +1178,20 @@
     }
 
     async function handleNext() {
-      if (!state.xmlFile) return;
+      const file = state.xmlFile, estimateFile = state.estimateFile;
+      if (!file && !(estimateFile && state.xmlText && state.roofData)) return;
+      const hadRoof = currentXml() !== '';
+      const unchanged = hadRoof ? ' Your current claim and roof are unchanged.' : '';
 
       nextButton.disabled = true;
       continueButton.classList.remove('visible');
       setStatus('loading', 'Loading roof…', 'Loading the engine in your browser (first load takes a few seconds)…');
 
+      let title = 'Could not load roof';
       try {
-        const xmlText = await readFileAsText(state.xmlFile);
-        state.xmlText = xmlText;
+        // Everything below is read into local values first; the page takes them only at the end.
+        const xmlText = file ? await readFileAsText(file) : state.xmlText;
+        if (!xmlText.trim()) throw new Error('The selected file is empty.');
 
         try {
           await checkHealth();
@@ -1100,51 +1199,116 @@
           throw new Error('The engine failed to load in the browser. Refresh and try again.');
         }
 
-        const roofData = await loadRoof(xmlText);
-        state.roofData = roofData;
-        renderProjectUi();   // ARC-03a: the XML now identifies its structures
+        const roofData = file ? await loadRoof(xmlText) : state.roofData;
+        if (!roofData || !Array.isArray(roofData.facets) || !roofData.facets.length) {
+          throw new Error('No roof was found in that file.');
+        }
 
-        const facetCount = Array.isArray(roofData.facets) ? roofData.facets.length : 0;
+        const facetCount = roofData.facets.length;
         const valleyCount = Array.isArray(roofData.valleys) ? roofData.valleys.length : 0;
         const penetrationCount = Array.isArray(roofData.penetrations) ? roofData.penetrations.length : 0;
 
         // Layer A: pull the text layer out of the carrier estimate now, so page 3 can prefill
         // from the REAL statement. No text (a scan/photo) is not an error — page 3 will offer
-        // manual entry instead.
-        state.estimateText = '';
-        let estimateNote = 'No estimate — carrier reconciliation will be skipped.';
-        if (state.estimateFile) {
-          state.estimateText = await extractEstimateText(state.estimateFile);
+        // manual entry instead. FRAME IMPFIX2: with no estimate chosen here, the one already in the claim stays.
+        let estimateText = state.estimateText;
+        let estimateNote = state.restoredEstimate
+          ? 'Carrier estimate still attached: ' + (state.restoredEstimate.name || 'attached') + '.'
+          : 'No estimate — carrier reconciliation will be skipped.';
+        if (estimateFile) {
+          title = 'Could not read the carrier estimate';
+          estimateText = await extractEstimateText(estimateFile);
+          title = 'Could not load roof';
           // v73 DEFECT 3: a scan / "Microsoft: Print To PDF" has NO text layer — the reader returns
           // only the page markers it inserts and no real characters, which Layer A then reports as
           // "partially read — 0 lines" (looks like a parser failure). DETECT it and SAY SO. Threshold
           // (deterministic, no OCR): after removing the "Page: N" markers, fewer than 40 non-space
           // characters total, OR under 3 non-space characters per page — a yield far below what the
           // page count implies. Hand page 3 EMPTY text so it offers clean manual entry, not marker noise.
-          const pageCount = (state.estimateText.match(/^Page:\s*\d+\s*$/gm) || []).length || 1;
-          const realChars = state.estimateText.replace(/^Page:\s*\d+\s*$/gm, '').replace(/\s/g, '').length;
+          const pageCount = (estimateText.match(PAGE_MARK) || []).length || 1;
+          const realChars = estimateText.replace(PAGE_MARK, '').replace(/\s/g, '').length;
           const textless = realChars < 40 || (realChars / pageCount) < 3;
           if (textless) {
-            state.estimateText = '';
+            estimateText = '';
             estimateNote = 'This PDF has no text layer (it is a scan or a print-to-PDF). Line items '
               + 'cannot be read from it — enter them manually on the next screens.';
           } else {
-            estimateNote = 'Carrier estimate read: ' + state.estimateFile.name + '.';
+            estimateNote = 'Carrier estimate read: ' + estimateFile.name + '.';
           }
         }
 
+        if (state.xmlFile !== file || state.estimateFile !== estimateFile) {      // another file was chosen while this one was read
+          setStatus('loading', 'File selected', 'Press Next to check the file you chose last.');
+          return;
+        }
+
+        const replaces = hadRoof && currentXml() !== xmlText;
+        if (replaces && !window.confirm('Replace the roof measurement for THIS claim?\n\n'
+            + 'Kept for review: claim details, the carrier estimate, your carrier line corrections and photos.\n'
+            + 'Cleared when you continue: everything chosen on the old roof - repair selections, building and structure choices, '
+            + 'calculations and the report.\n\n'
+            + 'For a different claim, press Cancel and use "Start new claim".')) {
+          keepCurrentRoof();
+          setStatus('success', 'Replacement cancelled', 'Your current claim and roof are unchanged.');
+          return;
+        }
+
+        if (replaces) {
+          // ARC-03a: structure and facet assignments name the OLD roof's ids, so they go, even if the new roof uses the same ids;
+          // so does the soffit depth, a measurement of that roof. The project id and the declared systems and profiles stay.
+          state.replaced = true;
+          forgetRoofAssignments();
+          document.getElementById('soffitDepth').value = '';
+          project.fileName = file.name;
+        }
+        state.xmlText = xmlText;
+        state.roofData = roofData;
+        state.estimateText = estimateText;
+        renderProjectUi();   // ARC-03a: the XML now identifies its structures
+
         setStatus(
           'success',
-          'Roof loaded',
+          replaces ? 'Roof replaced' : 'Roof loaded',
           'Roof loaded: ' + facetCount + ' facets · ' + valleyCount + ' valleys · ' + penetrationCount + ' penetrations detected. ' + estimateNote
+            + (replaces ? ' Review every choice that depends on the roof. The saved claim changes when you continue.' : '')
         );
         continueButton.classList.add('visible');
       } catch (error) {
-        setStatus('error', 'Could not load roof', error && error.message ? error.message : 'An unknown error occurred.');
+        if (file) keepCurrentRoof();
+        else continueButton.classList.remove('visible');
+        setStatus('error', title, (error && error.message ? error.message : 'An unknown error occurred.') + unchanged);
       } finally {
         updateNextState();
       }
     }
+
+    function forgetRoofAssignments() {
+      project.structures = {};
+      project.byFacet = {};
+    }
+
+    // ===================== FRAME IMPFIX2 (Owner decision 5) — START NEW CLAIM =====================
+    // FRAME IMPFIX4: one reset for every page, in the claim codec (startNewClaim). Asked first when anything is stored, chosen or typed.
+    document.getElementById('newClaimButton').addEventListener('click', async function (event) {
+      const button = event.currentTarget;
+      if (button.disabled) return;
+      if (!storageReadable()) { showStorageProblem(); return; }          // FRAME IMPFIX5
+      button.disabled = true;
+      let result = '';
+      try {
+        const codec = await import('./claim_codec.js');
+        if (pageMark !== null && !sessionIsCurrent()) { showSuperseded(); return; }
+        result = codec.startNewClaim(window, {
+          inUse: workAtRisk(),
+          close: function () {     // a Continue, file check or claim load still waiting can no longer write
+            intakeOp += 1;
+            state.xmlFile = null; state.estimateFile = null;
+          }
+        });
+      } catch (_e) {
+        window.alert('Start new claim could not be loaded. Nothing was cleared. Check the connection and try again.');
+      } finally { if (result !== 'started') button.disabled = false; }
+    });
 
     setupDropZone('xmlDrop', xmlInput, 'xml');
     setupDropZone('estimateDrop', estimateInput, 'estimate');
@@ -1186,6 +1350,9 @@
         alert('Load the roof first.');
         return;
       }
+      if (!sessionIsCurrent()) { showSuperseded(); return; }             // FRAME IMPFIX3 (checked again before anything is stored)
+      const op = ++intakeOp;
+      const soffit = soffitDepthIn();
       // FRAME ARC-03a: the project must be DECLARED and must pass THE Python validator before anything is carried.
       let built;
       try { built = await buildProjectConfig(); }
@@ -1201,13 +1368,39 @@
         setStatus('error', 'The project could not be validated', e && e.message ? e.message : String(e));
         return;
       }
+      // FRAME IMPFIX3: from here to the last write nothing waits, so the session checked here is the session written.
+      if (op !== intakeOp) {
+        setStatus('loading', 'Not continued', 'Something else was started on this page while the project was checked. Nothing was stored.');
+        return;
+      }
+      if (!sessionIsCurrent()) { showSuperseded(); return; }
 
+      // FRAME IMPFIX2 (Owner decision 5): what is stored now, and what this Continue does to it.
+      //   another roof     -> everything chosen on the old one goes; the carrier confirmation stays, marked for review (page 3 then
+      //                       clears its buildings and outside-analysis choices, and page 4 refuses it until page 3 is confirmed).
+      //   another estimate -> the confirmed carrier lines belong to the old one and go, after a warning.
+      //   no claim stored  -> anything left under this app's claim keys belongs to no claim, so it goes (FRAME IMPFIX3).
+      const before = storedIntake();
+      const noClaim = before.xmlText === '';
+      const otherRoof = before.xmlText !== '' && before.xmlText !== state.xmlText;
+      const sameEstimate = sameEstimateText(state.estimateText, before.estimateText) && (before.estimateText !== '' || !state.estimateTouched);
+      const confirmation = noClaim ? null : readSession('carrierConfirmation');
+      if (confirmation && !sameEstimate && !window.confirm('The carrier estimate is not the one your carrier lines were confirmed for.\n\n'
+          + 'If you continue, the confirmed carrier lines, their corrections and the claim details are cleared and read again from the '
+          + 'estimate chosen now.\n\nPress Cancel to keep them.')) {
+        setStatus('success', 'Nothing was changed', 'Your confirmed carrier lines are unchanged. Reload this page to return to the claim as it was.');
+        return;
+      }
+      const writes = {};
       // Fresh intake: clear any downstream claim state so a new roof can't restore stale page-3 data.
-      sessionStorage.removeItem('woodShakeWorkbench.claimState');
-      sessionStorage.removeItem('woodShakeWorkbench.page2Selection');
+      const removes = ['claimState', 'page2Selection'].concat(otherRoof || noClaim ? ['page2Restore', 'loadNotice'] : [],
+        noClaim ? ['reportEvidence'] : []);
+      if (!sameEstimate || (sessionStorage.getItem(SESSION + 'carrierConfirmation') !== null && !confirmation)) removes.push('carrierConfirmation');
+      else if (confirmation && otherRoof) writes.carrierConfirmation = JSON.stringify(Object.assign({}, confirmation, { roofReview: true }));
 
-      sessionStorage.setItem(SESSION + 'projectConfig', JSON.stringify(built.header));
-      sessionStorage.setItem('woodShakeWorkbench.page2Payload', JSON.stringify({
+      writes.sessionStamp = 'intake-' + newProjectId();                  // FRAME IMPFIX3: every page kept from before this is now out of date
+      writes.projectConfig = JSON.stringify(built.header);
+      writes.page2Payload = JSON.stringify({
         xmlText: state.xmlText,
         roofData: state.roofData,
         estimate: state.estimateFile
@@ -1215,8 +1408,22 @@
           : (state.restoredEstimate || null),   // restored claim keeps its carrier-estimate flag (File can't be re-held)
         estimateText: state.estimateText || '', // Layer A input for page 3 ('' -> manual entry)
         projectId: built.header.project_id,     // ARC-03a: binds this payload to the stored projectConfig
-        soffitDepthIn: soffitDepthIn()          // ARC-03a: a roof measurement, not a material profile
-      }));
+        soffitDepthIn: soffit                   // ARC-03a: a roof measurement, not a material profile
+      });
+      // All or nothing: if the browser refuses any write, every key is put back as it was.
+      const kept = {};
+      for (const k of removes.concat(Object.keys(writes))) kept[k] = sessionStorage.getItem(SESSION + k);
+      try {
+        removes.forEach((k) => sessionStorage.removeItem(SESSION + k));
+        for (const k of Object.keys(writes)) sessionStorage.setItem(SESSION + k, writes[k]);
+      } catch (e) {
+        for (const k of Object.keys(writes)) sessionStorage.removeItem(SESSION + k);
+        for (const k of Object.keys(kept)) if (kept[k] !== null) sessionStorage.setItem(SESSION + k, kept[k]);
+        setStatus('error', 'Could not store the claim', 'The browser refused to store it (' + (e && e.message ? e.message : e)
+          + '). The claim that was open is unchanged.');
+        return;
+      }
+      pageMark = sessionMark();                                          // FRAME IMPFIX3: this page now matches what it stored
       window.location.href = './page2.html';
     });
 
@@ -1251,8 +1458,13 @@
         // first time, before anything is shown; nothing is displayed from a layout the bridge did not build.
         setStatus('loading', 'Restoring the roof…', 'Laying out the restored roof measurement…');
         (async function () {
-          try { await checkHealth(); state.roofData = await loadRoof(state.xmlText); }
-          catch (_e) { state.roofData = null; }
+          const xml = state.xmlText;             // FRAME IMPFIX3: a layout that arrives late is never put on another roof
+          let layout = null;
+          try { await checkHealth(); layout = await loadRoof(xml); }
+          catch (_e) { layout = null; }
+          if (state.xmlText !== xml || state.roofData) return;
+          state.roofData = layout && Array.isArray(layout.facets) ? layout : null;
+          if (state.xmlFile || state.estimateFile) { renderProjectUi(); updateNextState(); return; }      // a file chosen meanwhile keeps its message
           if (!state.roofData || !Array.isArray(state.roofData.facets)) {
             state.roofData = null;
             setStatus('error', 'Roof could not be restored', 'The restored roof measurement could not be laid out. Choose the XML file again.');
@@ -1282,11 +1494,14 @@
       updateNextState();
     }
     let pendingProjectRestore = null;
+    try { pageMark = sessionMark(); } catch (_e) { pageMark = null; }    // FRAME IMPFIX3: read in the same step as the claim itself
+    if (pageMark === null) showStorageProblem();                         // FRAME IMPFIX5 (M-02)
     restoreIntakeOnLoad();
     // ARC-03a: the installed systems come from the engine; a stored declaration is re-applied once they are known.
     loadCatalog().then(function () {
       if (pendingProjectRestore) restoreProjectFromConfig(pendingProjectRestore);
       else { const cfg = readStoredProjectConfig(); if (cfg && !state.roofData) restoreProjectFromConfig(cfg); }
+      if (state.replaced) { forgetRoofAssignments(); renderProjectUi(); }      // FRAME IMPFIX2: the declaration came back after a replacement
     });
 
     // ===================== Report branding (per-device, NOT per-claim) =====================
@@ -1465,6 +1680,8 @@
       const err = document.getElementById('claimError');
       err.classList.remove('visible'); err.textContent = '';
       const refuse = (msg) => { err.textContent = msg; err.classList.add('visible'); };
+      if (!storageReadable()) { refuse(STORAGE_PROBLEM); return; }        // FRAME IMPFIX5 (M-02)
+      const op = ++intakeOp;     // FRAME IMPFIX3
       let text;
       try { text = await file.text(); }
       catch (_e) { refuse('That file could not be read. Your current claim is unchanged.'); return; }
@@ -1498,6 +1715,20 @@
       } catch (e) {
         if (e instanceof codec.ClaimCodecError) { refuse(e.message); return; }
         refuse('This claim file could not be checked against its roof (' + (e && e.message ? e.message : e) + '). Your current claim is unchanged.');
+        return;
+      }
+      if (op !== intakeOp) { refuse('The claim file was not opened, because something else was started on this page. Choose it again.'); return; }
+      if (!storageReadable()) { refuse(STORAGE_PROBLEM); return; }
+      if (!sessionIsCurrent()) { showSuperseded(); refuse('The claim file was not opened, because the claim in this browser changed after '
+        + 'this page was opened. Reload this page and choose the file again.'); return; }
+      // FRAME IMPFIX5: asked last, once the file is known to be good, and only when there is something to lose. Cancel changes nothing. The
+      // dialog holds the page, so the claim checked just above is the claim replaced; if the write is refused, the codec keeps it.
+      if (workAtRisk() && !window.confirm('Open this saved claim?\n\n'
+          + 'It replaces the claim open in this browser tab, with its scope, carrier lines, photos and report, and anything entered on '
+          + 'this page. The tool cannot tell whether you have saved that claim.\n\n'
+          + 'To keep it, press Cancel and use Save claim on the report page first. A claim can be saved there once its scope is '
+          + 'confirmed. A claim file keeps photo names and captions, not the images.')) {
+        refuse('The claim file was not opened. Your current claim is unchanged.');
         return;
       }
       try { codec.applyClaimToSession(sessionStorage, obj); }          // (4) atomic replace

@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
-from scope_argument_builder import ARGUMENT_PACK_FIELDS, build_argument_pack
+from package_content import acknowledgment_words
+from scope_argument_builder import ARGUMENT_PACK_FIELDS, build_argument_pack, no_work_selected, required_work_of
 
 
 def build_scope_argument(
@@ -32,6 +33,14 @@ def build_scope_argument(
     """
     resolved_comparison = _resolved_scope_comparison(comparison_result)
     resolved_carrier_summary = carrier_summary if resolved_comparison is not None else None
+    # FRAME IMPFIX12: an acknowledgment carried only by a line on a building outside this scope is not one for this repair.
+    if isinstance(resolved_carrier_summary, Mapping) and _scope_fact(comparison_result, "acknowledgment_in_scope") is False:
+        resolved_carrier_summary = dict(resolved_carrier_summary, acknowledged=dict(
+            resolved_carrier_summary.get("acknowledged") or {}, **{k: False for k in acknowledgment_words()}))
+
+    work = required_work_of(module2_result)
+    if _scope_fact(comparison_result, "repair_scope_state") == "EMPTY":        # FRAME IMPFIX27: recorded, so the pack says what the report says
+        work = no_work_selected(work)
 
     inputs = {
         "verified_claim_info": dict(verified_claim_info),
@@ -42,10 +51,34 @@ def build_scope_argument(
         "photos": list(photos or ()),
         "attachments": list(attachments or ()),
         "reference_tags": list(reference_tags or ()),
+        # FRAME IMPFIX26: derived once, here, from the engine's own result; the pack carries it to the report
+        "work": work,
     }
     pack = build_argument_pack(inputs)
+    # FRAME IMPFIX12: with no required item there is no repair to describe, so the texts about completing one are left empty: the email always,
+    # the report's opening paragraph where the comparison recorded that state (the report already leaves it out there).
+    if pack["report_mode"] == "COMPARISON" and _removal_not_settled(comparison_result):            # FRAME IMPFIX14
+        pack = dict(pack, adjuster_email_body=pack["adjuster_email_body"] + "\n\nFor at least one item a separate removal line is "
+                    "listed. How it relates to the other carrier lines for that item is not settled. The comparison shows the lines and states only "
+                    "what they support.")
+    if not inputs["m2_scope"]:
+        pack = dict(pack, adjuster_email_subject="", adjuster_email_body="", lead_summary="")      # FRAME IMPFIX25: with or without a comparison
+    if _scope_fact(comparison_result, "repair_scope_state") in ("EMPTY", "NOT_ESTABLISHED"):
+        pack = dict(pack, lead_summary="")
     _validate_argument_pack(pack)
     return {"status": "ARGUMENT_READY", "inputs": inputs, "argument_pack": pack}
+
+
+def _removal_not_settled(comparison_result: Optional[Mapping[str, Any]]) -> bool:
+    """FRAME IMPFIX14 to IMPFIX17: does a separate removal line beside a compared item stay open, in any building compared?"""
+    views = [(comparison_result or {}).get("scope_comparison")]
+    views += [b.get("scope_comparison") for b in ((comparison_result or {}).get("structure_comparisons") or ()) if isinstance(b, Mapping)]
+    return any((l.get("field_work") or {}).get("conclusion") in ("REMOVAL_OPEN", "REMOVAL_QUALIFIED") for v in views if isinstance(v, Mapping) for l in v.get("lines") or ())
+
+
+def _scope_fact(comparison_result: Optional[Mapping[str, Any]], name: str) -> Any:
+    comparison = (comparison_result or {}).get("scope_comparison")
+    return comparison.get(name) if isinstance(comparison, Mapping) else None
 
 
 def _resolved_scope_comparison(comparison_result: Optional[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
@@ -55,6 +88,8 @@ def _resolved_scope_comparison(comparison_result: Optional[Mapping[str, Any]]) -
         return None
     comparison = comparison_result.get("scope_comparison", comparison_result)
     if not isinstance(comparison, Mapping):
+        return None
+    if comparison.get("comparison_basis") == "NONE":        # FRAME IMPFIX12: nothing was compared, so no text may say a comparison is included
         return None
     if comparison.get("mode") == "COMPARISON":
         return comparison

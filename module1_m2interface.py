@@ -46,6 +46,7 @@ def _quiet_import_regression_symbol(name: str):
 
 
 edge_contacts = _quiet_import_regression_symbol("edge_contacts")
+edge_contacts_per_edge = _quiet_import_regression_symbol("edge_contacts_per_edge")   # FRAME WS03h: per-run identity
 affected_area = _quiet_import_regression_symbol("affected_area")
 
 
@@ -119,13 +120,16 @@ def build_m1_interface_for_face(
 
 
 def _surface_edges(facet, valley_events, edges, shake_measurements=None) -> List[Edge]:
-    contacts = edge_contacts(facet, valley_events, edges, res=0.04, shake_measurements=shake_measurements) if valley_events else {}
+    # FRAME WS03h (Director v2.419): measured PER EDGE. edge_contacts maps by edge TYPE, so a facet with two runs of one type
+    # (two eaves, two rakes) gave every such run the LAST run's contact and length; each physical run now keeps its own.
+    edges = list(edges)
+    contacts = edge_contacts_per_edge(facet, valley_events, edges, res=0.04, shake_measurements=shake_measurements) if valley_events else [None] * len(edges)
     out: List[Edge] = []
-    for _a, _b, edge_type, edge_total_lf in edges:
+    for (_a, _b, edge_type, edge_total_lf), measured in zip(edges, contacts):
         if edge_type == "VALLEY":
             continue
-        contact_lf = float(contacts.get(edge_type, (0.0, edge_total_lf))[0])
-        total_lf = float(contacts.get(edge_type, (contact_lf, edge_total_lf))[1])
+        contact_lf = float(measured[0]) if measured is not None else 0.0
+        total_lf = float(measured[1]) if measured is not None else float(edge_total_lf)
         out.append(Edge(edge_type, contact_lf, total_lf))
     return out
 

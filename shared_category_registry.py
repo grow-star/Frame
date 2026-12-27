@@ -25,8 +25,11 @@ from typing import Mapping, Optional
 # Three hashes replace one, all from the UNCHANGED registry_fingerprint():
 #   CORE_REGISTRY_HASH (pinned below), each package's own hash (pinned by the package),
 #   composite_registry_hash() (moves when a package is added — correctly and visibly).
-# REGISTRY_HASH is the LEGACY anchor (72dc2aee…). The composite equals it with only wood_shake loaded; that
-# equality is asserted permanently (two_tier_registry_regression), which keeps historical claims verifiable.
+# REGISTRY_HASH is the LEGACY anchor (72dc2aee…). The composite equalled it with only wood_shake loaded until FRAME
+# AP-04b r2, which added the two catalog-owned shared ids (CATALOG_SHARED_IDS, below; owner-approved Route B). What keeps
+# historical claims verifiable is the receipt's OWN data, registry_fingerprint(LEGACY_REGISTRY_33) == REGISTRY_HASH,
+# asserted permanently (two_tier_registry_regression, arc00_anchor_golden_regression); the wood-shake-only composite
+# minus CATALOG_SHARED_IDS is still exactly the legacy 33 ids, and that is asserted too.
 #
 # BRIDGE 3 (Joseph 2026-10-29), retiring at Migration Plan step 4 with bridges 1 and 2: a package registers its
 # ids by import side effect. The app imports its packages ONCE, in the bridge's shared boot helper, before any
@@ -60,8 +63,8 @@ CORE_REGISTRY_SET = frozenset(CORE_REGISTRY)
 #
 # SO THE SHARED TIER IS OWNERLESS, AND IT IS LAZY. A shared id enters the composite REGISTRY only when a
 # registered package declares it uses it — exactly as a package's own ids do. With only wood_shake loaded
-# no shared id is used, so the composite is bit-for-bit the legacy 72dc2aee and the permanent assertion
-# stays literally true rather than being rewritten to stay true.
+# no package-declared shared id is used, so the composite is the legacy 72dc2aee plus only the catalog-owned ids
+# (FRAME AP-04b r2), and the legacy receipt stands on its own data rather than on that equality.
 #
 # WHAT BELONGS HERE, and what does not. A shared id is one that more than one package legitimately emits
 # AND whose lines must MERGE across them — which is the same physical test as Finding 4: the part is metal,
@@ -75,9 +78,91 @@ SHARED_REGISTRY = (
                             # 2026-11-04: a skylight gets no counterflashing because a 4in curb has no room
                             # for one, so the unit comes off instead. Not SKYLIGHT_FLASH, which is the
                             # coursed side's flashing KIT and a different part.
+    "RAIN_CAP",             # FRAME AP-04b r2: the rain cap on a 6in / 8in furnace / HVAC vent pipe (CATALOG-OWNED, below)
+    "RAIN_CAP_COLLAR",      # FRAME AP-04b r2: that rain cap together with its collar, as ONE item (CATALOG-OWNED, below)
+    "CHIMNEY_SHROUD",       # FRAME AP-04c r1: the decorative / protective shroud on top of a chimney (CATALOG-OWNED, below)
+    # FRAME MB-01b R5a r1 (Owner build authorization 2026-11-27, D-R5a-2): the two wall-assembly parts. Both belong to no
+    # system (Joseph: "Any system can use drip edge, termination bars, cap flashing"; a cant strip is a fibre / wood strip,
+    # not membrane), so they are shared and enter the composite LAZILY, only when a package declares it uses them
+    # (MODBIT does). CORE_REGISTRY, the legacy anchor, LEGACY_REGISTRY_33 and every package's owned-id hash are untouched;
+    # composite_now == composite_r4b_r1a | {TERMINATION_BAR, CANT_STRIP} (mb01b_r5a_registry_successor).
+    "TERMINATION_BAR",      # metal bar fastening the top of a membrane's vertical leg to the wall
+    "CANT_STRIP",           # the strip that relieves the 90-degree roof-to-wall corner under the membrane
+    # FRAME MB-01b R5b r1 (Owner build authorization 2026-11-27, "Yes": both new categories): the metal coping / cap flashing on
+    # the top of a parapet (the `FLCAP` part noted above, distinct from COUNTERFLASHING). It belongs to no system ("metals are
+    # metals"), so it is shared and enters the composite LAZILY, only when a package declares it uses it (MODBIT does). Its
+    # operation (detach and reset the existing metal, or remove and replace) is the estimator's explicit choice (Owner Q-R5-3).
+    # CORE_REGISTRY, the legacy anchor, LEGACY_REGISTRY_33 and every package's owned-id hash except MODBIT's (which moves only
+    # for its own new owned id) are untouched; composite_now == composite_r5a_r1 | {COPING, MODBIT_PARAPET_FLASHING}
+    # (mb01b_r5b_registry_successor).
+    "COPING",               # metal coping / cap flashing at the top of a parapet wall
+    # FRAME MB-01b Q4-EDGE r1 (Owner authorization 2026-12-01: the three proposed physical identities). Gutter apron is edge metal
+    # that is NOT drip edge (Owner Q4: "drip edge OR gutter apron", one per run, never both); roofing mastic is the sealant run
+    # along the metal (Owner Q4: `RFG SEAL`, LF — a reference only, no code mapped). Neither belongs to a system, so both are
+    # shared and enter the composite LAZILY, only when a package declares it uses them (MODBIT does). CORE_REGISTRY, the legacy
+    # anchor, LEGACY_REGISTRY_33 and every other package's owned-id hash are untouched; composite_now == composite_r3c_r1b |
+    # {GUTTER_APRON, ROOFING_MASTIC, MODBIT_EDGE_STRIPPING_PLY} (mb01b_q4_registry_successor).
+    "GUTTER_APRON",         # edge metal at a gutter line, distinct from drip edge (one metal per run)
+    "ROOFING_MASTIC",       # roofing mastic sealing the membrane / metal edge, along the run (LF)
+    # FRAME MB-01b Q5-LAYERS r1 (Owner dispatch 2026-12-03: the two proposed shared physical category identities). An ISO insulation
+    # board and a cover board are not made of any covering's membrane and are recorded the same way under MODBIT, TPO or EPDM, so
+    # both are shared and enter the composite LAZILY, only when a package declares it uses them (MODBIT does, for its confirmed
+    # whole-facet board operations). Physical installed area in SF — no price, estimating code, carrier pattern or automatic
+    # comparison (NOT COMPARED). Merge treatment is unruled, so both SPLIT (the default below). CORE_REGISTRY, the legacy anchor,
+    # LEGACY_REGISTRY_33 and every package's owned-id hash are untouched; composite_now == composite_q2_valley_r1b |
+    # {ROOF_COVER_BOARD, ROOF_ISO_INSULATION_BOARD} whenever MODBIT is registered (mb01b_q5_layers_r1_registry_successor).
+    "ROOF_ISO_INSULATION_BOARD",   # rigid ISO (polyisocyanurate) roof insulation board, per installed layer (SF)
+    "ROOF_COVER_BOARD",            # roof cover board over insulation / deck, per installed layer (SF)
+    # FRAME MB-01c / Q8-A r1 (Owner Stage B authorization 2026-12-06; Director C1–C4): the three provisional shared physical
+    # low-slope component identities. A roof drain, a pitch pocket and a custom-fabricated pan flashing are physical objects
+    # recorded the same way on any low-slope covering, so they are shared and enter the composite LAZILY, only when a package
+    # declares it uses them (MODBIT does, through low_slope_component_scope). 1 EA per confirmed piece / operation; no price,
+    # estimating code or carrier pattern (NOT COMPARED). CORE_REGISTRY, the legacy anchor, LEGACY_REGISTRY_33 and every
+    # package's owned-id hash are untouched; composite_now == composite_os_local_r1 | {ROOF_DRAIN, ROOF_PITCH_POCKET,
+    # CUSTOM_PAN_FLASHING} whenever MODBIT is registered (mb01c_q8_shared_r1_registry_successor). A Q8 id is never a
+    # single-item OTHER category: module2_assembly and the claim codec refuse it on an ordinary OTHER row.
+    "ROOF_DRAIN",                  # roof drain hardware (body / clamping ring / strainer-dome, or the complete assembly), EA
+    "ROOF_PITCH_POCKET",           # pitch pocket / pitch pan, complete assembly R&R when its flashing is impacted, EA
+    "CUSTOM_PAN_FLASHING",         # custom-fabricated bonderized metal pan flashing at a junction, custom bid item, EA
+    # FRAME MB-01c / Q8-B r1 (Owner Stage B implementation authorization 2026-12-09; Director A01–A04; D1 / D2-PROFILES): the three
+    # further shared physical low-slope identities. A scupper, a roof curb and the wood nailers that raise a curb are physical
+    # objects recorded the same way on any low-slope covering (a future TPO / EPDM package reuses them), so they are shared and
+    # enter the composite LAZILY, only when a package declares it uses them (MODBIT does, through low_slope_component_scope). No
+    # price, estimating code or carrier pattern (NOT COMPARED). CORE_REGISTRY, the legacy anchor, LEGACY_REGISTRY_33 and every
+    # package's owned-id hash except MODBIT's (its one owned curb-flashing ply id) are untouched; composite_now ==
+    # composite_q8a_r1 | {ROOF_SCUPPER, ROOF_CURB, ROOF_CURB_WOOD_NAILER, MODBIT_CURB_FLASHING} whenever MODBIT is registered
+    # (mb01c_q8b_r1_registry_successor). Never a single-item OTHER category (module2_assembly, the claim codec and page 2 refuse it).
+    "ROOF_SCUPPER",                # scupper hardware (through-wall / parapet or roof edge), D&R or R&R, 1 EA
+    "ROOF_CURB",                   # site-built curb rebuild lumber: on-edge frame INSTALL / R_AND_R and measured REMOVE, by size, LF or BF (D6)
+    "ROOF_CURB_WOOD_NAILER",       # wood nailers raising a sound curb to its required minimum, and a rebuild's flat finishing courses:
+                                   # LF (1x2, 2x2) or BF (1x4, 2x4)
 )
 SHARED_REGISTRY_SET = frozenset(SHARED_REGISTRY)
 _SHARED_IN_USE = set()    # shared ids some registered package declared — the ONLY route into REGISTRY
+
+# =============================================================================================
+# FRAME AP-04b r2 — CATALOG-OWNED SHARED IDS (owner authorization 2026-11-20, "Yes. I approve of this build";
+# the Director's registry Route B). The vent-pipe RAIN CAP and RAIN CAP + COLLAR belong to the shared appurtenance
+# catalog (appurtenance_types.JACK_COMPONENTS), never to a roof-system package: they are metal parts on a pipe jack,
+# they disturb no roof covering, and the same choice must produce the same line on any covering. So no package
+# declares them in `uses` (every package file stays byte-identical); instead they enter the registry, like every
+# shared id, LAZILY — the moment ANY package registers. With no package registered the registry still raises.
+#
+# WHAT MOVES, AND WHAT DOES NOT. CORE_REGISTRY, CORE_REGISTRY_HASH, the legacy REGISTRY_HASH 72dc2aee… and the
+# historical LEGACY_REGISTRY_33 receipt are untouched, and so is every package's owned-id hash. Only the CURRENT
+# composite grows, by exactly these two ids: composite_now == composite_before ∪ CATALOG_SHARED_IDS, which the
+# regressions assert set for set (registry_fingerprint(composite_now − CATALOG_SHARED_IDS) is the r1d value).
+# They are NOT VENT_CAP (the Broan-style exhaust cap), NOT FLUE_CAP (the chimney-top item, AP-04c) and NOT
+# PIPE_JACK_FLASH (the base flashing): reusing any of those would let a carrier line agree with the wrong part.
+#
+# FRAME AP-04c r1 (Owner chimney-top rulings v3, 2026-11-21; the Director's r1 contract): ONE more catalog-owned shared id,
+# CHIMNEY_SHROUD — the chimney shroud, a distinct physical chimney-top part (max one per physical chimney, exclusive of every
+# other chimney-top accessory). The other chimney-top parts reuse ids that already exist: CORE FLUE_CAP and
+# CHIMNEY_CHASE_COVER, and the shared RAIN_CAP / RAIN_CAP_COLLAR (the SAME vent-pipe assembly, routed through a chimney).
+# The same proof as r2: composite_now == composite_r2c ∪ {CHIMNEY_SHROUD}; CORE, the legacy anchor, LEGACY_REGISTRY_33 and
+# every package hash are untouched (ap04c_r1_registry_successor).
+CATALOG_SHARED_IDS = ("RAIN_CAP", "RAIN_CAP_COLLAR", "CHIMNEY_SHROUD")
+assert set(CATALOG_SHARED_IDS) <= SHARED_REGISTRY_SET, "a catalog-owned id must be a shared id"
 
 # The tier's WORDS live with its ids, and they are lazy in exactly the same way. QA put these in core's
 # label map first and the page-drift gate caught it within the hour: with only wood shake loaded the label
@@ -86,12 +171,197 @@ _SHARED_IN_USE = set()    # shared ids some registered package declared — the 
 SHARED_DISPLAY_LABELS = {
     "COUNTERFLASHING": "Counterflashing",
     "SKYLIGHT_UNIT": "Skylight (detach and reset, or replace)",
+    "RAIN_CAP": "Rain cap",                                  # FRAME AP-04b r2
+    "RAIN_CAP_COLLAR": "Rain cap and collar",                # FRAME AP-04b r2
+    "CHIMNEY_SHROUD": "Chimney shroud",                      # FRAME AP-04c r1
+    "TERMINATION_BAR": "Termination bar",                    # FRAME MB-01b R5a r1
+    "CANT_STRIP": "Cant strip",                              # FRAME MB-01b R5a r1
+    "COPING": "Coping / cap flashing",                       # FRAME MB-01b R5b r1
+    "GUTTER_APRON": "Gutter apron",                          # FRAME MB-01b Q4-EDGE r1
+    "ROOFING_MASTIC": "Roofing mastic",                      # FRAME MB-01b Q4-EDGE r1
+    "ROOF_ISO_INSULATION_BOARD": "ISO insulation board",     # FRAME MB-01b Q5-LAYERS r1
+    "ROOF_COVER_BOARD": "Cover board",                       # FRAME MB-01b Q5-LAYERS r1
+    "ROOF_DRAIN": "Roof drain",                              # FRAME MB-01c / Q8-A r1
+    "ROOF_PITCH_POCKET": "Pitch pocket",                     # FRAME MB-01c / Q8-A r1
+    "CUSTOM_PAN_FLASHING": "Custom pan flashing",            # FRAME MB-01c / Q8-A r1
+    "ROOF_SCUPPER": "Scupper",                               # FRAME MB-01c / Q8-B r1
+    "ROOF_CURB": "Roof curb",                                # FRAME MB-01c / Q8-B r1
+    "ROOF_CURB_WOOD_NAILER": "Curb wood nailer",             # FRAME MB-01c / Q8-B r1
 }
 
 
 def shared_labels_in_use():
     """{id: label} for the shared ids a registered package actually declared — empty when none has."""
     return {c: SHARED_DISPLAY_LABELS[c] for c in sorted(_SHARED_IN_USE) if c in SHARED_DISPLAY_LABELS}
+
+
+# FRAME MB-01c / Q8-A r1 (r1a §6.3; Director D2, Option A) — THE ONE PACKAGE-NEUTRAL (kind, part, operation) LINE CONTRACT for
+# shared low-slope hardware. Core decides WHETHER a part is billed (decision tables, confirmation, gate); the covering's adapter
+# (package operation low_slope_component_scope) MATERIALIZES the requested line from this table; core then validates the returned
+# line against this same table. The item text is a function of (kind, part, operation) only and is never parsed. 1 EA per piece /
+# operation, gate CONFIRM, no estimating code, no price; material_profile_id is the declaring package. No package-specific copy.
+_LOW_SLOPE_OP_WORDS = {"D_AND_R": "detach and reset", "R_AND_R": "remove and replace", "INSTALL": "install (required new piece)"}
+_LOW_SLOPE_PART_WORDS = {"BODY": "drain body", "RING": "clamping ring", "STRAINER": "strainer / dome"}
+LOW_SLOPE_LINE_TABLE = {}
+for _p in ("BODY", "RING", "STRAINER"):
+    for _o in ("D_AND_R", "R_AND_R"):
+        LOW_SLOPE_LINE_TABLE[("DRAIN", _p, _o)] = ("ROOF_DRAIN", f"Roof drain — {_LOW_SLOPE_PART_WORDS[_p]} — {_LOW_SLOPE_OP_WORDS[_o]}")
+LOW_SLOPE_LINE_TABLE[("DRAIN", "COMPLETE", "R_AND_R")] = (
+    "ROOF_DRAIN", "Roof drain — complete assembly (body, clamping ring, strainer / dome) — remove and replace")
+LOW_SLOPE_LINE_TABLE[("PITCH_POCKET", "POCKET", "R_AND_R")] = ("ROOF_PITCH_POCKET", "Pitch pocket — complete assembly — remove and replace")
+for _o in ("R_AND_R", "D_AND_R", "INSTALL"):
+    LOW_SLOPE_LINE_TABLE[("CUSTOM_PAN", "PAN", _o)] = (
+        "CUSTOM_PAN_FLASHING", f"Custom-fabricated bonderized metal pan flashing — {_LOW_SLOPE_OP_WORDS[_o]} — custom bid item")
+del _p, _o
+LOW_SLOPE_LINE_CITATION = ("Owner Q8 shared low-slope component ruling (MB-01c / Q8-A r1): 1 EA per confirmed piece / operation; "
+                           "not compared line for line; no price")
+
+
+def low_slope_line_spec(kind, part, operation):
+    """(category_id, item) for ONE shared low-slope hardware line, or KeyError naming the triple: the table is finite and nothing
+    outside it is ever billed (FRAME MB-01c / Q8-A r1, Director D2)."""
+    key = (str(kind), str(part), str(operation))
+    if key not in LOW_SLOPE_LINE_TABLE:
+        raise KeyError(f"FRAME: no shared low-slope line exists for {key}; the (kind, part, operation) table is finite")
+    return LOW_SLOPE_LINE_TABLE[key]
+
+
+def low_slope_line_problems(line, kind, part, operation, system_id):
+    """[] when `line` is EXACTLY the table's line for (kind, part, operation) under `system_id`; otherwise the named differences.
+    Core's validation of an adapter's materialized line (D2): identity, qty 1 EA, gate, no code, the declaring material."""
+    try:
+        cat, item = low_slope_line_spec(kind, part, operation)
+    except KeyError as exc:
+        return [str(exc)]
+    out = []
+    for name, want in (("category_id", cat), ("item", item), ("unit", "EA"), ("gate", "CONFIRM"), ("xact_code", None),
+                       ("material_profile_id", system_id), ("citation", LOW_SLOPE_LINE_CITATION)):
+        got = getattr(line, name, "<absent>")
+        if got != want:
+            out.append(f"{name} {got!r} != {want!r}")
+    q = getattr(line, "qty", None)
+    if isinstance(q, bool) or not isinstance(q, (int, float)) or float(q) != 1.0:
+        out.append(f"qty {q!r} != 1")
+    return out
+
+
+# FRAME MB-01c / Q8-B r1 (Director D1 / D2-PROFILES / A01–A04; Stage A §5) — THE SECOND, TYPED LINE CONTRACT for the scupper and curb
+# kinds. The Q8-A table and its 1 EA validator above are untouched (byte-identical); a B line is validated ONLY here. Core decides
+# whether and how much (decision tables, its own quantity oracle, confirmation, gate); the covering's adapter materializes the line
+# from this table with core's requested quantity; core validates the returned line against this same table: exact category, item,
+# unit, quantity, gate CONFIRM, no estimating code, the declaring material and this citation. A wood nailer's unit follows its
+# canonical profile (D2-PROFILES: LF for 1x2 / 2x2, BF for 1x4 / 2x4) and is never a free choice; a curb-flashing ply is the
+# DECLARING package's own declared ply id (declare_low_slope_ply_category), in SQ. No price, no carrier pattern, no mapping.
+LOW_SLOPE_NAILER_PROFILES = {   # profile -> (nominal thickness in, nominal width in, actual course gain in, released unit)
+    "1X2": (1, 2, "0.75", "LF"), "2X2": (2, 2, "1.5", "LF"), "1X4": (1, 4, "0.75", "BF"), "2X4": (2, 4, "1.5", "BF")}
+_LOW_SLOPE_NAILER_WORDS = {"1X2": "1×2", "2X2": "2×2", "1X4": "1×4", "2X4": "2×4"}
+LOW_SLOPE_PLY = "<declared curb-flashing ply>"     # the table's marker for the declaring package's own ply id
+LOW_SLOPE_B_LINE_TABLE = {}     # (kind, part, operation) -> (category_id | LOW_SLOPE_PLY, unit, item)
+for _o in ("D_AND_R", "R_AND_R"):
+    LOW_SLOPE_B_LINE_TABLE[("SCUPPER", "THROUGH_WALL", _o)] = (
+        "ROOF_SCUPPER", "EA", f"Scupper — through-wall / parapet — {_LOW_SLOPE_OP_WORDS[_o]}")
+    LOW_SLOPE_B_LINE_TABLE[("SCUPPER", "ROOF_EDGE", _o)] = ("ROOF_SCUPPER", "EA", f"Scupper — roof edge — {_LOW_SLOPE_OP_WORDS[_o]}")
+    LOW_SLOPE_B_LINE_TABLE[("CURB", "OCCUPANT_SKYLIGHT", _o)] = (
+        "SKYLIGHT_UNIT", "EA", f"Skylight on roof curb — {_LOW_SLOPE_OP_WORDS[_o]}")
+# FRAME MB-01c / Q8-B D6 (Owner 2026-12-11): there is NO generic curb construction item (the former CURB / CURB / R_AND_R 1 EA entry
+# is gone). Curb flashing is the membrane; building a curb is lumber. A deteriorated existing SITE-BUILT WOODEN curb is rebuilt from
+# its measured lumber: the old stock removed by profile, a new on-edge picture frame and flat finishing courses, with like-for-like
+# regular lumber of one profile on one curb paired as remove-and-replace (Owner: "you can do R&R of regular lumber"). This stock, its
+# units and these typed parts are SHARED and package-neutral (Owner: "a shared feature with many flat roof packages"); a package only
+# materializes them at core's quantity. Internal physical takeoff only: the selectors, units, inclusions and prices of the larger
+# stock, the removal and the remove-and-replace lines are UNVERIFIED (no mapping, no price).
+LOW_SLOPE_WOOD_PROFILES = {     # profile -> (nominal thickness in, nominal width in, released unit): every curb lumber profile
+    "1X2": (1, 2, "LF"), "2X2": (2, 2, "LF"), "1X4": (1, 4, "BF"), "2X4": (2, 4, "BF"),
+    "2X6": (2, 6, "BF"), "2X8": (2, 8, "BF"), "2X10": (2, 10, "BF"), "2X12": (2, 12, "BF")}
+LOW_SLOPE_FRAME_STOCK = {       # on-edge picture-frame stock -> its standard dressed on-edge height (in), exact decimal text
+    "2X4": "3.5", "2X6": "5.5", "2X8": "7.25", "2X10": "9.25", "2X12": "11.25"}
+LOW_SLOPE_FINISH_FAMILIES = {   # flat finishing family -> (thick 2x profile, thin 1x profile); D5 thick-first, at most one 1x course
+    "MIXED_2": ("2X2", "1X2"), "MIXED_4": ("2X4", "1X4")}
+_LOW_SLOPE_WOOD_WORDS = {p: p.replace("X", "×") for p in LOW_SLOPE_WOOD_PROFILES}
+_LOW_SLOPE_WOOD_OP_WORDS = {"INSTALL": "install", "R_AND_R": "remove and replace (like-for-like)", "REMOVE": "remove"}
+for _p, (_t, _w, _g, _u) in LOW_SLOPE_NAILER_PROFILES.items():
+    LOW_SLOPE_B_LINE_TABLE[("CURB", "WOOD_NAILER_" + _p, "INSTALL")] = (
+        "ROOF_CURB_WOOD_NAILER", _u, f"Curb raise — {_LOW_SLOPE_NAILER_WORDS[_p]} wood nailer — install ({_u})")
+for _p in LOW_SLOPE_FRAME_STOCK:
+    for _o in ("INSTALL", "R_AND_R"):
+        _u = LOW_SLOPE_WOOD_PROFILES[_p][2]
+        LOW_SLOPE_B_LINE_TABLE[("CURB", "WOOD_FRAME_" + _p, _o)] = (
+            "ROOF_CURB", _u, f"Curb rebuild — {_LOW_SLOPE_WOOD_WORDS[_p]} on-edge frame — {_LOW_SLOPE_WOOD_OP_WORDS[_o]} ({_u})")
+for _p, (_t, _w, _u) in LOW_SLOPE_WOOD_PROFILES.items():
+    LOW_SLOPE_B_LINE_TABLE[("CURB", "WOOD_REMOVE_" + _p, "REMOVE")] = (
+        "ROOF_CURB", _u, f"Curb rebuild — existing {_LOW_SLOPE_WOOD_WORDS[_p]} curb lumber — remove ({_u})")
+for _p in sorted({x for fam in LOW_SLOPE_FINISH_FAMILIES.values() for x in fam}, key=list(LOW_SLOPE_WOOD_PROFILES).index):
+    for _o in ("INSTALL", "R_AND_R"):
+        _u = LOW_SLOPE_WOOD_PROFILES[_p][2]
+        LOW_SLOPE_B_LINE_TABLE[("CURB", "WOOD_FINISH_" + _p, _o)] = (
+            "ROOF_CURB_WOOD_NAILER", _u,
+            f"Curb rebuild — {_LOW_SLOPE_WOOD_WORDS[_p]} flat finishing course — {_LOW_SLOPE_WOOD_OP_WORDS[_o]} ({_u})")
+LOW_SLOPE_B_LINE_TABLE[("CURB", "BASE_PLY", "R_AND_R")] = (
+    LOW_SLOPE_PLY, "SQ", "Curb flashing — base ply — full curb height plus roof lap — remove and replace")
+LOW_SLOPE_B_LINE_TABLE[("CURB", "CAP_PLY", "R_AND_R")] = (
+    LOW_SLOPE_PLY, "SQ", "Curb flashing — cap ply — full curb height plus roof lap — remove and replace")
+LOW_SLOPE_B_LINE_TABLE[("CURB", "CANT", "R_AND_R")] = ("CANT_STRIP", "LF", "Cant strip at roof curb — remove and replace")
+LOW_SLOPE_B_LINE_TABLE[("CURB", "CANT", "INSTALL")] = (
+    "CANT_STRIP", "LF", "Cant strip at roof curb — install (no existing cant)")
+del _p, _o, _t, _w, _g, _u
+LOW_SLOPE_B_LINE_CITATION = ("Owner Q8 shared low-slope component ruling (MB-01c / Q8-B r1: scupper, curb, curb flashing, wood-nailer "
+                             "raise, occupant): physical scope; not compared line for line; no price")
+_LOW_SLOPE_PLY_CATEGORY = {}    # system_id -> its declared curb-flashing ply id (one of its own owned, non-field ids)
+
+
+def declare_low_slope_ply_category(system_id, category_id):
+    """Called BY a package at import (after register_package_categories): the ONE owned id its curb-flashing base / cap plies bill
+    under. RAISES unless the id is one the package owns and is not its field covering; an identical re-declaration is idempotent."""
+    owned = _PACKAGE_OWNED.get(system_id)
+    if owned is None:
+        raise ValueError(f"{system_id}: declare its categories before its curb-flashing ply id")
+    if category_id not in owned or category_id == _PACKAGE_FIELD.get(system_id):
+        raise ValueError(f"{system_id}: curb-flashing ply id {category_id!r} must be one of its own non-field ids {list(owned)}")
+    prior = _LOW_SLOPE_PLY_CATEGORY.get(system_id)
+    if prior is not None and prior != category_id:
+        raise ValueError(f"{system_id}: already declared {prior!r} as its curb-flashing ply id")
+    _LOW_SLOPE_PLY_CATEGORY[system_id] = category_id
+
+
+def low_slope_ply_category(system_id):
+    """The declared curb-flashing ply id of `system_id`, or None when the package declared none."""
+    return _LOW_SLOPE_PLY_CATEGORY.get(str(system_id))
+
+
+def low_slope_b_line_spec(kind, part, operation, system_id=None):
+    """(category_id, unit, item) for ONE Q8-B line, or KeyError naming the triple. A ply's category is `system_id`'s declared ply
+    id (KeyError when it declared none)."""
+    key = (str(kind), str(part), str(operation))
+    if key not in LOW_SLOPE_B_LINE_TABLE:
+        raise KeyError(f"FRAME: no Q8-B low-slope line exists for {key}; the (kind, part, operation) table is finite")
+    cat, unit, item = LOW_SLOPE_B_LINE_TABLE[key]
+    if cat == LOW_SLOPE_PLY:
+        cat = low_slope_ply_category(system_id)
+        if cat is None:
+            raise KeyError(f"FRAME: {system_id!r} declares no curb-flashing ply id; {key} cannot be billed under it")
+    return cat, unit, item
+
+
+def low_slope_b_line_problems(line, kind, part, operation, system_id, quantity):
+    """[] when `line` is EXACTLY the Q8-B table's line for (kind, part, operation) under `system_id` with core's `quantity` (1 for an
+    EA line); otherwise the named differences (wrong category / item / unit / quantity / gate / code / material / citation)."""
+    try:
+        cat, unit, item = low_slope_b_line_spec(kind, part, operation, system_id)
+    except KeyError as exc:
+        return [str(exc)]
+    out = []
+    for name, want in (("category_id", cat), ("item", item), ("unit", unit), ("gate", "CONFIRM"), ("xact_code", None),
+                       ("material_profile_id", system_id), ("citation", LOW_SLOPE_B_LINE_CITATION)):
+        got = getattr(line, name, "<absent>")
+        if got != want:
+            out.append(f"{name} {got!r} != {want!r}")
+    q = getattr(line, "qty", None)
+    if isinstance(q, bool) or not isinstance(q, (int, float)) or isinstance(quantity, bool) \
+            or not isinstance(quantity, (int, float)) or float(q) != float(quantity):
+        out.append(f"qty {q!r} != {quantity!r}")
+    return out
+
+
 CORE_REGISTRY_HASH = "7a86a944c0652eb49e15875e9d9adc1c4cc5bc4d53ba3d90bf18f7855ec32d62"
 REGISTRY_HASH = "72dc2aee2f78e7e90eda4d4a1c437f4730c922255135371a390cf73931f83da6"   # LEGACY anchor (v74-v96)
 LEGACY_REGISTRY_HASH = REGISTRY_HASH
@@ -250,6 +520,7 @@ def register_package_categories(system_id, *, owns, uses=(), expected_hash=None,
     _PACKAGE_OWNED[system_id] = owned
     _PACKAGE_USES[system_id] = used
     _SHARED_IN_USE.update(c for c in used if c in SHARED_REGISTRY_SET)
+    _SHARED_IN_USE.update(CATALOG_SHARED_IDS)     # FRAME AP-04b r2: catalog-owned, active with ANY package (Route B)
     _PACKAGE_HASHES[system_id] = h
     if field_category is not None:
         _PACKAGE_FIELD[system_id] = field_category
@@ -259,6 +530,13 @@ def register_package_categories(system_id, *, owns, uses=(), expected_hash=None,
 
 def registered_packages():
     return tuple(sorted(_PACKAGE_OWNED))
+
+
+def package_uses(system_id):
+    """FRAME MB-01b Q4-EDGE r1: the core / shared ids a registered package DECLARED it uses (read-only; RAISES when the package
+    is not loaded). Membership, so core can ask whether a covering's engine emits an id without naming the covering."""
+    require_package(system_id)
+    return _PACKAGE_USES.get(system_id, ())
 
 
 def package_registry_hash(system_id):
@@ -273,7 +551,9 @@ def package_categories(system_id):
 
 
 def composite_registry_hash():
-    """registry_fingerprint(core ∪ every registered package). Equals REGISTRY_HASH with only wood_shake loaded."""
+    """registry_fingerprint(core ∪ every registered package ∪ the shared ids in use). FRAME AP-04b r2: with only wood_shake
+    loaded it is the legacy REGISTRY_HASH plus the catalog-owned shared ids (CATALOG_SHARED_IDS: two in AP-04b r2, a third in
+    AP-04c r1)."""
     _guard()
     return registry_fingerprint(list.__iter__(REGISTRY))
 
@@ -468,6 +748,14 @@ MATERIAL_MERGED_CATEGORIES = frozenset({
     "SKYLIGHT_FLASH", "STEEP_CHARGE", "STEP_FLASH",
     "TRANSITION_FLASH", "TURBINE_VENT", "UNMAPPED",
     "VALLEY_METAL", "VENT_CAP",
+    # FRAME AP-04b r2 (Director: "MERGE treatment appropriate to shared metal components"): the vent-pipe rain cap and
+    # rain cap + collar are manufactured metal parts on the pipe, like kind on every covering ("metals are metals"). Their
+    # item text names the nominal size, so a 5 in and a 6 in cap still never merge. The two CATALOG-OWNED shared ids
+    # (CATALOG_SHARED_IDS) are the only non-core ids in this table.
+    "RAIN_CAP", "RAIN_CAP_COLLAR",
+    # FRAME AP-04c r1: the chimney shroud is a manufactured metal part on the chimney, like kind on every covering (MERGE),
+    # exactly as the chimney chase cover and flue cap already are.
+    "CHIMNEY_SHROUD",
 })
 MATERIAL_SPLIT_CATEGORIES = frozenset({"RIDGE_CAPS", "HIP_CAPS", "RIDGE_HIP_CAP", "STARTER", "FIELD_TEAROFF",
                                        "FIELD_COVERING"})

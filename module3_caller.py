@@ -7,11 +7,13 @@ contract. It performs no geometry, scope, comparison, or prose authoring.
 
 from __future__ import annotations
 
+import copy
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
-from module3_render_engine import render
-from shared_category_registry import (field_category_id, field_category_ids,   # FRAME v106.4: membership at the
-                                      line_system, material_splits)            # two dual sites; per line at _is_field
+from manual_carrier_entry import building_labels   # FRAME IMPFIX6: the ONE authority on a building's words in the report
+from module3_render_engine import own_citation, render
+from scope_argument_builder import required_work_of, supported_references   # FRAME IMPFIX26
+from module3_keying import dual_field_ids, FIELD_BASIS_PHYSICAL_LINES   # FRAME MB01d-K9 r1e: the ONE comparison-basis resolver
 
 DIAGRAM_PENDING = "DIAGRAM_PENDING_PAGE2"
 
@@ -39,6 +41,15 @@ def build_module3_inputs(
     # v72 DEFECT 2 (no-haul-off): carry the carrier-derived stated gaps into the comparison section.
     if isinstance(carrier_summary, Mapping) and carrier_summary.get("stated_gaps"):
         sc = {**dict(sc), "stated_gaps": list(carrier_summary.get("stated_gaps"))}
+    # FRAME IMPFIX6 (D2): on several buildings a statement belongs to one of them. Only a building with scoped work gets it, under its label.
+    if isinstance(carrier_summary, Mapping) and carrier_summary.get("stated_gaps_by_building"):
+        _labels = _building_labels(module2_result)
+        _scoped = {str(s or "") for s, ls in ((module2_result.get("aggregated_scope_by_structure", ()) if isinstance(module2_result, Mapping)
+                                               else getattr(module2_result, "aggregated_scope_by_structure", ())) or ()) if ls}
+        _mine = sorted((_labels[s], g) for s, g in carrier_summary["stated_gaps_by_building"].items() if s in _scoped and _labels.get(s))
+        if _mine:
+            sc = {**dict(sc), "stated_gaps": [*(sc.get("stated_gaps") or ()), *(f"{label}: {g}" for label, g in _mine)]}
+    sc = {**dict(sc), **_required_by_building(comparison_result, module2_result, verified_claim_info.get("roof_structure_id"))}   # FRAME IMPFIX29
     css = _project_css(comparison_result, carrier_summary)
     inputs = {
         "VCI": dict(verified_claim_info),
@@ -87,7 +98,8 @@ def _project_scope_comparison(comparison_result: Optional[Mapping[str, Any]], mo
     sc.setdefault("estimate_name", _estimate_name(comparison_result))
     sc.setdefault("structure_alignments", [{"program_structure_id": "DWELLING", "carrier_structure_id": "DWELLING", "confirmed": True}]
                   if sc.get("mode") == "COMPARISON" else [])
-    sc["lines"] = [_line_with_render_defaults(line) for line in sc.get("lines", [])]
+    sc["lines"] = [_with_field_citation(_line_with_render_defaults(line), (comparison_result or {}).get("required"))   # MB01d-K9 r1e
+                   for line in sc.get("lines", [])]
     sc.setdefault("shake_dual", _shake_dual_from_lines(sc["lines"], comparison_result))
     sc.setdefault("required_scope", _required_scope_from_comparison(comparison_result, module2_result))
     # PER-STRUCTURE §5: carry each scoped structure's own comparison lines through to the renderer. The
@@ -97,10 +109,31 @@ def _project_scope_comparison(comparison_result: Optional[Mapping[str, Any]], mo
         sc["structure_comparisons"] = [
             {"structure_id": b.get("structure_id"),
              "mode": (b.get("scope_comparison") or {}).get("mode", "COMPARISON"),
-             "lines": [_line_with_render_defaults(line)
+             "lines": [_with_field_citation(_line_with_render_defaults(line), b.get("required"))   # FRAME MB01d-K9 r1e
                        for line in ((b.get("scope_comparison") or {}).get("lines") or [])]}
             for b in comparison_result["structure_comparisons"]]
     return sc
+
+
+def _required_by_building(comparison_result: Optional[Mapping[str, Any]], module2_result: Any, roof_structure_id: Optional[str]) -> Mapping[str, Any]:
+    """FRAME IMPFIX29 (Owner v2.538): the required scope as one table for each selected building, for a report without a comparison; {} with fewer than
+    two. The figures are the comparison step's own per-building views. A withheld comparison has none, so there each building's lines are listed as they
+    are, as the claim's are today. Every row cites that building's own lines, never another building's standard."""
+    lines = {str(g["structure_id"]): g["lines"] for g in _m2_required_lines_by_structure(module2_result) if g["lines"]}
+    if len(lines) < 2:
+        return {}
+    given = {str(x["structure_id"]): x["required_view"] for x in (comparison_result or {}).get("required_by_building") or ()}
+    out = []
+    for b in _structure_blocks(module2_result, roof_structure_id):           # the order and headings of section 3
+        sid = str(b["structure_id"])
+        if sid not in lines:
+            continue
+        view = given.get(sid) or {"required_scope": [{"category_id": l["category_id"], "quantity": l["qty"], "unit": l["unit"], "citation": l["citation"]}
+                                                     for l in lines[sid]]}
+        if sid in given:
+            view = dict(view, required_scope=[dict(r, citation=own_citation(lines[sid], r["category_id"])) for r in view["required_scope"]])
+        out.append({"structure_id": b["structure_id"], "heading": b["heading"], "view": dict(view, mode="REQUIRED_SCOPE_ONLY")})
+    return {"required_by_building": out}
 
 
 def _project_css(comparison_result: Optional[Mapping[str, Any]], carrier_summary: Optional[Mapping[str, Any]]) -> Optional[Mapping[str, Any]]:
@@ -150,7 +183,9 @@ def _project_m2(module2_result: Any, argument_pack: Mapping[str, Any], reference
         if isinstance(module2_result, Mapping):
             return list(module2_result.get(name, ()) or ())
         return list(getattr(module2_result, name, ()) or ())
+    work = argument_pack.get("work") or required_work_of(module2_result)       # FRAME IMPFIX26: the pack's one derivation; made here only without it
     return {
+        "work": work,
         "required_lines": _m2_required_lines(module2_result),
         "required_lines_by_structure": _m2_required_lines_by_structure(module2_result),
         # FRAME v106.1: facets this claim did NOT scope, and the area each withheld. Empty for every claim
@@ -159,8 +194,10 @@ def _project_m2(module2_result: Any, argument_pack: Mapping[str, Any], reference
         # v69: ordered per-structure blocks for §2's dual and §3's slope callouts (empty for a single
         # structure, so those sections render byte-identically).
         "structure_blocks": _structure_blocks(module2_result, roof_structure_id),
+        # FRAME IMPFIX6: {building id: its words}, so no section prints an id. One building has no words ("").
+        "building_labels": _building_labels(module2_result),
         "per_shake_reasoning": argument_pack.get("per_shake_labor_explanation") or argument_pack.get("wood_shake_method_explanation"),
-        "citations": list(reference_tags or ()),
+        "citations": supported_references(work, reference_tags or ())[0],       # FRAME IMPFIX26: by the work each package declares they support
         "material_list_ref": "Material list (internal estimating support)",
         # v61 full slope replacement: which facets are replacement vs repair (designators).
         "replacement_facets": _facets("replacement_facets"),
@@ -170,23 +207,90 @@ def _project_m2(module2_result: Any, argument_pack: Mapping[str, Any], reference
         # soffit (that warning lives on page 2).
         "eave_iws": (module2_result.get("eave_iws") if isinstance(module2_result, Mapping)
                      else getattr(module2_result, "eave_iws", None)),
+        # FRAME MB-01b R5a r1 (Owner 13-path amendment, DEP-02): the engine's validated per-run wall facts — the run, its
+        # structure and length, and the termination / cant answer in the engine's own words, INCLUDING the affirmative facts
+        # that bill no line (no separate termination, a retained cant, no cant required). Read-only, independent of the
+        # comparison; present ONLY when a billed wall run exists, so every other report's inputs are unchanged.
+        **_m2_wall_runs(module2_result),
+        # FRAME MB-01b Q5-LAYERS r1: the engine's confirmed whole-facet layer facts (removed layers as UNPRICED physical facts,
+        # retained layers, installed boards, buildup change) for every RELEASED facet. Read-only, independent of the comparison;
+        # present ONLY when a released layer stack exists, so every other report's inputs are unchanged.
+        **_m2_layer_stacks(module2_result),
+        # FRAME MB-01c / Q8-A r1: the engine's shared low-slope objects (status, hosts, facets, operations, inclusions, lines,
+        # superseded identity lines, facts, holds, receipts), copied from its echo. Present ONLY when the claim carries one, so
+        # every other report's inputs are unchanged.
+        **_m2_low_slope_components(module2_result),
     }
+
+
+def _m2_wall_runs(module2_result: Any) -> Mapping[str, Any]:
+    """FRAME MB-01b R5a r1: {"wall_runs": [...]} for every wall run the engine BILLED (complete answers), else {}. Each entry is
+    copied from the engine's echo (module2 result `wall_runs`); nothing is computed, validated or re-worded here."""
+    echo = (module2_result.get("wall_runs") if isinstance(module2_result, Mapping)
+            else getattr(module2_result, "wall_runs", ())) or ()
+    rows = []
+    for e in echo:
+        if not isinstance(e, Mapping) or e.get("status") != "BILLED":
+            continue
+        facts = e.get("facts") or {}
+        answers = e.get("answers") or {}
+        row = {"line_id": e.get("line_id"), "designators": e.get("designators"),
+               "structure_id": e.get("structure_id"), "run_LF": e.get("run_LF"), "edge_type": e.get("edge_type"),
+               "termination": answers.get("termination"), "cant": answers.get("cant"),
+               "termination_fact": facts.get("termination"), "cant_fact": facts.get("cant")}
+        # FRAME MB-01b R5b r1: a BILLED parapet run (estimator-designated or native EagleView PARAPET) also carries the engine's
+        # parapet facts verbatim — sections, areas, derivation, operation / coverage, source. Copied, never computed here; an
+        # ordinary run's projection is unchanged (no added key).
+        if isinstance(facts.get("parapet"), Mapping):
+            row["designation"] = "PARAPET"
+            row["parapet"] = dict(facts["parapet"])
+        rows.append(row)
+    return {"wall_runs": rows} if rows else {}
+
+
+def _m2_layer_stacks(module2_result: Any) -> Mapping[str, Any]:
+    """FRAME MB-01b Q5-LAYERS r1: {"layer_stacks": [...]} for every facet the engine RELEASED with confirmed layer facts, else {}.
+    Each entry is copied from the engine's echo (module2 result `layer_stacks`); nothing is computed, validated or re-worded here."""
+    echo = (module2_result.get("layer_stacks") if isinstance(module2_result, Mapping)
+            else getattr(module2_result, "layer_stacks", ())) or ()
+    rows = []
+    for e in echo:
+        if not isinstance(e, Mapping) or e.get("status") != "RELEASED":
+            continue
+        rows.append({k: (copy.deepcopy(e.get(k))) for k in ("face_id", "designator", "structure_id", "assignment_id",
+                                                             "assignment_kind", "area_SF", "deck", "removal_facts", "retained",
+                                                             "installed", "receipts", "buildup_change_in")})
+    return {"layer_stacks": rows} if rows else {}
+
+
+def _m2_low_slope_components(module2_result: Any) -> Mapping[str, Any]:
+    """FRAME MB-01c / Q8-A r1: {"low_slope_components": [...]} — every shared low-slope object of the engine's echo, in object order,
+    copied (never recomputed, validated or re-worded here); {} when the claim carries none."""
+    echo = (module2_result.get("low_slope_components") if isinstance(module2_result, Mapping)
+            else getattr(module2_result, "low_slope_components", ())) or ()
+    rows = [copy.deepcopy(dict(e)) for e in echo if isinstance(e, Mapping)]
+    return {"low_slope_components": rows} if rows else {}
+
+
+def _building_labels(module2_result: Any) -> Mapping[str, str]:
+    """FRAME IMPFIX6: over the measurement's whole inventory (scoped or not), plus any scoped id it does not hold."""
+    def _get(name):
+        return (module2_result.get(name, ()) if isinstance(module2_result, Mapping) else getattr(module2_result, name, ())) or ()
+    return building_labels([*(s for s, _n in _get("structure_facet_counts")), *(s for s, _l in _get("aggregated_scope_by_structure"))])
+
+
+def _building_heading(label: str, facets: int) -> str:
+    return f"{label} — {facets} facets" if facets else label
 
 
 def _structure_blocks(module2_result: Any, roof_structure_id: Optional[str]) -> Sequence[Mapping[str, Any]]:
     """Ordered per-structure blocks for §2 (affected area + shake quantity) and §3 (slope callouts).
     EMPTY unless the roof has 2+ structures, so single-structure reports render byte-identically.
 
-    ORDERING: the structure the roof measurements represent (the user-asserted roof_structure_id) comes
-    FIRST — it is the dwelling; the subordinate structures follow, ordered by the trailing integer of
-    their ROOF id (ROOF1, ROOF2, ...) as a deterministic tiebreak. When no structure was asserted, the
-    one with the most facets leads (still the dwelling), then the same tiebreak."""
-    # FRAME v104c: PER LINE — a line (object or serialized dict) is a field line when its category is ITS OWN
-    # system's field covering. A merged category is a core id, never a field covering, so it needs no lookup.
-    def _is_field(l):
-        cid = _field(l, "category_id")
-        return material_splits(cid) and cid == field_category_id(
-            line_system(l, "module3_caller._structure_blocks: a line with no material"))
+    ORDERING (unchanged): the structure the roof measurements represent (the user-asserted roof_structure_id) comes
+    FIRST; the others follow, ordered by the trailing integer of their ROOF id (ROOF1, ROOF2, ...) as a deterministic
+    tiebreak. When no structure was asserted, the one with the most facets leads, then the same tiebreak.
+    HEADING (FRAME IMPFIX6): the building's neutral label. Being first or largest says nothing about which building it is."""
     def _get(name):
         return (module2_result.get(name, ()) if isinstance(module2_result, Mapping)
                 else getattr(module2_result, name, ())) or ()
@@ -195,14 +299,13 @@ def _structure_blocks(module2_result: Any, roof_structure_id: Optional[str]) -> 
         return ()
     counts = dict(_get("structure_facet_counts"))
     affected = dict(_get("structure_affected_SF"))
+    by_system = {s: dict(v) for s, v in _get("structure_system_affected_SF")}
     repl_by = {s: list(v) for s, v in _get("replacement_facets_by_structure")}
     rep_by = {s: list(v) for s, v in _get("repair_facets_by_structure")}
-    # HEADING tracks SIZE (the largest structure is the dwelling) — consistent with §3's material list.
-    # ORDER tracks the ASSERTED structure the measurements represent (roof_structure_id), which comes
-    # first; usually that IS the largest, so the two coincide. Subordinate structures follow by the
-    # trailing integer of their ROOF id.
-    dwelling_by_size = max(counts, key=lambda s: counts.get(s, 0)) if counts else None
-    primary = roof_structure_id if roof_structure_id in by_lines else dwelling_by_size
+    # ORDER only: the ASSERTED structure (roof_structure_id) first, else the largest; the rest by the trailing integer of their ROOF id.
+    labels = _building_labels(module2_result)
+    largest = max(counts, key=lambda s: counts.get(s, 0)) if counts else None
+    primary = roof_structure_id if roof_structure_id in by_lines else largest
 
     import re as _re
     def _tiebreak(s):
@@ -210,25 +313,14 @@ def _structure_blocks(module2_result: Any, roof_structure_id: Optional[str]) -> 
         return (0, int(m.group(1))) if m else (1, str(s))
     ordered = sorted(by_lines, key=lambda s: (0, ()) if s == primary else (1, _tiebreak(s)))
 
-    detached_n = 0
     out = []
     for sid in ordered:
-        n = counts.get(sid, 0)
-        if sid == dwelling_by_size:
-            heading = f"Dwelling — {n} facets" if n else "Dwelling"
-        else:
-            detached_n += 1
-            suffix = f" {detached_n}" if (len(ordered) - 1) > 1 else ""
-            heading = f"Detached structure{suffix} — {n} facets" if n else f"Detached structure{suffix}"
-        lines = by_lines[sid]
-        shake_sq = next((_field(l, "qty") for l in lines if _is_field(l) and _field(l, "unit") == "SQ"), None)
-        shake_ea = next((_field(l, "qty") for l in lines if _is_field(l) and _field(l, "unit") == "EA"), None)
+        heading = _building_heading(labels[str(sid or "")], counts.get(sid, 0))       # FRAME IMPFIX6
         out.append({
             "structure_id": sid,
             "heading": heading,
             "affected_SQ": round(float(affected.get(sid, 0.0)) / 100.0, 4),
-            "shake_SQ": shake_sq,
-            "shake_EA": shake_ea,
+            "system_SQ": {k: round(float(v) / 100.0, 4) for k, v in (by_system.get(sid) or {}).items()},      # FRAME IMPFIX29: per covering
             "replacement_facets": list(repl_by.get(sid, [])),
             "repair_facets": list(rep_by.get(sid, [])),
         })
@@ -262,14 +354,16 @@ def _project_p3(argument_pack: Mapping[str, Any], photos: Optional[Sequence[Any]
 
 
 def _one_line(line: Any) -> Mapping[str, Any]:
-    category_id = _field(line, "category_id")
+    from appurtenance_review import strip_internal_question     # FRAME IMPFIX29: these citations are printed now; a report is built only after the
+    category_id = _field(line, "category_id")                   # review is resolved, and the bridge clears the clause from the claim's list alone
     return {
         "item": _field(line, "item", category_id),
         "category_id": category_id,
         "xact_code": _field(line, "xact_code", None),
-        "citation": _field(line, "citation", None),
+        "citation": strip_internal_question(_field(line, "citation", None)) or None,
         "qty": _field(line, "qty"),
         "unit": _field(line, "unit"),
+        "material_profile_id": _field(line, "material_profile_id"),          # FRAME IMPFIX25
         "gate": _field(line, "gate", "module2"),
     }
 
@@ -294,25 +388,18 @@ def _m2_required_lines_by_structure(module2_result: Any) -> Sequence[Mapping[str
     """Per-structure material lists for the report's §3. EMPTY unless the roof has 2+ structures, so a
     single-structure roof renders exactly as before (the renderer falls back to the flat required_lines
     and the output is byte-identical). Each entry carries a human heading and the structure's own lines.
-    The largest structure (most facets) is the Dwelling; the rest are Detached structures."""
+    FRAME IMPFIX6: the heading is the building's neutral label, the same one as in every other section."""
     by_structure = (module2_result.get("aggregated_scope_by_structure", ()) if isinstance(module2_result, Mapping)
                     else getattr(module2_result, "aggregated_scope_by_structure", ()))
     if len(by_structure) < 2:
         return ()
     counts = dict((module2_result.get("structure_facet_counts", ()) if isinstance(module2_result, Mapping)
                    else getattr(module2_result, "structure_facet_counts", ())) or ())
-    # The structure with the most facets is the main dwelling; others are detached (garage/shop/etc.).
-    dwelling_sid = max(counts, key=lambda s: counts.get(s, 0)) if counts else None
-    detached_n = 0
+    labels = _building_labels(module2_result)
     out = []
     for sid, lines in by_structure:
         n = counts.get(sid, 0)
-        if sid == dwelling_sid:
-            heading = f"Dwelling — {n} facets" if n else "Dwelling"
-        else:
-            detached_n += 1
-            suffix = f" {detached_n}" if len(by_structure) > 2 else ""
-            heading = f"Detached structure{suffix} — {n} facets" if n else f"Detached structure{suffix}"
+        heading = _building_heading(labels[str(sid or "")], n)                        # FRAME IMPFIX6
         out.append({"structure_id": sid, "facet_count": n, "heading": heading,
                     "lines": [_one_line(l) for l in lines]})
     return tuple(out)
@@ -331,6 +418,7 @@ def _m2_required_lines(module2_result: Any) -> Sequence[Mapping[str, Any]]:
             "citation": _field(line, "citation", None),
             "qty": _field(line, "qty"),
             "unit": _field(line, "unit"),
+            "material_profile_id": _field(line, "material_profile_id"),      # FRAME IMPFIX25: whose engine made the line; never printed
             "gate": _field(line, "gate", "module2"),
             # (There used to be a SECOND "citation" key here assigning the GATE — a duplicate dict
             # key that silently overwrote the real citation with "AUTO"/"CONFIRM". It is why the
@@ -397,7 +485,7 @@ def _required_scope_from_required_map(required: Mapping[str, Mapping[str, Any]],
     folded = {comp for val in required.values() for comp in (val.get("combined_from") or ())}
     return tuple({"category_id": (cat := ("RIDGE_HIP_CAP" if key == "RIDGE_HIP_CAP__combined" else key)),
                   "quantity": val.get("comparison_quantity"), "unit": val.get("comparison_unit"),
-                  "citation": cites.get(cat)}
+                  "citation": _field_lines_citation(val) or cites.get(cat)}   # FRAME MB01d-K9 r1e: each line's own authority
                  for key, val in required.items() if key not in folded)
 
 
@@ -419,7 +507,7 @@ def _shake_dual_from_lines(lines: Sequence[Mapping[str, Any]], comparison_result
     # a membrane bills SQ alone. So on a mixed roof the first matching row is the coursed system's in every
     # case this tree can produce, and the single-system result is unchanged. Resolving it from the row's own
     # system (ScopeLine.material_profile_id, which serialization still drops) is the proper retirement.
-    _fids = frozenset(field_category_ids())
+    _fids = _dual_field_ids()                    # FRAME MB-01b R3c r1b: the COURSED covering's field id only
     for line in lines:
         if line.get("category_id") in _fids:
             return {"comparison_quantity": line.get("required_quantity"), "comparison_unit": line.get("required_unit", "SQ"),
@@ -436,12 +524,60 @@ def _shake_dual_from_required(required: Optional[Mapping[str, Mapping[str, Any]]
     # supporting quantity, which only a coursed covering has" note as _shake_dual_from_lines above.
     if not required:
         return None
-    _fid = next((f for f in sorted(field_category_ids()) if f in required), None)
+    # FRAME MB-01b R3c r1b (F-R3c-REPORT-01): the sorted-first FIELD key is NOT the coursed covering on a mixed roof —
+    # MODBIT_FIELD_RR sorts first, so the membrane's area (with its zero EA sentinel) was printed as the shake dual.
+    # Only a field id whose own roof system is coursed can carry a dual; with none in the map the dual is OMITTED.
+    _fid = next((f for f in sorted(_dual_field_ids()) if f in required), None)
     if _fid is None:
         return None
     shake = required[_fid]
     return {"comparison_quantity": shake.get("comparison_quantity"), "comparison_unit": shake.get("comparison_unit"),
             "supporting_quantity": shake.get("supporting_quantity"), "supporting_unit": shake.get("supporting_unit")}
+
+
+def _dual_field_ids() -> frozenset:
+    """FRAME MB-01b R3c r1b (F-R3c-REPORT-01): the field ids that can carry the SQ / EA dual. FRAME MB01d-K9 r1e
+    (F-MBD-CMP-QTY-01; Director v2.216): read from THE ONE comparison-basis resolver the keying itself uses
+    (module3_keying.dual_field_ids) — never from course geometry, which a future coursed package would satisfy without
+    having the dual. A physical-basis field id is never selected, and its EA sentinel is never read as a supporting count."""
+    return dual_field_ids()
+
+
+def _field_lines_citation(entry) -> Optional[str]:
+    """FRAME MB01d-K9 r1e (Owner v2.217): the authority cell of a physical-basis field row of more than one line.
+    * Not reconciled (c3, Director v2.218 C2-03): a tied breakdown — each line in the package's OWN words, its quantity and unit,
+      and its OWN authority, then the total those lines give, which IS the row's figure (checked; a mismatch RAISES). No word is
+      added about what a line is beyond the package's own words and authority.
+    * Reconciled with additional lines: every DISTINCT authority, joined (the comparison_caller._view_citations rule); the
+      reconciliation sentence states each line with its quantity.
+    None (the existing citation stands) for the locked dual, a row of one line, or a reconciled row with no additional line."""
+    if not isinstance(entry, Mapping) or entry.get("comparison_basis") != FIELD_BASIS_PHYSICAL_LINES \
+            or entry.get("field_reconciled") == "MEASURED_ONLY":
+        return None
+    lines = [ln for ln in (entry.get("field_lines") or ()) if isinstance(ln, Mapping)]
+    if not entry.get("field_reconciled") and len(lines) > 1:
+        total = round(sum(float(ln["qty"]) for ln in lines), 4)
+        if abs(total - float(entry.get("comparison_quantity") or 0.0)) > 1e-9:
+            raise ValueError(f"FRAME: a physical field row's lines ({total}) do not give its figure "
+                             f"({entry.get('comparison_quantity')}); no report is produced.")
+        return "; ".join(f"{ln['item']}, {float(ln['qty']):.4f} {ln['unit']}" + (f" — {ln['citation']}" if ln.get("citation") else "")
+                         for ln in lines) + f"; together {total:.4f} SQ"
+    out = []
+    for ln in lines:
+        c = str((ln or {}).get("citation") or "")
+        for part in c.split("; "):
+            if part and part not in out:
+                out.append(part)
+    return "; ".join(out) if len(out) > 1 else None
+
+
+def _with_field_citation(line: Mapping[str, Any], required: Optional[Mapping[str, Any]]) -> Mapping[str, Any]:
+    """A comparison line of a physical-basis field row gains its lines' own authorities (see _field_lines_citation), unless the
+    comparison already stated the row's authorities."""
+    cit = _field_lines_citation((required or {}).get(line.get("category_id"))) if isinstance(required, Mapping) else None
+    if cit is None or line.get("row_citation"):
+        return line
+    return dict(line, row_citation=cit)
 
 
 def _line_with_render_defaults(line: Mapping[str, Any]) -> Mapping[str, Any]:

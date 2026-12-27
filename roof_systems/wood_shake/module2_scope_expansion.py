@@ -29,6 +29,7 @@ REGRESSION INTEGRITY:
 """
 
 import math
+from fractions import Fraction   # FRAME WS03j5 (C): the shake count's exact product
 from dataclasses import dataclass, field
 from typing import Mapping, Optional
 
@@ -36,12 +37,20 @@ from shared_category_registry import user_category_or_unmapped as _user_category
 # FRAME v106.6g2: shared vocabulary, not a package number — whether a measurement contradicts a declared
 # type is a fact about the TYPE, so it is asked of the type table and answered the same way on every surface.
 from appurtenance_types import size_suggests_mislabel as _size_suggests_mislabel
+# FRAME AP-04b r1: the item text of each pipe-jack label. The generic jack's text is unchanged; the 6in / 8in nominal
+# jacks name their size, so the report keeps sizes apart. modbit_scope_expansion carries the SAME words, so like kind
+# merges across coursed and membrane roofs exactly when it is the same jack (asserted by ap04b_pipe_jack_sizes_regression).
+PIPE_JACK_ITEM = {"PIPE": "Pipe-jack flashing",
+                  "PIPE_6": "Pipe-jack flashing - 6 in pipe",
+                  "PIPE_8": "Pipe-jack flashing - 8 in pipe"}
 from appurtenance_types import mislabel_citation as _mislabel_citation
+from appurtenance_types import is_run_category as _is_run_category
 from wood_shake_geometry import three_course_extent_ft    # v90: the ONE transition tie-in extent authority (FRAME v95: package)
 from wood_shake_geometry import SYSTEM_ID as _SYSTEM_ID   # FRAME v104c: the engine stamps its own material on every line
 # FRAME ARC-04a: the legacy wood-shake defaults are THIS package's (wood_shake_geometry's), no longer core's. Until
 # ARC-04a they were imported from core/contracts/scope_contract, which defined a second copy for M1Interface's defaults.
 from wood_shake_geometry import EXPOSURE_IN, SHAKE_WIDTH_IN
+from wood_shake_geometry import APPURTENANCE_BASE_CLEARANCE_IN   # FRAME WS02 (WS-K-02): the point IWS perimeter
 from wood_shake_geometry import DEFAULT_SHAKE_MEASUREMENTS as _DEFAULT_SHAKE_MEASUREMENTS
 from scope_contract import (CAP_THRESHOLD,                 # FRAME v106.5: THE ONE continuous-metal rule (was a copy here)
                             METAL_EXPOSED, METAL_CONCEALED, METAL_NONE, METAL_MEMBRANE, METAL_UNKNOWN,
@@ -118,7 +127,62 @@ def _shakes_per_sq(width_in=SHAKE_WIDTH_IN, exposure_in=EXPOSURE_IN):
 
 def _shake_count(affected_SF, repair_factor, width_in=SHAKE_WIDTH_IN, exposure_in=EXPOSURE_IN):
     # §2: ceil ONCE, after repair_factor; repair_factor on COUNT only, never area
-    return math.ceil(affected_SF / 100.0 * _shakes_per_sq(width_in, exposure_in) * repair_factor)
+    # FRAME WS03j5 (Director v2.436 C, IQA15-P1): the same formula, SF / 100 x 14400 / (width x exposure) x repair_factor, evaluated
+    # EXACTLY on the values given (no rounded intermediate such as 14400 / 70 = 205.714...), then the ONE ceiling. A float product
+    # landed one shake high on an exactly integral count (26.25 SF at 7 x 10 in is exactly 54 shakes; the float product read
+    # 54.00000000000001 and billed 55). [WS03j5 rule: every excess, however small, added a shake - superseded by WS-K-10 below]; zero is zero;
+    # no epsilon, no truncation, no change to density or to the area handed in.
+    # FRAME WS03j8 (Owner ruling WS-K-10, Director v2.442 A): the approved 0.001 estimating allowance, applied ONCE to each emitted
+    # repair piece-count line after the density and repair factors and before that single ceiling, on the same exact product q:
+    # q == 0 -> 0; q > 0 -> m = floor(1000 q + 1/2) exactly, then max(1, ceil(m / 1000)) with exact division. Exact 54.0005 gives 55;
+    # a true excess smaller than 0.0005 above an integer gives that integer (it can remove a whole piece on a line). Every line is
+    # rounded by itself (never pooled); no half-even, binary intermediate, epsilon, snapping or display text. A negative q is
+    # outside the rule and keeps the existing ceiling. This supersedes the full-precision ceiling for these counts only.
+    _shakes_per_sq(width_in, exposure_in)          # the same width / exposure validation as before
+    q = (Fraction(affected_SF) / 100 * 14400 / (Fraction(float(width_in)) * Fraction(float(exposure_in)))
+         * Fraction(repair_factor))
+    if q == 0:
+        return 0
+    if q < 0:
+        return math.ceil(q)
+    m = math.floor(1000 * q + Fraction(1, 2))
+    return max(1, math.ceil(Fraction(m, 1000)))
+
+# FRAME WS03 (F02): the lines an appurtenance interface bills FROM the item's disturbance / IWS extent. The item's own
+# flashing line already carries the question (above); a valley / ridge / edge line never appears on an appurtenance
+# interface and is not listed.
+_DISPUTE_DEPENDENT_CATEGORIES = frozenset({"SHAKE_FIELD_RR", "FIELD_FELT", "APPURT_IWS", "STEEP_CHARGE", "HIGH_SLOPE_CHARGE"})
+
+
+def _appurt_iws_SF(a):
+    """FRAME WS02 (Director v2.384, Owner rules WS-K-02 / WS-K-03): the wood-shake appurtenance ice & water, SF.
+
+    POINT (base-flashed: pipe jack, box / turtle vent, turbine, vent cap, power-vent unit), WS-K-02: a strip
+    APPURTENANCE_BASE_CLEARANCE_IN (6 in) wide on all four sides of the verified flashing base, corners included, the
+    base itself excluded: ((w + 12)(h + 12) - w h) / 144 with w, h in inches, here in feet with the same allowance the
+    disturbance zone adds. The base is geometry_core.point_flashing_base_ft (the type's standard base or the larger
+    measured size, per axis) — the base the zone is sized from, never the input origin. An estimating approximation the
+    Owner approved for all four sides; not the hole, not the whole zone. (12 x 12 in base: 4 SF zone, 3 SF IWS.)
+
+    DIMENSIONED curb (chimney, skylight, other measured curb), WS-K-03: the curb's own governed shake disturbance SF
+    (footprint + 21 in clearance each side, clipped, net of holes, before union with other repairs), carried by the
+    assembly as Appurt.iws_zone_SF. Not an 18 in ring and no added vertical allowance: the zone's 21 in already covers
+    the deck strip plus the run up the curb.
+
+    Neither fact present — a construction that predates WS02, or an untyped hand marker with no standard base —
+    keeps the prior basis, affected_SF (the measured footprint). A marker with no geometry (a cover-only power vent)
+    has neither fact and affected_SF 0, so no IWS falls out, exactly as before."""
+    bw, bh = a.flashing_base_w_ft, a.flashing_base_h_ft
+    # FRAME WS03 (Owner rule WS-K-06, finding F03): coverage that an item assembled earlier on the SAME plane already covers is
+    # billed once — this item bills its own ring / zone less that measured overlap (Appurt.iws_overlap_SF, the assembly's
+    # union on the carve's own grid). With no overlap, or no measurement, the figure is exactly the WS02 one.
+    _overlap = float(a.iws_overlap_SF or 0.0)
+    if bw is not None and bh is not None:
+        allowance_ft = APPURTENANCE_BASE_CLEARANCE_IN / 12.0
+        return max(0.0, (bw + 2.0 * allowance_ft) * (bh + 2.0 * allowance_ft) - bw * bh - _overlap)
+    if a.iws_zone_SF is not None:
+        return max(0.0, float(a.iws_zone_SF) - _overlap)
+    return float(a.affected_SF)
 
 def _felt_interlayment_ratio(exposure_in):
     """SF of interlayment felt per SF of roof.
@@ -196,6 +260,65 @@ def interface_profile(iface: M1Interface) -> dict:
             "length_in": float(p.get("length_in", _DEFAULT_SHAKE_MEASUREMENTS["length_in"]))}
 
 
+# ---- FRAME MB-01b R3c r1: THE MIXED MODBIT / WOOD-SHAKE NON-VALLEY TRANSITION — THE SHAKE SIDE ------------------------------
+# Owner field ruling MB-01 Q3 (2026-11-25) and OD-R3-3(b, c) (2026-11-28). At a released mixed break (membrane below, shake
+# above; core: transition_events §1j + module2_assembly) the shake side owns two components of the one physical boundary, each
+# measured once along the run core hands it, in a line of its OWN words (so a mixed line never merges with, or relabels, the
+# ordinary eave starter or transition flashing): the wood starter course a few inches above the seam (the exact offset was
+# never ruled and is not stated as a number) and the transition metal along the full run on the shake side — 14 in default,
+# 20 in override, the width an attribute in the words; it raises the shake butts so the shakes can breathe (not a ventilation
+# item). The shakes and felt are the facet's own: a replaced facet's field, or (membrane-only) the existing band. No IWS and
+# no ordinary transition line. No price or estimating code. Impossible input RAISES.
+MIXED_SHAKE_MODES = ("SHAKE_ONLY", "BOTH_REPLACED", "MODBIT_ONLY_RR")
+MIXED_METAL_WIDTHS_IN = (14.0, 20.0)     # copy of transition_events.MIXED_METAL_WIDTHS_IN (compared by the R3c regression)
+MIXED_STARTER_ITEM_FMT = ("Wood shake starter \u2014 mixed pitch transition {run}: starter course on {shake} a few inches above "
+                          "the seam with the membrane (exact offset not established), {lf} LF along the run")
+MIXED_STARTER_CITATION = ("Owner field ruling MB-01 Q3 (2026-11-25) \u2014 wood starter course placed a few inches above the "
+                          "transition seam (offset not ruled), then the first shake course with felt; measured once along the "
+                          "run")
+MIXED_METAL_ITEM_FMT = ("Transition flashing \u2014 mixed pitch transition {run}: {w}\u2033 metal on the {shake} shake side "
+                        "along the full run, raising the shake butts so the shakes can breathe (not ventilation), {lf} LF")
+MIXED_METAL_CITATION = ("Owner field ruling MB-01 Q3 (2026-11-25) / OD-R3-3(c) (2026-11-28) \u2014 metal the full length of the "
+                        "mixed transition on the wood-shake side, 14 in default, 20 in override (an attribute, not extra "
+                        "length); it lets the shakes breathe and is not a ventilation item")
+
+
+def _split_mixed(iface):
+    """(iface without its mixed runs, [mixed run Transitions]) — the interface unchanged (the same object) when it carries
+    none, so every other path below sees exactly what it saw before R3c."""
+    trs = list(getattr(iface, "transitions", None) or ())
+    mixed = [t for t in trs if getattr(t, "mixed_mode", None) is not None]
+    if not mixed:
+        return iface, []
+    from dataclasses import replace as _dc_replace
+    return _dc_replace(iface, transitions=[t for t in trs if getattr(t, "mixed_mode", None) is None]), mixed
+
+
+def _mixed_shake_lines(trs):
+    """The starter and metal lines of every mixed run core released to the shake side, run by run; [] when there is none."""
+    lines = []
+    for t in trs:
+        mode, side = getattr(t, "mixed_mode", None), getattr(t, "mixed_side", None)
+        run = tuple(str(e) for e in (getattr(t, "mixed_edge_ids", None) or ()))
+        shake = getattr(t, "mixed_shake_face_id", None)
+        slf, mlf, w = (getattr(t, k, None) for k in ("mixed_starter_LF", "mixed_metal_LF", "mixed_metal_width_in"))
+        nums = (slf, mlf, w)
+        if (mode not in MIXED_SHAKE_MODES or side != "SHAKE" or not run or not shake
+                or any(not isinstance(v, (int, float)) or isinstance(v, bool) or v != v or not v > 0 for v in nums)
+                or float(w) not in MIXED_METAL_WIDTHS_IN or abs(float(slf) - float(mlf)) > 1e-9
+                or bool(getattr(t, "selected", False))
+                or any(getattr(t, k, None) is not None for k in ("mixed_tie_in_SF", "mixed_strip_SF"))):
+            raise ValueError(f"FRAME: a mixed pitch transition reached the wood-shake package without complete, consistent "
+                             f"shake-side facts (mode {mode!r}, side {side!r}, run {run!r}, shake {shake!r}, starter / metal "
+                             f"/ width {nums!r}); core must hold such a break (transition_events \u00a71j).")
+        words = dict(run="+".join(run), shake=shake, lf=f"{float(slf):.2f}")
+        lines.append(ScopeLine(MIXED_STARTER_ITEM_FMT.format(**words), "STARTER", round(float(slf), 2), "LF", "AUTO",
+                               MIXED_STARTER_CITATION))
+        lines.append(ScopeLine(MIXED_METAL_ITEM_FMT.format(w=f"{float(w):g}", **words), "TRANSITION_FLASH",
+                               round(float(mlf), 2), "LF", "AUTO", MIXED_METAL_CITATION))
+    return lines
+
+
 # ---- the engine --------------------------------------------------------------
 def expand_scope(iface: M1Interface, repair_factor: float = 1.0):
     """Module 1 interface -> quantified Module 2 scope lines (Spec v1.2 §2).
@@ -205,6 +328,7 @@ def expand_scope(iface: M1Interface, repair_factor: float = 1.0):
     dial that produces 1.5x/2x the count would turn a sourced number into a positioning number. Do
     not wire it up thinking it was an oversight.
     """
+    iface, _mixed_trs = _split_mixed(iface)   # FRAME MB-01b R3c r1: a mixed run never reaches the ordinary transition rules
     out = []
     sf = iface.affected_SF
     _dims = interface_profile(iface)   # FRAME ARC-04a: the package resolves its own dimensions (were M1Interface fields)
@@ -321,8 +445,9 @@ def expand_scope(iface: M1Interface, repair_factor: float = 1.0):
             continue            # consolidate: one assembly per physical object
         seen_groups.add(gid)
 
-        if a.affected_SF > 0:
-            out.append(ScopeLine("Appurtenance IWS", "APPURT_IWS", round(a.affected_SF, 2),
+        _iws_sf = _appurt_iws_SF(a)
+        if _iws_sf > 0:
+            out.append(ScopeLine("Appurtenance IWS", "APPURT_IWS", round(_iws_sf, 2),
                                  "SF", "AUTO", "IWS standard around appurtenance"))
         ty = a.type.upper()
         # FRAME v106.6g2 — THE SIZE DOES NOT MATCH THE LABEL, SO THE LINE ASKS. Joseph, 2026-11-07: "I can't
@@ -359,8 +484,11 @@ def expand_scope(iface: M1Interface, repair_factor: float = 1.0):
         elif ty == "SKYLIGHT":
             _line = ScopeLine("Skylight flashing", "SKYLIGHT_FLASH", 1, "EA", "CONFIRM",
                               "mfr flashing kit")
-        elif ty == "PIPE":
-            _line = ScopeLine("Pipe-jack flashing", "PIPE_JACK_FLASH", 1, "EA", "AUTO",
+        elif ty in PIPE_JACK_ITEM:
+            # FRAME AP-04b r1: the generic jack and the 6in / 8in nominal jacks are ONE category (one physical jack,
+            # 1 EA); the item text names the size, so the report keeps the sizes apart (the merge key carries the
+            # item text) while the comparison still sees PIPE_JACK_FLASH. The generic text is unchanged.
+            _line = ScopeLine(PIPE_JACK_ITEM[ty], "PIPE_JACK_FLASH", 1, "EA", "AUTO",
                               "mfr / IRC flashing")
         elif ty == "TURTLE":
             _line = ScopeLine("Turtle / box vent", "BOX_VENT", 1, "EA", "AUTO", "mfr")
@@ -376,6 +504,13 @@ def expand_scope(iface: M1Interface, repair_factor: float = 1.0):
             # assertion (cover vs fan) that materially changes the scope, so it is never automatic.
             _line = ScopeLine("Power attic vent", "POWER_VENT", 1, "EA", "CONFIRM",
                               "mfr; roof-mount powered attic ventilator")
+        elif ty == "VENT_CAP":
+            # FRAME AP-04a (owner decision A): the roof EXHAUST CAP as a first-class type — an ordinary line with an
+            # ordinary authority, AUTO like the other base-flashed vents, so it compares against a carrier's
+            # exhaust-cap line instead of standing alone as a user-labelled row (AUD-01). The text is Xactimate's
+            # own wording for this item; the vent-pipe rain cap / collar is a different item (AP-04b).
+            _line = ScopeLine("Exhaust cap - through roof", "VENT_CAP", 1, "EA", "AUTO",
+                              "mfr / IRC flashing")
         else:
             # USER-DEFINED ("OTHER") — previously there was NO else branch, so a user-defined
             # appurtenance silently emitted NOTHING and contributed nothing to the material list.
@@ -387,9 +522,16 @@ def expand_scope(iface: M1Interface, repair_factor: float = 1.0):
             #                   rather than dropped or wrongly matched,
             #   * CONFIRM tier: the user must confirm a feature the tool did not classify.
             label = str(a.other_label).strip() if a.other_label else ""
+            # FRAME AP-01a (owner decision B): a single item can never bill a RUN category (ridge vent, step /
+            # endwall / transition flashing) as "1 EA" — those are LF along a run. Such a row is a mis-selection
+            # (or a legacy / crafted payload); it is routed to UNMAPPED, the existing "category not usable, a human
+            # must look" id, and appurtenance_review blocks Continue and export until the user reclassifies it.
+            # It is never dropped: the user's label still names the line.
+            _cat = ("UNMAPPED" if _is_run_category(a.other_category)
+                    else _user_category_or_unmapped(a.other_category))
             _line = ScopeLine(
                 label or "User-defined appurtenance",
-                _user_category_or_unmapped(a.other_category),
+                _cat,
                 1, "EA", "CONFIRM", "user-defined")
         # The flag lands on THIS appurtenance's line, by name. The catalog owns the wording
         # (appurtenance_types.mislabel_citation) so the coursed and membrane sides cannot drift apart.
@@ -398,6 +540,8 @@ def expand_scope(iface: M1Interface, repair_factor: float = 1.0):
             _line.citation = f"{_line.citation}{_mislabel_citation(_mis)}"
         out.append(_line)
 
+    out.extend(_mixed_shake_lines(_mixed_trs))   # FRAME MB-01b R3c r1: [] unless core released a mixed run's shake side
+
     # --- labor modifiers (§7) ---
     if sf > 0 and iface.facet_pitch_tier in STEEP_TIERS:
         out.append(ScopeLine("Steep charge", "STEEP_CHARGE", round(sf / 100.0, 4), "SQ",
@@ -405,6 +549,22 @@ def expand_scope(iface: M1Interface, repair_factor: float = 1.0):
     if sf > 0 and iface.high_slope_user_flag:
         out.append(ScopeLine("High-slope charge", "HIGH_SLOPE_CHARGE", round(sf / 100.0, 4),
                              "SQ", "CONFIRM", "labor standard"))
+
+    # FRAME WS03 (Director v2.391, Owner rule WS-K-05, finding F02): A DISPUTED ITEM'S DEPENDENT LINES ASK TOO. Through
+    # WS02 only the item's own flashing line carried the size question; its disturbance (the shake EA, felt and labour
+    # lines this interface bills from it) and its APPURT_IWS stayed AUTO although every one of them is sized from the
+    # same disputed extent. An appurtenance interface carries exactly that item's disturbance, so every quantity line
+    # here rides the same review: CONFIRM tier and the catalog's clause, which appurtenance_review's existing
+    # clear_resolved_questions strips once the user confirms (quantities are never touched; a correction recomputes).
+    # An item with no dispute, and every non-appurtenance interface, is untouched.
+    _disputes = [m for m in (_size_suggests_mislabel(a.type, a.other_category, a.width_ft, a.height_ft)
+                             for a in iface.appurts if a.contacted) if m is not None]
+    if _disputes:
+        _clause = _mislabel_citation(_disputes[0])
+        for _l in out:
+            if _l.category_id in _DISPUTE_DEPENDENT_CATEGORIES and _clause not in (_l.citation or ""):
+                _l.gate = "CONFIRM"
+                _l.citation = f"{_l.citation}{_clause}"
 
     # FRAME v104c: every line this engine produces says which roof system produced it. The package knows what it is;
     # nothing downstream infers it (ScopeLine.material_profile_id — bridge 4's per-line answer).

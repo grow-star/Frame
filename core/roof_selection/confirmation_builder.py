@@ -25,6 +25,67 @@ class ConfirmationValidationError(ValueError):
     """Raised when a UI-confirmed candidate cannot be translated safely."""
 
 
+# FRAME WS03j4 (Director v2.433 A): ONE reading of a submitted valley reference, used by page conversion, candidate display,
+# confirmation, the engine and the diagram BEFORE any truth test, iteration, coercion or lookup. A valley id is a non-empty
+# text value or an integer (never a bool); a valley list is a list or tuple of them. Everything else is malformed and is never
+# turned into ids (a text value is not iterated into characters, a mapping's keys are not ids, null is not "absent").
+def valley_id_text(value: Any) -> str | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        return value if value.strip() else None
+    if isinstance(value, int):
+        return str(value)
+    return None
+
+
+def _kind_of(value: Any) -> str:
+    if value is None:
+        return "is null"
+    if isinstance(value, bool):
+        return "is a true / false value, not a list"
+    if isinstance(value, (int, float)):
+        return "is a number, not a list"
+    if isinstance(value, str):
+        return "is empty text, not a list" if not value.strip() else "is a text value, not a list"
+    if isinstance(value, Mapping):
+        return "is a mapping, not a list"
+    return "is not a list"
+
+
+def classify_valley_id_list(row: Mapping[str, Any], key: str = "valley_ids") -> tuple[str, list[str], str | None]:
+    """('absent', [], None) when the key is missing; ('invalid', [], problem) when the value is not a list / tuple (null
+    included); ('list', ids, problem) for a list - ids are its usable entries in order, problem names how many entries are
+    not valley ids (None when all are). The problem text never echoes the submitted value."""
+    if key not in row:
+        return "absent", [], None
+    value = row[key]
+    if not isinstance(value, (list, tuple)):
+        return "invalid", [], f"{key} {_kind_of(value)}"
+    ids, bad = [], 0
+    for v in value:
+        t = valley_id_text(v)
+        if t is None:
+            bad += 1
+        else:
+            ids.append(t)
+    return "list", ids, (f"{key} has {bad} {'entry' if bad == 1 else 'entries'} that {'is not a valley id' if bad == 1 else 'are not valley ids'}"
+                         if bad else None)
+
+
+def classify_valley_id(row: Mapping[str, Any], key: str = "valley_id") -> tuple[str, str | None, str | None]:
+    """('ok', id, None) or ('invalid', None, problem) for one submitted valley id (a missing key is invalid here: a single
+    valley repair names its valley)."""
+    if key not in row:
+        return "invalid", None, f"{key} is missing"
+    t = valley_id_text(row[key])
+    if t is None:
+        v = row[key]
+        return "invalid", None, f"{key} " + ("is empty text" if isinstance(v, str) else
+                                            ("is a list, not one valley id" if isinstance(v, (list, tuple)) else _kind_of(v).replace(", not a list", "")))
+    return "ok", t, None
+
+
 def build_confirmation_from_selections(
     confirmed_candidates: Iterable[Mapping[str, Any] | Any],
     geom: Any | None = None,
@@ -110,16 +171,21 @@ def build_confirmation_from_selections(
             out["penetration_appurtenance_repairs"].append(row)
 
         elif kind == "notch":
+            # FRAME WS03j4 (Director v2.433 A): a malformed valley list is refused by name here (this boundary has no hold)
+            _st, _ids, _problem = classify_valley_id_list(params)
+            if _problem:
+                raise ConfirmationValidationError(f"confirmed notch: {_problem}")
             member_face_ids = tuple(str(v) for v in params.get("member_face_ids", ()) or source_ids)
             if len(member_face_ids) < 2:
                 raise ConfirmationValidationError("confirmed notch has fewer than two member faces")
             for face_id in member_face_ids:
                 _require_id(validators, "face", face_id)
-            _notch_vids = [str(v) for v in params.get("valley_ids", ())]
+            _notch_vids = list(_ids)
             out["notch_repairs"].append({
                 "label": _label(params, "+".join(member_face_ids)),
                 "member_face_ids": list(member_face_ids),
-                **({"valley_ids": _notch_vids} if _notch_vids else {}),
+                # FRAME WS03j3 (Director v2.431 B): a confirmed empty list stays explicit; an omitted key stays omitted
+                **({"valley_ids": _notch_vids} if _st == "list" else {}),
             })
 
         elif kind in {"transition", "appurtenance"}:
@@ -131,10 +197,17 @@ def build_confirmation_from_selections(
         else:
             raise ConfirmationValidationError(f"unknown confirmed candidate kind: {kind!r}")
 
+    # FRAME WS03j4 (Owner Amendment 01 / Director v2.434, WS-K-09): a valley repair with no valley metal claimed is legitimate —
+    # metal billing is not a confirmation requirement. What IS validated, independently of metal, is the repair's physical
+    # valley and side: an unclaimed single repair must name a VALLEY line that bounds its own facet. A claimed one is
+    # unchanged. No claim is ever added here.
     selected = set(out["selected_valley_ids"])
     for row in out["single_valley_repairs"]:
-        if row["valley_id"] not in selected:
-            raise ConfirmationValidationError(f"face {row['face_id']!r} references unconfirmed valley {row['valley_id']!r}")
+        if row["valley_id"] not in selected and geom is not None:
+            face = getattr(geom, "faces", {}).get(str(row["face_id"]))
+            if face is None or str(row["valley_id"]) not in {str(l) for l in getattr(face, "line_ids", ())}:
+                raise ConfirmationValidationError(f"face {row['face_id']!r} is not on valley {row['valley_id']!r}: a valley repair "
+                                                  f"needs a valley on its own facet (valley metal is optional)")
     return out
 
 
