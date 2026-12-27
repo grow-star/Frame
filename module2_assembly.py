@@ -4999,9 +4999,10 @@ def _filter_subshake_components(mask, gx, gy, threshold_sf: float = _ONE_SHAKE_S
     cell = float((gx[1] - gx[0]) * (gy[1] - gy[0]))
     visited = np.zeros_like(src, dtype=bool)
     rows, cols = src.shape
-    for r in range(rows):
-        for c in range(cols):
-            if not src[r, c] or visited[r, c]:
+    # FRAME IMPFIX33: only occupied cells can start a component. They are visited in the same row-by-row order, one row at a time.
+    for r in np.flatnonzero(src.any(axis=1)).tolist():
+        for c in np.flatnonzero(src[r]).tolist():
+            if visited[r, c]:
                 continue
             stack = [(r, c)]
             visited[r, c] = True

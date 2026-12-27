@@ -745,6 +745,9 @@
       background: #f3f5f9;
     }
 
+    /* FRAME IMPFIX32: figures and shading of the earlier selection, while the engine works on the newest */
+    .metric-grid.computing .metric .value { opacity: 0.45; }
+    svg.awaiting-engine .affected, svg.awaiting-engine .affected-label { opacity: 0.35; }
     .metric-grid.computing .metric {
       box-shadow: inset 0 0 0 2px rgba(47, 111, 237, 0.12);
     }
@@ -1261,7 +1264,7 @@
           <div class="compute-controls-head">
             <div>
               <div class="label">Compute mode</div>
-              <p class="note" id="computeModeNote">Live recomputes after every selection. For faster performance, switch to Manual and compute once.</p>
+              <p class="note" id="computeModeNote">Live recomputes after every selection.</p>
             </div>
             <div class="compute-toggle" role="group" aria-label="Compute mode">
               <button id="liveModeButton" type="button" class="on">Live</button>
@@ -1270,7 +1273,7 @@
           </div>
           <div class="compute-action-row">
             <button class="primary compute-button-hidden" id="manualComputeButton" type="button">Compute</button>
-            <div class="compute-stale-note" id="staleTotalsNote">Selection changed — recompute to update shading and totals.</div>
+            <div class="compute-stale-note" id="staleTotalsNote" role="status">Selection changed — recompute to update shading and totals.</div>
           </div>
         </div>
 
@@ -1364,11 +1367,127 @@
     </section>
   </main>
 
+  <!-- FRAME IMPFIX32 (P2-LIVE-01): the text of page 2's engine worker. The page starts it from this text, so no file is added. It loads the one
+       bridge, unchanged, and the bridge loads the one runtime. A worker has no document and a different base address, and the bridge uses both
+       while it loads: `document` stands in for the script tag it adds, and relative addresses are read as the page reads them. -->
+  <script type="text/x-frame-engine-worker" id="engineWorkerSource">
+    let bridge = null;
+    let turn = Promise.resolve();
+    function openBridge(bridgeUrl, pageBase) {
+      const pageFetch = self.fetch.bind(self);
+      self.fetch = (address, options) => pageFetch(typeof address === 'string' ? new URL(address, pageBase).href : address, options);
+      self.document = {
+        createElement: () => ({}),
+        head: { appendChild: (script) => {
+          delete self.document;                          // only for this one step: nothing after it may take the worker for a page
+          try { importScripts(script.src); } catch (error) { script.onerror(error); return; }
+          script.onload();
+        } },
+      };
+      return import(bridgeUrl).then((loaded) => loaded.ready().then(() => { bridge = loaded; return true; }));
+    }
+    async function answer(message) {
+      const { id, name, args } = message;
+      try {
+        const value = name === 'open' ? await openBridge(...args) : await bridge[name](...args);
+        self.postMessage({ id, ok: true, value });
+      } catch (error) {
+        self.postMessage({ id, ok: false, error: String((error && error.message) || error), pythonTraceback: String((error && error.pythonTraceback) || '') });
+      }
+    }
+    self.onmessage = (event) => { turn = turn.then(() => answer(event.data)); };
+  </script>
   <script type="module">
-    import { ready, roofLayout, workbenchUpdate, diagramData, transitionStates } from './pyodide_bridge.js';
     // FRAME v105.5: the namespace import reads registeredRoofSystems WITHOUT making it a hard link-time
     // requirement — a bridge that predates it (or a test stub) leaves the page exactly as it was.
-    import * as RoofBridge from './pyodide_bridge.js';
+    import * as PageBridge from './pyodide_bridge.js';
+
+    // FRAME IMPFIX32 (P2-LIVE-01) — THE ENGINE RUNS IN A WORKER, so the page can draw and take input while it works. The page holds ONE runtime:
+    // the worker's; importing the bridge here loads none, it only says which calls exist. Calls go one at a time (the bridge keeps its inputs in
+    // shared Python names). If this browser cannot open the worker, the worker is ended first and the bridge runs on the page as it did before,
+    // which pauses the page during a compute. That is tried once, only while opening. A worker that stops later is not replaced: every call says so.
+    const engine = (() => {
+      let worker = null;
+      let opening = null;
+      let opened = false;
+      let onPage = false;
+      let failed = null;
+      let current = null;                                // the one call that is out
+      let count = 0;
+      let line = Promise.resolve();
+      function end(error) {
+        if (worker) worker.terminate();
+        worker = null;
+        if (opened) failed = error;
+        const waiting = current;
+        current = null;
+        if (waiting) waiting.reject(error);
+      }
+      function stopped() {
+        end(new Error('The calculation engine stopped, so nothing more can be computed here. Reload this page to go on.'));
+      }
+      function take(message) {
+        if (!current || !message || message.id !== current.id) return;
+        const waiting = current;
+        current = null;
+        if (message.ok) { waiting.resolve(message.value); return; }
+        const error = new Error(message.error);
+        if (message.pythonTraceback) error.pythonTraceback = message.pythonTraceback;
+        waiting.reject(error);
+      }
+      function send(name, args) {
+        return new Promise((resolve, reject) => {
+          count += 1;
+          current = { id: count, resolve, reject };
+          try { worker.postMessage({ id: count, name, args }); } catch (error) { current = null; reject(error); }
+        });
+      }
+      async function open() {
+        let address = '';
+        try {
+          address = URL.createObjectURL(new Blob([document.getElementById('engineWorkerSource').textContent], { type: 'text/javascript' }));
+          worker = new Worker(address);
+          worker.onmessage = (event) => take(event.data);
+          worker.onerror = stopped;
+          worker.onmessageerror = stopped;
+          await send('open', [new URL('./pyodide_bridge.js', document.baseURI).href, document.baseURI]);
+        } catch (error) {
+          end(error);
+          onPage = true;
+          await PageBridge.ready();
+        } finally {
+          if (address) URL.revokeObjectURL(address);
+        }
+        opened = true;
+        document.body.setAttribute('data-engine-thread', onPage ? 'page' : 'worker');
+      }
+      // On the page's own thread the selection must be on screen before the call that holds the thread.
+      function painted() {
+        return new Promise((resolve) => {
+          setTimeout(resolve, 120);
+          requestAnimationFrame(() => setTimeout(resolve, 0));
+        });
+      }
+      function call(name, args) {
+        const answer = line.then(async () => {
+          if (!opening) opening = open();
+          await opening;
+          if (failed) throw failed;
+          if (name === 'ready') return true;
+          if (!onPage) return send(name, args);
+          await painted();
+          return PageBridge[name](...args);
+        });
+        line = answer.catch(() => {});
+        return answer;
+      }
+      return { call, pausesPage: () => onPage };
+    })();
+    const RoofBridge = Object.fromEntries(Object.keys(PageBridge).filter((name) => typeof PageBridge[name] === 'function')
+      .map((name) => [name, (...args) => engine.call(name, args)]));
+    const { ready, roofLayout, workbenchUpdate, transitionStates } = RoofBridge;
+    // The page's side of the work: which roof, the run that is out, the newest wish, the last answer. Page memory only, one roof, never saved.
+    const engineWork = { generation: 0, loop: null, wanted: null, repeats: 0, last: null, pending: false, messages: new Set() };
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
@@ -3330,11 +3449,14 @@
     }
     // When nothing is selected there is no compute to carry the engine's list, so ask the engine directly — only on a
     // roof whose facets carry two or more coverings (a one-covering roof can have no system boundary).
-    async function refreshBoundaryValleyRefusals(uiSelection) {
+    async function refreshBoundaryValleyRefusals(uiSelection, isCurrent) {      // FRAME IMPFIX32: an answer for an earlier selection is not used
       const inUse = new Set(((state.roofData && state.roofData.facets) || [])
         .filter((f) => !isFacetExcluded(f.facet_id)).map((f) => String(facetCovering(f.facet_id) || '')));
       if (inUse.size < 2 || typeof RoofBridge.diagramData !== 'function') { state.boundaryValleyRefusals = new Map(); return; }
-      try { setBoundaryValleyRefusals(await RoofBridge.diagramData(state.xmlText, uiSelection)); }
+      try {
+        const diagram = await RoofBridge.diagramData(state.xmlText, uiSelection);
+        if (isCurrent()) setBoundaryValleyRefusals(diagram);
+      }
       catch (_e) { /* the engine still refuses such a pick by name at compute; the offer list simply stays as it was */ }
     }
     function refuseIfBoundaryValley(valleyId, faceId) {
@@ -6392,9 +6514,17 @@
         return;
       }
       setBusy(true);
-      setStatus('loading', 'Checking penetrations before continuing…');
+      // FRAME IMPFIX32: a compute may be out. Continue waits for the newest one, then reads the selection; its answer is used, not computed again.
+      let leaving = false;
+      let checkedKey = currentSelectionKey();
       try {
+        if (engineWork.loop) {
+          showEngineStatus('Finishing the latest update before continuing…');
+          await engineWork.loop;
+        }
+        setStatus('loading', 'Checking penetrations before continuing…');
         const uiSelection = buildUiSelection();
+        checkedKey = currentSelectionKey(uiSelection);
         // FRAME AP-04c r1 — A CHOSEN CHIMNEY-TOP PART IS NEVER DROPPED OR GUESSED. A marker whose parts cannot be sent as
         // they stand (repair question unanswered, hand item incomplete, an invalid stored choice, an excluded facet), and a
         // linked chimney whose parts break the physical rules (a kind listed on two of its markers; a shroud with any other
@@ -6432,7 +6562,9 @@
         const hasRepairSelection = selectionHasRepairEvents(uiSelection);
         let diagram = { events: [] };
         if (hasRepairSelection) {
-          const result = await computeWorkbenchResult(uiSelection);
+          const result = await engineResult(uiSelection, checkedKey);
+          if (currentSelectionKey() !== checkedKey) { setStatus('error', CHANGED_DURING_CONTINUE); return; }
+          applyAppurtenanceReview(result && result.reviews);
           diagram = result.diagram || { events: [] };
           state.lastDiagramData = diagram;
           setBoundaryValleyRefusals(diagram);      // FRAME MB-01a r1 (G07)
@@ -6455,6 +6587,7 @@
         } else {
           resetTotals();                           // FRAME IMPFIX31: Manual mode can still show the figures of work since removed; never carried on
         }
+        checkedKey = currentSelectionKey();        // FRAME IMPFIX32: applying the answer can drop review keys that match nothing any more
         renderSlopeShares(diagram);                // FRAME WS02 (D7): the engine's per-slope readback (empty -> hidden)
         const zoneStatus = computePenetrationZoneStatus(diagram);
         const blockers = [];
@@ -6660,6 +6793,7 @@
           }
         }
         if (!sessionIsCurrent()) { showSuperseded(); return; }      // FRAME IMPFIX3: after the last wait; nothing below waits
+        if (currentSelectionKey() !== checkedKey) { setStatus('error', CHANGED_DURING_CONTINUE); return; }      // FRAME IMPFIX32
         // --- Build A: persist ONE claim-state object and route by the data ---
         const page1 = readPage1Payload() || {};
         const carrierEstimatePresent = Boolean(page1.estimate);
@@ -6685,13 +6819,17 @@
         // The report MODE is a consequence of the DATA (are there in-scope carrier lines?), never of
         // whether a PDF happened to be attached. One path, no special cases.
         setStatus('success', 'Selection confirmed. Opening claim details…');
+        leaving = true;
         window.location.href = './page3.html';
       } catch (error) {
         setStatus('error', error && error.message ? error.message : 'The penetration Continue check failed.');
       } finally {
         setBusy(false);
       }
+      // FRAME IMPFIX32: a change made while Continue was checking was recorded but could not ask for a compute
+      if (!leaving && (state.spliceLatchRecompute || currentSelectionKey() !== checkedKey)) recomputeAfterLatch();
     }
+    const CHANGED_DURING_CONTINUE = 'The selection changed while it was being checked, so nothing was carried forward. Press Continue again.';
 
 
     // ===================== TRANSITION REPAIR EVENTS — the two-question gate =====================
@@ -7722,6 +7860,10 @@
 
     function openRidgeForm(edgeId) {
       if (state.busy) return;
+      if (engineWork.pending) {                    // FRAME IMPFIX32: the form offers the length the repair touches, which is being computed
+        showEngineStatus('The repair area is still updating. Open this ridge again when the new shading is shown.');
+        return;
+      }
       const rg = ridgeById(edgeId);
       if (!rg) return;
       renderRidgeForm({ edgeId, ...(state.ridgeVents.get(String(edgeId)) || {}) });
@@ -11374,11 +11516,16 @@
         manualComputeButton.disabled = state.busy || !state.roofData;
       }
       if (metricGrid) metricGrid.classList.toggle('stale', manual && state.selectionChangedSinceLastCompute);
-      if (staleTotalsNote) staleTotalsNote.classList.toggle('visible', manual && state.selectionChangedSinceLastCompute);
+      if (staleTotalsNote) {                       // FRAME IMPFIX32: while a compute is out, in either mode, the note says the figures are the earlier ones
+        staleTotalsNote.classList.toggle('visible', engineWork.pending || (manual && state.selectionChangedSinceLastCompute));
+        staleTotalsNote.textContent = engineWork.pending ? 'Updating. Shading and totals are from before your latest changes.'
+          : 'Selection changed — recompute to update shading and totals.';
+      }
       if (computeModeNote) {
         computeModeNote.textContent = manual
           ? 'Manual mode: selections update immediately, but totals and red shading update only when you press Compute.'
-          : 'Live recomputes after every selection. For faster performance, switch to Manual and compute once.';
+          : engine.pausesPage() ? 'Live recomputes after every selection. In this browser the page pauses while it does; Manual computes once.'
+            : 'Live recomputes after every selection. You can keep working while it updates.';
       }
     }
 
@@ -11419,18 +11566,6 @@
       drawRoof();
     }
 
-
-    async function computeWorkbenchResult(uiSelection) {
-      // workbenchUpdate returns both the scope (with user items) and the diagram
-      // (which now includes user-appurtenance events), so a single call covers all cases.
-      const result = await workbenchUpdate(state.xmlText, uiSelection);
-      // FRAME v106.6g2 / B2 — and now the review, on the same round trip. Stored, never recomputed
-      // here. A missing or malformed `reviews` is treated as NOT OK rather than as "nothing
-      // pending": fail closed, because the one thing this must never do is let a claim through
-      // because the answer did not arrive.
-      applyAppurtenanceReview(result && result.reviews);
-      return result;
-    }
 
     // ---- B2: appurtenance size/label review -------------------------------------------------
     function applyAppurtenanceReview(reviews) {
@@ -11486,6 +11621,10 @@
     }
 
     function confirmReview(itemId) {
+      if (engineWork.pending) {                    // FRAME IMPFIX32: the question on screen can be about the item as it was
+        showEngineStatus('The size check is still updating. Confirm this item when the new answer is shown.');
+        return false;
+      }
       const review = reviewForItemId(itemId);
       if (!review || !review.decision_key) return false;
       if (review.confirmable === false) return false;          // FRAME AP-01a: reclassify, never confirm
@@ -11517,151 +11656,293 @@
       return rows;
     }
 
-    // Path A membership is the ENGINE's call, never the UI's: it depends on the >=95% sweep, which
-    // only the geometry knows. We ask, then draw.
-    async function refreshTransitionAuto(uiSelection) {
+    // ===================== FRAME IMPFIX32 (P2-LIVE-01) — ONE ENGINE RUN AT A TIME, OFF THE PAGE'S THREAD =====================
+    // A selection is recorded and drawn at once; the engine works beside it (see `engine` at the top). One run is in flight, and only the newest
+    // wish waits: edits made meanwhile replace it. A run belongs to a roof generation and to the exact payload it was sent. When it ends it is
+    // shown only if both are still the page's own; otherwise nothing of it is applied and the newest selection is computed. Until then the
+    // earlier shading and totals are marked as waiting. state.busy now means Continue is checking, or the roof failed to load: never a compute.
+    function setEnginePending(on) {
+      engineWork.pending = Boolean(on);
+      document.body.setAttribute('data-compute-pending', String(engineWork.pending));
+      svg.classList.toggle('awaiting-engine', engineWork.pending);
+      setTotalsComputing(engineWork.pending);
+      updateComputeUi();
+    }
+    function showEngineStatus(message) { engineWork.messages.add(message); setStatus('loading', message); }
+    function hideEngineStatus(earlierRefusal) {         // takes down this section's own message only; anything else on screen stays
+      const text = statusBox.textContent;
+      if (engineWork.messages.has(text) || (earlierRefusal && text === earlierRefusal)) hideStatus();
+    }
+
+    // The engine's answer for exactly this payload. `last` holds ONE answer (or one named refusal), for this roof and this payload only, so
+    // Continue and an undone edit do not compute the same thing twice. Each reader gets its own copy.
+    async function engineResult(uiSelection, key) {
+      const id = engineWork.generation + '|' + key;
+      const known = engineWork.last;
+      if (known && known.id === id) {
+        if (known.refusal) throw new Error(known.refusal);
+        return JSON.parse(known.text);
+      }
+      // workbenchUpdate returns the scope (with user items), the diagram (with user-appurtenance events) and the review, on one round trip.
+      let result;
+      try {
+        result = await workbenchUpdate(state.xmlText, uiSelection);
+      } catch (error) {
+        const refusal = error && typeof error.message === 'string' ? error.message : '';
+        if (refusal.startsWith('PYTHON: ')) engineWork.last = { id, refusal };       // the engine's own answer; a stopped engine is not one
+        throw error;
+      }
+      if (result && result.scope && result.diagram && result.reviews) engineWork.last = { id, text: JSON.stringify(result), states: null };
+      return result;
+    }
+    // Path A membership is the ENGINE's call, never the UI's: it depends on the >=95% sweep, which only the geometry knows. We ask, then draw.
+    // null when it did not answer. The roof's own list is the engine's confirmed transitions, so a roof without any has nothing to ask.
+    async function engineTransitionStates(uiSelection, key) {
+      if (Array.isArray(state.roofData.transitions) && !state.roofData.transitions.length) return {};
+      const id = engineWork.generation + '|' + key;
+      const known = engineWork.last;
+      if (known && known.id === id && known.states) return known.states;
       try {
         const states = await transitionStates(state.xmlText, uiSelection);
-        const auto = new Set();
-        const paths = new Map();
-        for (const [edgeId, path] of Object.entries(states || {})) {
-          paths.set(String(edgeId), String(path));
-          // CONSEQUENTIAL paths: swept (A) or on a replaced slope (R, v92). Neither is a user claim.
-          if (path === 'PATH_A' || path === 'PATH_R' || path === 'BOTH') auto.add(String(edgeId));
+        if (engineWork.last && engineWork.last.id === id && states) engineWork.last.states = states;
+        return states;
+      } catch (_e) { return null; }
+    }
+    function applyTransitionStates(states) {
+      const auto = new Set();                  // never invent an inclusion the engine did not make
+      const paths = new Map();
+      for (const [edgeId, path] of Object.entries(states || {})) {
+        paths.set(String(edgeId), String(path));
+        // CONSEQUENTIAL paths: swept (A) or on a replaced slope (R, v92). Neither is a user claim.
+        if (path === 'PATH_A' || path === 'PATH_R' || path === 'BOTH') auto.add(String(edgeId));
+      }
+      state.transitionAuto = auto;
+      state.transitionPath = paths;
+    }
+
+    // Showing a result rebuilds the drawing and the panels. It waits for a finger that is down (the tap or drag would be lost) and for a field
+    // being typed in or a list that is open. After a few seconds without use it goes on; a typed value is first handed to its own handler.
+    const handsOn = { pointers: new Set(), field: null, at: 0 };
+    const HANDS_ON_LIMIT_MS = 4000;
+    function isTypedField(el) {
+      return Boolean(el && el.matches && el.matches('textarea, select, input:not([type=checkbox]):not([type=radio]):not([type=button])'));
+    }
+    document.addEventListener('pointerdown', (event) => { handsOn.pointers.add(event.pointerId); handsOn.at = Date.now(); }, true);
+    document.addEventListener('pointermove', () => { if (handsOn.pointers.size) handsOn.at = Date.now(); }, { capture: true, passive: true });
+    for (const kind of ['pointerup', 'pointercancel']) {
+      document.addEventListener(kind, (event) => { handsOn.pointers.delete(event.pointerId); handsOn.at = Date.now(); }, true);
+    }
+    document.addEventListener('focusin', (event) => { handsOn.field = isTypedField(event.target) ? event.target : null; handsOn.at = Date.now(); });
+    document.addEventListener('focusout', () => { handsOn.field = null; });
+    document.addEventListener('input', () => { handsOn.at = Date.now(); }, true);
+    document.addEventListener('change', (event) => { if (event.target === handsOn.field && event.target.matches('select')) handsOn.field = null; }, true);
+    async function handsAreOff() {
+      for (;;) {
+        const idle = Date.now() - handsOn.at;
+        const field = handsOn.field && handsOn.field.isConnected ? handsOn.field : null;
+        if (!handsOn.pointers.size && !field && idle >= 80) return;            // 80 ms: the click that follows a release comes first
+        if (idle >= HANDS_ON_LIMIT_MS) {
+          handsOn.pointers.clear();
+          if (field) field.blur();
+          handsOn.field = null;
+          return;
         }
-        state.transitionAuto = auto;
-        state.transitionPath = paths;
-      } catch (_e) {
-        state.transitionAuto = new Set();      // never invent an inclusion the engine did not make
-        state.transitionPath = new Map();
+        await new Promise((resolve) => setTimeout(resolve, 40));
       }
     }
 
-    async function computeCurrentSelection(options = {}) {
-      if (!state.roofData || state.busy) return;
+    // Asks for the newest selection to be computed. Returns when nothing is left to compute. options.painted: the caller has drawn the selection.
+    function computeCurrentSelection(options = {}) {
+      if (!state.roofData || state.busy) return engineWork.loop || Promise.resolve();
       if (coveringChoiceRequired()) {     // FRAME v105.5: never compute on a covering nobody chose
+        engineWork.wanted = null;
         renderCoveringUi();
-        return;
+        return engineWork.loop || Promise.resolve();
       }
-      setBusy(true);
-      setTotalsComputing(true);
-      applyCheapSelectionUi();
+      if (!options.painted) applyCheapSelectionUi();
+      engineWork.wanted = options;
+      engineWork.repeats = 0;
       const uiSelection = buildUiSelection();
-      const selectionKey = currentSelectionKey(uiSelection);
+      const key = currentSelectionKey(uiSelection);
+      if (selectionHasRepairEvents(uiSelection)) {
+        state.selectionChangedSinceLastCompute = key !== state.lastComputedSelectionKey;
+        setEnginePending(true);
+      } else {
+        showNothingSelected(key);         // no engine figure is needed to show that nothing is selected
+        setEnginePending(false);
+      }
+      if (!engineWork.loop) engineWork.loop = runWantedComputes();
+      return engineWork.loop;
+    }
 
+    async function runWantedComputes() {
+      try {
+        while (engineWork.wanted) {
+          const options = engineWork.wanted;
+          engineWork.wanted = null;
+          await computeOnce(options);
+        }
+      } finally {
+        engineWork.loop = null;
+        setEnginePending(false);
+      }
+    }
+
+    async function computeOnce(options) {
+      const generation = engineWork.generation;
+      const uiSelection = buildUiSelection();
+      const key = currentSelectionKey(uiSelection);
+      const isCurrent = () => !pageSuperseded && generation === engineWork.generation && currentSelectionKey() === key;
       if (!selectionHasRepairEvents(uiSelection)) {
-        await refreshBoundaryValleyRefusals(uiSelection);   // FRAME MB-01a r1 (G07): mixed roofs only
-        state.transitionAuto = new Set();      // nothing selected -> nothing can sweep a transition
-        refusalStatusMessage = null;           // ARC-06a r2: nothing selected is not a refusal
-        document.body.setAttribute('data-compute-state', 'computed');
-        resetTotals();
-        computePenetrationZoneStatus({ events: [] });
-        renderFieldRepairPanel(null);          // FRAME MB-01b R4b r1: unconfirmed repairs stay listed (nothing is sent)
-        renderWallRunPanel(null);              // FRAME MB-01b R5a r1: saved answers stay listed (no replaced facet: stale)
-        renderTransitionReinforcementPanel(null);   // FRAME MB-01b R3a r1: saved width answers stay listed (not matched)
-        renderLowSlopePanel(null);             // FRAME MB-01c / Q8-A r1: the markers a shared object can bind (no object, no echo)
-        renderSlopeShares(null);               // FRAME WS02 (D7): no selection, no readback
-        state.selectionChangedSinceLastCompute = false;
-        state.lastComputedSelectionKey = selectionKey;
-        updateComputeUi();
-        hideStatus();
-        setTotalsComputing(false);
-        setBusy(false);
+        await refreshBoundaryValleyRefusals(uiSelection, isCurrent);   // FRAME MB-01a r1 (G07): mixed roofs only
+        if (isCurrent()) showNothingSelected(key); else computeWasOvertaken(options);
         return;
       }
-
-      setStatus('loading', options.message || 'Computing selected repair events…');
+      showEngineStatus(options.message || 'Computing selected repair events…');
+      let result = null;
+      let states = null;
+      let failure = null;
       try {
-        const result = await computeWorkbenchResult(uiSelection);
-        const scope = result.scope || {};
-        const diagram = result.diagram || { events: [] };
-        state.lastDiagramData = diagram;
-        setBoundaryValleyRefusals(diagram);        // FRAME MB-01a r1 (G07): the engine's list, every compute
-        renderSlopeShares(diagram);                // FRAME WS02 (D7): the engine's per-slope readback, every compute
-        // Which ridges the repair actually touches — the engine decides, and it bounds any vent.
-        state.ridgeContacts = (scope && scope.ridge_contacts) || {};
-        renderSlopePanel();                        // which facets now carry affected area -> which tiers charge
-        await refreshTransitionAuto(uiSelection);   // which transitions Path A auto-included
-        updateUserAppCarveFromDiagram(diagram);
-        renderUnresolvedRoofSystemNotice(scope);   // FRAME ARC-06a: refused / held work, named
-        renderRepairPatchPanel(scope);             // FRAME MB-01b R4a r1
-        renderFieldRepairPanel(scope);             // FRAME MB-01b R4b r1
-        renderWallRunPanel(scope);                 // FRAME MB-01b R5a r1
-        renderEdgeAssemblyPanel(scope);            // FRAME MB-01b Q4-EDGE r1
-        renderValleyAssemblyPanel(scope);          // FRAME MB-01b Q2-VALLEY r1
-        renderLayerStackPanel(scope);              // FRAME MB-01b Q5-LAYERS r1
-        renderLowSlopePanel(scope);                // FRAME MB-01c / Q8-A r1 (a reconcile marks the recompute below)
-        renderTransitionReinforcementPanel(scope); // FRAME MB-01b R3a r1
-        if (latchStaleSplices(scope)) {            // FRAME MB-01b R3a-OS r1: a stale splice answer is never reused later
-          state.spliceLatchRecompute = true;
-          renderTransitionReinforcementPanel();
-        }
-        if (latchStaleMixed(scope)) {              // FRAME MB-01b R3c r1: a stale mixed answer is never reused later
-          state.spliceLatchRecompute = true;
-          renderTransitionReinforcementPanel();
-        }
-        if (latchStaleEdgeAnswers(scope)) {        // FRAME MB-01b Q4-EDGE r1a: a stale edge answer is never reused later
-          state.spliceLatchRecompute = true;
-          renderEdgeAssemblyPanel();
-        }
-        if (latchStaleValleyAnswers(scope)) {      // FRAME MB-01b Q2-VALLEY r1: a stale valley answer is never reused later
-          state.spliceLatchRecompute = true;
-          renderValleyAssemblyPanel();
-        }
-        if (latchStaleLayerStacks(scope)) {        // FRAME MB-01b Q5-LAYERS r1: a stale layer-stack facet is never reused later
-          state.spliceLatchRecompute = true;
-          renderLayerStackPanel();
-        }
-        renderFieldTile(scope);                    // FRAME v98: the field covering in its own unit
-        totalSF.textContent = Number(scope.total_SF || 0).toFixed(1);
-        valleyLF.textContent = Number(scope.valley_LF || 0).toFixed(2);
-        // Fallback count (only if the engine returned no events array): count EVERY repair-event
-        // collection, transitions included — a transition-only selection must not read as "0 events".
-        const events = Array.isArray(diagram.events)
-          ? diagram.events.length
-          : ((uiSelection.valley_intersections || []).length
-             + (uiSelection.notches || []).length
-             + (uiSelection.appurtenances || []).length
-             + (uiSelection.user_appurtenance_repairs || []).length
-             + (uiSelection.transition_repairs || []).filter(isTransitionRepairRow).length);
-        eventCount.textContent = String(events);
-        state.selectionChangedSinceLastCompute = false;
-        state.lastComputedSelectionKey = selectionKey;
-        drawRoof();
-        // v92: the chips were drawn BEFORE the engine reported which transitions fired, so an auto (Path A / R)
-        // transition — and with it the unanswered-metal flag — lagged one interaction behind, and never showed
-        // at all on a fresh load or restore. Redraw them now that transitionAuto / transitionPath are current.
-        updateSelectedChips();
-        computePenetrationZoneStatus(diagram);
-        updateComputeUi();
-        refusalStatusMessage = null;           // ARC-06a r2: a computed selection clears the standing refusal
-        document.body.setAttribute('data-compute-state', 'computed');
-        hideStatus();
-      } catch (error) {
-        // FRAME ARC-06a r1 (independent QA r0 §5): when the engine REFUSES the whole selection (e.g. a transition across
-        // two roof systems — a named SYSTEM BOUNDARY, owner question Q-E3), the previous picture must not stay on
-        // screen beside the error looking like a computed repair. Clear the zones and totals: nothing is computed.
-        resetTotals();
-        renderUnresolvedRoofSystemNotice(null);
-        renderRepairPatchPanel(null);              // FRAME MB-01b R4a r1
-        renderFieldRepairPanel(null);              // FRAME MB-01b R4b r1
-        renderWallRunPanel(null);                  // FRAME MB-01b R5a r1
-        renderTransitionReinforcementPanel(null);  // FRAME MB-01b R3a r1
-        renderLowSlopePanel(null);                 // FRAME MB-01c / Q8-A r1: objects stay listed, no echo
-        renderSlopeShares(null);                   // FRAME WS02 (D7)
-        document.body.setAttribute('data-compute-state', 'refused');
-        refusalStatusMessage = 'Not computed — nothing on the roof is shaded or counted until this is resolved. '
-          + (error && error.message ? error.message : 'The engine could not update the selected events.');
-        setStatus('error', refusalStatusMessage);
-        updateComputeUi();
-      } finally {
-        setTotalsComputing(false);
-        setBusy(false);
+        result = await engineResult(uiSelection, key);
+        if (isCurrent()) states = await engineTransitionStates(uiSelection, key);
+      } catch (error) { failure = error || new Error('The engine could not update the selected events.'); }
+      if (isCurrent()) await handsAreOff();
+      if (!isCurrent()) { computeWasOvertaken(options); return; }
+      // From here to the end nothing waits: the whole result is applied, or the whole refusal.
+      if (!failure) {
+        try { showComputedResult(result, states, uiSelection, key); } catch (error) { failure = error || new Error(''); }
       }
-      if (state.spliceLatchRecompute) {            // FRAME MB-01b R3a-OS r1: compute again with the answer marked stale
-        state.spliceLatchRecompute = false;
-        handleSelectionChanged();
+      if (failure) showRefusedCompute(failure);
+      setBusy(state.busy);                         // the buttons and the mode note, from the state as it now is
+      if (state.spliceLatchRecompute) recomputeAfterLatch();
+    }
+
+    // The page moved on while this run was out. Nothing of it is applied.
+    function computeWasOvertaken(options) {
+      if (engineWork.wanted || pageSuperseded) return;                     // the newest selection is already waiting its turn
+      if (coveringChoiceRequired()) return;                                // FRAME v105.5: the covering bar asks; the answer computes
+      if (state.computeMode === 'live' && engineWork.repeats < 5) {        // changed without asking for a compute (an item's name): ask, a few times at most
+        engineWork.repeats += 1;
+        engineWork.wanted = options;
+        return;
       }
+      state.selectionChangedSinceLastCompute = currentSelectionKey() !== state.lastComputedSelectionKey;
+      setStatus('error', 'The selection changed while it was being computed, so that result was not used. '
+        + (state.computeMode === 'live' ? 'Make the change again, or switch to Manual and press Compute.' : 'Press Compute when you are ready.'));
+    }
+
+    // FRAME MB-01b R3a-OS r1: an answer was marked stale by the result itself: the same hook as any change, also while Continue waits for this run.
+    function recomputeAfterLatch() {
+      const continuing = state.busy;
+      state.spliceLatchRecompute = false;
+      state.busy = false;
+      try { handleSelectionChanged(); } finally { if (continuing) setBusy(true); }
+    }
+
+    function showNothingSelected(selectionKey) {
+      const earlierRefusal = refusalStatusMessage;
+      state.transitionAuto = new Set();      // nothing selected -> nothing can sweep a transition
+      refusalStatusMessage = null;           // ARC-06a r2: nothing selected is not a refusal
+      document.body.setAttribute('data-compute-state', 'computed');
+      resetTotals();
+      computePenetrationZoneStatus({ events: [] });
+      renderFieldRepairPanel(null);          // FRAME MB-01b R4b r1: unconfirmed repairs stay listed (nothing is sent)
+      renderWallRunPanel(null);              // FRAME MB-01b R5a r1: saved answers stay listed (no replaced facet: stale)
+      renderTransitionReinforcementPanel(null);   // FRAME MB-01b R3a r1: saved width answers stay listed (not matched)
+      renderLowSlopePanel(null);             // FRAME MB-01c / Q8-A r1: the markers a shared object can bind (no object, no echo)
+      renderSlopeShares(null);               // FRAME WS02 (D7): no selection, no readback
+      state.selectionChangedSinceLastCompute = false;
+      state.lastComputedSelectionKey = selectionKey;
+      hideEngineStatus(earlierRefusal);
+    }
+
+    function showComputedResult(result, states, uiSelection, selectionKey) {
+      // FRAME v106.6g2 / B2 — the review comes on the same round trip. A missing or malformed `reviews` is treated as NOT OK rather than as
+      // "nothing pending": fail closed, because the one thing this must never do is let a claim through because the answer did not arrive.
+      applyAppurtenanceReview(result && result.reviews);
+      const scope = result.scope || {};
+      const diagram = result.diagram || { events: [] };
+      state.lastDiagramData = diagram;
+      setBoundaryValleyRefusals(diagram);        // FRAME MB-01a r1 (G07): the engine's list, every compute
+      renderSlopeShares(diagram);                // FRAME WS02 (D7): the engine's per-slope readback, every compute
+      // Which ridges the repair actually touches — the engine decides, and it bounds any vent.
+      state.ridgeContacts = (scope && scope.ridge_contacts) || {};
+      renderSlopePanel();                        // which facets now carry affected area -> which tiers charge
+      applyTransitionStates(states);              // which transitions Path A auto-included
+      updateUserAppCarveFromDiagram(diagram);
+      renderUnresolvedRoofSystemNotice(scope);   // FRAME ARC-06a: refused / held work, named
+      renderRepairPatchPanel(scope);             // FRAME MB-01b R4a r1
+      renderFieldRepairPanel(scope);             // FRAME MB-01b R4b r1
+      renderWallRunPanel(scope);                 // FRAME MB-01b R5a r1
+      renderEdgeAssemblyPanel(scope);            // FRAME MB-01b Q4-EDGE r1
+      renderValleyAssemblyPanel(scope);          // FRAME MB-01b Q2-VALLEY r1
+      renderLayerStackPanel(scope);              // FRAME MB-01b Q5-LAYERS r1
+      renderLowSlopePanel(scope);                // FRAME MB-01c / Q8-A r1 (a reconcile marks the recompute below)
+      renderTransitionReinforcementPanel(scope); // FRAME MB-01b R3a r1
+      if (latchStaleSplices(scope)) {            // FRAME MB-01b R3a-OS r1: a stale splice answer is never reused later
+        state.spliceLatchRecompute = true;
+        renderTransitionReinforcementPanel();
+      }
+      if (latchStaleMixed(scope)) {              // FRAME MB-01b R3c r1: a stale mixed answer is never reused later
+        state.spliceLatchRecompute = true;
+        renderTransitionReinforcementPanel();
+      }
+      if (latchStaleEdgeAnswers(scope)) {        // FRAME MB-01b Q4-EDGE r1a: a stale edge answer is never reused later
+        state.spliceLatchRecompute = true;
+        renderEdgeAssemblyPanel();
+      }
+      if (latchStaleValleyAnswers(scope)) {      // FRAME MB-01b Q2-VALLEY r1: a stale valley answer is never reused later
+        state.spliceLatchRecompute = true;
+        renderValleyAssemblyPanel();
+      }
+      if (latchStaleLayerStacks(scope)) {        // FRAME MB-01b Q5-LAYERS r1: a stale layer-stack facet is never reused later
+        state.spliceLatchRecompute = true;
+        renderLayerStackPanel();
+      }
+      renderFieldTile(scope);                    // FRAME v98: the field covering in its own unit
+      totalSF.textContent = Number(scope.total_SF || 0).toFixed(1);
+      valleyLF.textContent = Number(scope.valley_LF || 0).toFixed(2);
+      // Fallback count (only if the engine returned no events array): count EVERY repair-event
+      // collection, transitions included — a transition-only selection must not read as "0 events".
+      const events = Array.isArray(diagram.events)
+        ? diagram.events.length
+        : ((uiSelection.valley_intersections || []).length
+           + (uiSelection.notches || []).length
+           + (uiSelection.appurtenances || []).length
+           + (uiSelection.user_appurtenance_repairs || []).length
+           + (uiSelection.transition_repairs || []).filter(isTransitionRepairRow).length);
+      eventCount.textContent = String(events);
+      state.selectionChangedSinceLastCompute = false;
+      state.lastComputedSelectionKey = selectionKey;
+      drawRoof();
+      // v92: the chips were drawn BEFORE the engine reported which transitions fired, so an auto (Path A / R)
+      // transition — and with it the unanswered-metal flag — lagged one interaction behind, and never showed
+      // at all on a fresh load or restore. Redraw them now that transitionAuto / transitionPath are current.
+      updateSelectedChips();
+      computePenetrationZoneStatus(diagram);
+      updateComputeUi();
+      const earlierRefusal = refusalStatusMessage;
+      refusalStatusMessage = null;           // ARC-06a r2: a computed selection clears the standing refusal
+      document.body.setAttribute('data-compute-state', 'computed');
+      hideEngineStatus(earlierRefusal);
+    }
+
+    function showRefusedCompute(error) {
+      // FRAME ARC-06a r1 (independent QA r0 §5): when the engine REFUSES the whole selection (e.g. a transition across
+      // two roof systems — a named SYSTEM BOUNDARY, owner question Q-E3), the previous picture must not stay on
+      // screen beside the error looking like a computed repair. Clear the zones and totals: nothing is computed.
+      resetTotals();
+      renderUnresolvedRoofSystemNotice(null);
+      renderRepairPatchPanel(null);              // FRAME MB-01b R4a r1
+      renderFieldRepairPanel(null);              // FRAME MB-01b R4b r1
+      renderWallRunPanel(null);                  // FRAME MB-01b R5a r1
+      renderTransitionReinforcementPanel(null);  // FRAME MB-01b R3a r1
+      renderLowSlopePanel(null);                 // FRAME MB-01c / Q8-A r1: objects stay listed, no echo
+      renderSlopeShares(null);                   // FRAME WS02 (D7)
+      document.body.setAttribute('data-compute-state', 'refused');
+      refusalStatusMessage = 'Not computed — nothing on the roof is shaded or counted until this is resolved. '
+        + (error && error.message ? error.message : 'The engine could not update the selected events.');
+      setStatus('error', refusalStatusMessage);
     }
 
     // FRAME MB-01b Q4-EDGE r1a (F-Q4-STATE-01) — a confirmed application method / edge answer is bound to its host facet's
@@ -11736,8 +12017,8 @@
     // engine can tell never-confirmed, changed-since and changed-back apart; dependent answers of THAT object only are cleared.
     function lowSlopeRowsForEngine() { return lowSlopeRowsFromWorkbench(state.lowSlopeObjects.entries()); }
     function lowSlopeChanged() {
-      // the panel shows the new state at once (with the last echo); the engine is asked again now, or — when a compute is already
-      // running on the older selection — once it ends (the R3a-OS latch), so an answer given mid-compute is never dropped
+      // the panel shows the new state at once (with the last echo); the engine is asked again now, or — while Continue is checking —
+      // once that ends (the R3a-OS latch), so an answer given meanwhile is never dropped
       renderLowSlopePanel();
       if (state.busy) state.spliceLatchRecompute = true;
       else handleSelectionChanged();
@@ -12393,7 +12674,7 @@
     function lowSlopeConfirm(oid) {
       const e = state.lowSlopeObjects.get(oid);
       const echo = lowSlopeEchoOf(oid);
-      if (!e || !echo || !echo.binding_now || state.busy || state.selectionChangedSinceLastCompute) {
+      if (!e || !echo || !echo.binding_now || state.busy || engineWork.pending || state.selectionChangedSinceLastCompute) {
         setStatus('error', 'Build the scope once more before confirming shared low-slope object ' + oid + '.');
         return;
       }
@@ -13107,7 +13388,7 @@
       state.selectionChangedSinceLastCompute = currentSelectionKey(uiSelection) !== state.lastComputedSelectionKey;
       updateComputeUi();
       if (state.computeMode === 'live') {
-        computeCurrentSelection({ message: 'Updating selected repair events…' });
+        computeCurrentSelection({ message: 'Updating selected repair events…', painted: true });
       }
     }
 
@@ -13115,6 +13396,7 @@
       const nextMode = mode === 'manual' ? 'manual' : 'live';
       if (state.computeMode === nextMode) return;
       state.computeMode = nextMode;
+      if (nextMode === 'manual') engineWork.wanted = null;      // FRAME IMPFIX32: Manual computes only when asked; a run already out may still be shown
       updateComputeUi();
       if (nextMode === 'live') {
         await computeCurrentSelection({ message: 'Switching to Live — refreshing totals and shading…' });
@@ -13468,6 +13750,9 @@
           }
         }
         state.roofData = await roofLayout(state.xmlText);
+        engineWork.generation += 1;          // FRAME IMPFIX32: another roof. No answer, wish or repeat of an earlier one can be used
+        engineWork.last = null;
+        engineWork.wanted = null;
 
         const facets = Array.isArray(state.roofData.facets) ? state.roofData.facets.length : 0;
         const valleys = Array.isArray(state.roofData.valleys) ? state.roofData.valleys.length : 0;
@@ -13482,9 +13767,10 @@
         renderSlopePanel();                 // pitches + auto steep tiers are visible from the start
         renderReplacementPanel();           // facet list for full replacement, visible from the start
         updateComputeUi();
-        await restorePage2FromSnapshot();   // Build: rehydrate saved workbench (if any), then recompute
         hideStatus();
-        setBusy(false);
+        setBusy(false);                     // FRAME IMPFIX32: before the restore's compute: the page is usable during it, and nothing here may
+                                            // clear a later lock (Continue pressed meanwhile) when that compute ends
+        await restorePage2FromSnapshot();   // Build: rehydrate saved workbench (if any), then recompute
       } catch (error) {
         roofSummary.textContent = 'Roof could not be loaded.';
         setStatus('error', error && error.message ? error.message : 'The engine failed to load in the browser. Refresh and try again.');

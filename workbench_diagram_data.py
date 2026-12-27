@@ -1003,7 +1003,11 @@ def _mask_boundary_rings(arr: Any) -> list[list[tuple[int, int]]]:
         return []
 
     nrows, ncols = mask.shape
-    ys, xs = np.nonzero(mask)
+    # FRAME IMPFIX33: a cell whose four neighbours are all True adds no edge below, so only the others are visited, in the same
+    # row-by-row order. Cells on the array's border are never treated as inner; slices only, so nothing wraps around.
+    inner = np.zeros_like(mask)
+    inner[1:-1, 1:-1] = mask[1:-1, 1:-1] & mask[:-2, 1:-1] & mask[2:, 1:-1] & mask[1:-1, :-2] & mask[1:-1, 2:]
+    ys, xs = np.nonzero(mask & ~inner)
     outgoing: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
     directed_edges: set[tuple[tuple[int, int], tuple[int, int]]] = set()
 

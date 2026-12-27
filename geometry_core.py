@@ -769,9 +769,15 @@ def clear_grid_cache():
     """Drop all cached grids/masks (e.g. between roofs). Purely a memory control:
     correctness never depends on this, because the key is complete."""
     _GRID_CACHE.clear()
+    _CONTACT_CACHE.clear()                           # FRAME IMPFIX33
 
 _AREA_CACHE = {}
 _AREA_CACHE_MAX = 64
+
+# FRAME IMPFIX33: edge-contact lengths already measured on an ExactZone. Key: one SHA-256 digest (_contact_cache_key). Value: one
+# float. No array, name, id or record is kept, and a key that cannot be made is never stored.
+_CONTACT_CACHE = {}
+_CONTACT_CACHE_MAX = 1024     # bounded: cleared when full, like the two caches above
 
 def _hashable_valleys(valleys):
     out=[]
@@ -823,6 +829,7 @@ def _area_cache_key(facet,valleys,pens,nots,apps,res,prof,return_zone,bands=None
 
 def clear_area_cache():
     _AREA_CACHE.clear()
+    _CONTACT_CACHE.clear()                           # FRAME IMPFIX33
 
 def _facet_grid(facet,pens,nots,res,prof):
     """Return (gx,gy,X,Y,pts,inside,field) for this facet, from cache when the
@@ -1514,12 +1521,52 @@ def edge_contacts(facet,valleys,edges,penetrations=None,notches=None,
     # (ExactZone.edge_contact_lf: an edge point is contacted when the point just inside it is in the zone), not probed on the
     # display raster; a call whose valley package declares no exact band keeps the raster probe.
     _ez = _exact_zone_for(facet, valleys, penetrations, notches, appurtenances, shake_measurements)
+    _ctx = _contact_context(_ez, facet, valleys, penetrations, notches, appurtenances, res, shake_measurements)   # FRAME IMPFIX33
     out={}
     for A,B,et,tot in edges:
         if 'VALLEY' in et.upper():
             continue
-        out[et]=((_ez.edge_contact_lf(A,B) if _ez is not None else edge_contact_lf(A,B,zone,gx,gy,res,facet)),tot)
+        out[et]=((_exact_contact_once(_ez,_ctx,A,B) if _ez is not None else edge_contact_lf(A,B,zone,gx,gy,res,facet)),tot)
     return out
+
+def _contact_context(zone, facet, valleys, penetrations, notches, appurtenances, res, shake_measurements):
+    """FRAME IMPFIX33: everything an exact contact length depends on except the edge, in the exact form of _fp_canon: the complete
+    area key of this call (facet, valleys, holes, notches, appurtenances, resolution, whole profile and system), the measured
+    zone's own numbers (all that ExactZone.edge_contact_lf reads), and that method's own depth and sample count. None when any
+    part cannot be identified: the contact is then measured and never stored."""
+    if zone is None:
+        return None
+    try:
+        prof = system_for_profile(shake_measurements).resolve_profile(shake_measurements)
+        return _fp_canon((_area_cache_key(facet, valleys, penetrations, notches, appurtenances, res, prof, True),
+                          zone.facet, zone.pens, zone.nots, zone.events, ExactZone.edge_contact_lf.__defaults__))
+    except (_Unfingerprintable, TypeError, ValueError):
+        return None
+
+def _contact_cache_key(context, A, B):
+    """FRAME IMPFIX33: the digest of `context` and the two end points, unrounded and in order (A->B and B->A are two keys)."""
+    if context is None:
+        return None
+    try:
+        ends = [_fp_canon([float(v) for v in np.asarray(p, float).ravel()]) for p in (A, B)]
+    except (_Unfingerprintable, TypeError, ValueError):
+        return None
+    canon = ["frame-contact-v1", context, ends]
+    return _hashlib.sha256(_json.dumps(canon, separators=(",", ":"), ensure_ascii=True).encode("ascii")).hexdigest()
+
+def _exact_contact_once(zone, context, A, B):
+    """FRAME IMPFIX33: zone.edge_contact_lf(A, B), measured once per identical zone and edge. The measurement itself is unchanged;
+    an exception passes through and nothing is stored."""
+    key = _contact_cache_key(context, A, B)
+    if key is not None:
+        hit = _CONTACT_CACHE.get(key)
+        if hit is not None:
+            return hit
+    lf = zone.edge_contact_lf(A, B)
+    if key is not None and _math.isfinite(lf):
+        if len(_CONTACT_CACHE) >= _CONTACT_CACHE_MAX: _CONTACT_CACHE.clear()
+        _CONTACT_CACHE[key] = lf
+    return lf
 
 def _exact_zone_for(facet, valleys, penetrations=None, notches=None, appurtenances=None, shake_measurements=None):
     """FRAME WS03d (D3): the ExactZone of a valley(-and-appurtenance) call, built exactly as affected_area builds its events;
