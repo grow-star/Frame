@@ -1480,7 +1480,7 @@
   <script type="module">
     // FRAME v105.5: the namespace import reads registeredRoofSystems WITHOUT making it a hard link-time
     // requirement — a bridge that predates it (or a test stub) leaves the page exactly as it was.
-    import * as PageBridge from './pyodide_bridge.js';
+    import * as PageBridge from './pyodide_bridge.js?v=574';
 
     // FRAME IMPFIX32 (P2-LIVE-01) — THE ENGINE RUNS IN A WORKER, so the page can draw and take input while it works. The page holds ONE runtime:
     // the worker's; importing the bridge here loads none, it only says which calls exist. Calls go one at a time (the bridge keeps its inputs in
@@ -1530,7 +1530,7 @@
           worker.onmessage = (event) => take(event.data);
           worker.onerror = stopped;
           worker.onmessageerror = stopped;
-          await send('open', [new URL('./pyodide_bridge.js', document.baseURI).href, document.baseURI]);
+          await send('open', [new URL('./pyodide_bridge.js?v=574', document.baseURI).href, document.baseURI]);
         } catch (error) {
           end(error);
           onPage = true;

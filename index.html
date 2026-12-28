@@ -408,6 +408,7 @@
                and a system's profile questions appear only once the user has chosen that system. -->
           <section class="shake-profile project-setup" id="projectSetup" aria-label="Project and roof system">
             <h2>Project and roof system</h2>
+            <p class="help" id="runtime574" role="status">Preview 2.574 · Loading roof systems…</p>
             <p class="profile-note">Declare what this roof is before anything is computed. Nothing is assumed: an undeclared roof cannot be scoped.</p>
             <div class="profile-grid">
               <div class="field">
@@ -534,7 +535,7 @@
   <script type="module">
     // FRAME ARC-03a: a NAMESPACE import, so a bridge build that lacks an export (an older stub) still loads this page and
     // the missing capability is reported on screen instead of breaking the module.
-    import * as Bridge from './pyodide_bridge.js';
+    import * as Bridge from './pyodide_bridge.js?v=574';
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
@@ -618,6 +619,8 @@
         project.catalogError = 'The installed roof systems could not be loaded (' + (e && e.message ? e.message : e)
           + '). A project cannot be declared, so nothing can be scoped. Refresh the page.';
       }
+      document.getElementById('runtime574').textContent = project.catalog.length
+        ? 'Preview 2.574 · Roof systems ready' : 'Preview 2.574 · Startup failed. Check the deployment before changing the XML.';
       sel.innerHTML = '';
       const blank = document.createElement('option');
       blank.value = ''; blank.textContent = project.catalog.length ? '— choose the roof system —' : 'Roof systems unavailable';

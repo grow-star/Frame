@@ -195,7 +195,7 @@
     // checkbox doing nothing — because none of the wiring below ever ran. Manual entry is pure JS and
     // must NEVER depend on the engine bridge's shape. Import the namespace (never throws on a missing
     // member) and fall back: op derivation -> null (uses R&R), unit list -> the built-in list.
-    import * as bridge from './pyodide_bridge.js';
+    import * as bridge from './pyodide_bridge.js?v=574';
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,

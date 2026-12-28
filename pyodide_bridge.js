@@ -2,7 +2,7 @@
 // browser-side async functions mirroring the old local-server endpoints.
 // Serve over HTTP (not file://); browsers block fetch() of adjacent local files otherwise.
 
-const PYODIDE_INDEX_URL = "https://cdn.jsdelivr.net/pyodide/v0.28.0/full/";
+const PYODIDE_INDEX_URL = new URL("./pyodide/", import.meta.url).href;
 const PYODIDE_SCRIPT_URL = `${PYODIDE_INDEX_URL}pyodide.js`;
 
 const ENGINE_FILES = [
@@ -83,7 +83,7 @@ function loadScript(src) {
 }
 
 async function fetchText(path) {
-  const response = await fetch(path, { cache: "no-store" });
+  const response = await fetch(new URL(path, import.meta.url).href, { cache: "no-store" });
   if (!response.ok) throw new Error(`Failed to fetch ${path}: HTTP ${response.status}`);
   return response.text();
 }
@@ -172,7 +172,13 @@ def _wb_scope_summary(scope_result):
 async function boot() {
   await loadScript(PYODIDE_SCRIPT_URL);
   const pyodide = await globalThis.loadPyodide({ indexURL: PYODIDE_INDEX_URL });
-  await pyodide.loadPackage(["numpy", "matplotlib"]);
+  try {
+    await pyodide.loadPackage(["numpy", "matplotlib"]);
+    pyodide.runPython("import numpy\nfrom matplotlib.path import Path as _framePath\ndel _framePath");
+  } catch (err) {
+    console.error("FRAME preview 2.574 runtime failed", err);
+    throw new Error("Preview 2.574 could not start NumPy or Matplotlib. Verify the entire pyodide folder is served beside index.html, including the .whl files. No phone installation is needed.");
+  }
   await loadEngineFiles(pyodide);
   await initializePythonHelpers(pyodide);
   pyodideInstance = pyodide;
