@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Wood Shake Workbench</title>
+  <title>FRAME · Start or resume a claim</title>
   <style>
     :root {
       --bg: #f5f7fb;
@@ -364,8 +364,8 @@
 <body>
   <main class="shell">
     <header class="header">
-      <div class="eyebrow">Wood Shake Tool · Page 1 Intake</div>
-      <h1>Wood Shake Workbench</h1>
+      <div class="eyebrow">Page 1 · Start or resume a claim</div>
+      <h1>FRAME</h1>
       <p class="subhead">Load an EagleView XML, optionally attach the carrier estimate, and confirm the roof inventory before creating repair events.</p>
     </header>
 
@@ -431,6 +431,7 @@
             <div class="extra-systems" id="extraSystems" aria-label="Other roof systems on this roof"></div>
             <div class="structure-assign" id="structureAssign" aria-label="Roof system by structure"></div>
             <div class="profile-warning" id="projectWarning" role="alert"></div>
+            <div class="profile-warning" id="draftNote" role="status"></div>
           </section>
 
           <section class="shake-profile system-profile hidden" data-profile-system="wood_shake" id="shakeProfileForm" aria-label="Shake field measurements">
@@ -740,7 +741,7 @@
           ctl.addEventListener('input', () => { project.generic[sid][name] = ctl.value; });
           f.appendChild(ctl);
           const help = document.createElement('p'); help.className = 'help';
-          help.textContent = spec.nullable ? 'Choose a value, or "Not stated / unknown" — nothing is chosen for you.' : 'Required.';
+          help.textContent = spec.nullable ? 'Choose a value, or "Not stated / unknown" — nothing is chosen for you. Page 2 can show it as a suggestion, and you can change it there.' : 'Required.';
           f.appendChild(help);
           grid.appendChild(f);
         }
@@ -1301,6 +1302,7 @@
         result = codec.startNewClaim(window, {
           inUse: workAtRisk(),
           close: function () {     // a Continue, file check or claim load still waiting can no longer write
+            draftOff = true;       // FRAME IMPLAYER1: nor can this page's own draft
             intakeOp += 1;
             state.xmlFile = null; state.estimateFile = null;
           }
@@ -1395,10 +1397,18 @@
       // Fresh intake: clear any downstream claim state so a new roof can't restore stale page-3 data.
       const removes = ['claimState', 'page2Selection'].concat(otherRoof || noClaim ? ['page2Restore', 'loadNotice'] : [],
         noClaim ? ['reportEvidence'] : []);
+      // FRAME IMPLAYER1: work not confirmed yet on pages 2 and 3 goes on with the SAME claim, roof and (page 3) estimate; for anything else it goes.
+      const newStamp = 'intake-' + newProjectId();
+      removes.push('page1Draft');
+      for (const k of ['page2Draft', 'carrierDraft']) {
+        const d = readSession(k);
+        const mine = d && !noClaim && !otherRoof && d.stamp && d.stamp === sessionStorage.getItem(SESSION + 'sessionStamp') && (k === 'page2Draft' || sameEstimate);
+        if (mine) writes[k] = JSON.stringify(Object.assign({}, d, { stamp: newStamp })); else removes.push(k);
+      }
       if (!sameEstimate || (sessionStorage.getItem(SESSION + 'carrierConfirmation') !== null && !confirmation)) removes.push('carrierConfirmation');
       else if (confirmation && otherRoof) writes.carrierConfirmation = JSON.stringify(Object.assign({}, confirmation, { roofReview: true }));
 
-      writes.sessionStamp = 'intake-' + newProjectId();                  // FRAME IMPFIX3: every page kept from before this is now out of date
+      writes.sessionStamp = newStamp;                                    // FRAME IMPFIX3: every page kept from before this is now out of date
       writes.projectConfig = JSON.stringify(built.header);
       writes.page2Payload = JSON.stringify({
         xmlText: state.xmlText,
@@ -1424,6 +1434,7 @@
         return;
       }
       pageMark = sessionMark();                                          // FRAME IMPFIX3: this page now matches what it stored
+      draftOff = true;                                                   // FRAME IMPLAYER1: everything here is stored as the claim now
       window.location.href = './page2.html';
     });
 
@@ -1437,6 +1448,14 @@
         const raw = sessionStorage.getItem('woodShakeWorkbench.page2Payload');
         payload = raw ? JSON.parse(raw) : null;
       } catch (_e) { payload = null; }
+      // FRAME IMPLAYER1: a roof or estimate loaded here and not continued yet comes back too, still not part of the claim until Continue
+      const files = page1Draft && page1Draft.files;
+      if (files) {
+        state.replaced = Boolean(payload && payload.xmlText && payload.xmlText !== files.xmlText);
+        state.estimateTouched = files.estimateTouched === true;
+        payload = Object.assign({}, payload || {}, { xmlText: files.xmlText, estimateText: files.estimateText, estimate: files.estimate });
+        if (state.replaced || !payload.roofData) payload.roofData = null;
+      }
       // No in-progress claim -> page 1 behaves exactly as today (blank).
       if (!payload || !payload.xmlText) return;
 
@@ -1493,15 +1512,74 @@
       continueButton.classList.add('visible');
       updateNextState();
     }
+    // ===================== FRAME IMPLAYER1 (Owner Page 2 direction) — WHAT IS TYPED HERE SURVIVES LEAVING THE PAGE =====================
+    // Kept in this browser only, for this session's stamp only, and never read by another page: it is not the claim until Continue checks and stores it.
+    // A new claim, another claim or a finished Continue removes it. It is written only when something differs from what this page opened with.
+    let draftOff = false;
+    let draftBaseline = null;            // what the page held before any draft came back; null until the roof systems are known
+    let page1Draft = null;
+    const DRAFT_FIELDS = ['soffitDepth', 'shakeWidth', 'shakeExposure', 'shakeLength', 'shakeThickness'];
+    function readPage1Draft() {
+      const d = readSession('page1Draft');
+      try { return d && d.v === 1 && d.stamp === sessionStorage.getItem(SESSION + 'sessionStamp') && d.answers && typeof d.answers === 'object' ? d : null; } catch (_e) { return null; }
+    }
+    function page1Answers() {
+      const fields = {};
+      for (const id of DRAFT_FIELDS) fields[id] = document.getElementById(id).value;
+      return { predominant: project.predominant, structures: project.structures, extras: Array.from(project.extras).sort(), generic: project.generic,
+        shakeProvenance: project.shakeProvenance, shakePresetId: project.shakePresetId, fields };
+    }
+    function page1Files() {                 // only a roof or estimate this page has read, and only when it is not the stored one
+      const was = storedIntake();
+      if (!state.xmlText || (state.xmlText === was.xmlText && !state.estimateTouched)) return null;
+      return { xmlText: state.xmlText, estimateText: state.estimateText || '', estimateTouched: state.estimateTouched === true,
+        estimate: state.estimateFile ? { name: state.estimateFile.name, type: state.estimateFile.type, size: state.estimateFile.size } : (state.restoredEstimate || null) };
+    }
+    function storePage1Draft() {            // -> false when the browser refused it
+      if (draftOff || draftBaseline === null || !sessionIsCurrent()) return true;
+      const answers = page1Answers(), files = page1Files();
+      try {
+        if (JSON.stringify(answers) === draftBaseline && !files) { sessionStorage.removeItem(SESSION + 'page1Draft'); return true; }
+        sessionStorage.setItem(SESSION + 'page1Draft', JSON.stringify({ v: 1, stamp: sessionStorage.getItem(SESSION + 'sessionStamp'), answers, files }));
+        return true;
+      } catch (_e) { return false; }
+    }
+    function applyPage1Draft() {
+      draftBaseline = JSON.stringify(page1Answers());
+      const a = page1Draft && page1Draft.answers;
+      if (!a) return;
+      const known = (sid) => Boolean(catalogRow(sid));
+      const plain = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
+      project.predominant = known(a.predominant) ? a.predominant : '';
+      project.structures = Object.fromEntries(Object.entries(plain(a.structures)).filter(([, sid]) => known(sid)));
+      project.extras = new Set((Array.isArray(a.extras) ? a.extras : []).filter(known));
+      project.generic = Object.fromEntries(Object.entries(plain(a.generic)).filter(([sid]) => known(sid)).map(([sid, g]) => [sid, Object.assign({}, plain(g))]));
+      for (const id of DRAFT_FIELDS) if (typeof plain(a.fields)[id] === 'string') document.getElementById(id).value = a.fields[id];
+      project.shakePresetId = a.shakePresetId || null;
+      setShakeProvenance(['USER_SELECTED_PRESET', 'USER_MEASURED'].includes(a.shakeProvenance) ? a.shakeProvenance : 'NONE');
+      document.getElementById('predominantSystem').value = project.predominant;
+      refreshProfileWarning();
+      renderProjectUi();
+      const note = document.getElementById('draftNote');
+      note.textContent = 'What you entered here before is back. It becomes part of the claim when you press Continue to Scope.';
+      note.classList.add('visible');
+    }
+    window.addEventListener('pagehide', storePage1Draft);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') storePage1Draft(); });
+    window.addEventListener('beforeunload', function (event) { if (!storePage1Draft()) { event.preventDefault(); event.returnValue = ''; } });
+    window.addEventListener('pageshow', function (event) { if (event.persisted && sessionIsCurrent()) draftOff = false; });
+
     let pendingProjectRestore = null;
     try { pageMark = sessionMark(); } catch (_e) { pageMark = null; }    // FRAME IMPFIX3: read in the same step as the claim itself
     if (pageMark === null) showStorageProblem();                         // FRAME IMPFIX5 (M-02)
+    page1Draft = pageMark === null ? null : readPage1Draft();
     restoreIntakeOnLoad();
     // ARC-03a: the installed systems come from the engine; a stored declaration is re-applied once they are known.
     loadCatalog().then(function () {
       if (pendingProjectRestore) restoreProjectFromConfig(pendingProjectRestore);
       else { const cfg = readStoredProjectConfig(); if (cfg && !state.roofData) restoreProjectFromConfig(cfg); }
       if (state.replaced) { forgetRoofAssignments(); renderProjectUi(); }      // FRAME IMPFIX2: the declaration came back after a replacement
+      if (project.catalog.length) applyPage1Draft();                           // FRAME IMPLAYER1
     });
 
     // ===================== Report branding (per-device, NOT per-claim) =====================
@@ -1561,9 +1639,9 @@
       });
     }
 
-    // Trim fully-transparent margin from a raster logo (Joseph's mark carried ~260px per side, and a
-    // user's upload may too). Returns a PNG data URI with transparency preserved. SVG is left untouched
-    // (it is vector; rasterising it to trim would throw away its resolution independence).
+
+
+
     function trimTransparent(img) {
       const w = img.naturalWidth, h = img.naturalHeight;
       if (!w || !h) return null;

@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""Notch candidate emitter for Module 1 intake. Detection only; no repair decisions."""
+
+""
 
 from __future__ import annotations
 
@@ -14,41 +14,41 @@ Point2 = Tuple[float, float]
 
 
 def emit_notch_candidates(geom: EagleViewGeometry, pitch_tol: float = 1e-6, fall_cos_tol: float = 0.999) -> List[Candidate]:
-    """Detect same-plane roof-face groups joined by HIDDEN edges and emit notch candidates.
+    ""
 
-    ENCODING A only: two roof faces SHARE a HIDDEN line (Yager F21/F22). These are the user-selectable
-    notch candidates surfaced on page 2. UNCHANGED — the anchor's notch candidate comes from here and is
-    byte-identical.
 
-    ENCODING B (one face whose boundary traverses a HIDDEN line twice — a slit) is NOT surfaced here as a
-    selectable notch: such a face is a single continuous surface that the user already repairs through its
-    ordinary valley intersections, not a two-face merge to pick. Its reframing candidate is built ON
-    DEMAND by `encoding_b_candidate` and consumed inside the assembly's valley sweep, so page 2's
-    candidate list is unchanged and Yager cannot be affected."""
+
+
+
+
+
+
+
+
     hidden_pairs = _hidden_same_plane_pairs(geom, pitch_tol=pitch_tol, fall_cos_tol=fall_cos_tol)
     groups = _connected_face_groups(hidden_pairs)
     out: List[Candidate] = []
     for group in groups:
         candidate = _candidate_for_group(geom, group)
-        # FRAME WS03j (WS-K-08): a PLAIN split (no notch) is emitted only by emit_merged_slope_candidates below; this list is
-        # exactly the old one
+        
+        
         if candidate is not None and candidate.params.get("notch_polygon_point_ids"):
             out.append(candidate)
     return out
 
 
 def encoding_b_candidate(geom: EagleViewGeometry, face_id: str) -> Candidate | None:
-    """Build the Encoding-B reframing candidate for ONE face on demand, via the SAME builder Encoding A
-    uses (one authority). Returns None unless the face has a self-bounding HIDDEN line (a line appearing
-    twice in its own line_ids). Because Yager has no such line, this is None for every Yager face — the
-    anchor cannot enter the reframing branch by construction, not merely by a guard."""
+    ""
+
+
+
     if not _self_bounding_hidden_line_ids(geom, str(face_id)):
         return None
     return _candidate_for_group(geom, (str(face_id),))
 
 
 def _self_bounding_hidden_line_ids(geom: EagleViewGeometry, face_id: str) -> List[str]:
-    """HIDDEN lines that appear TWICE (or more) in ONE face's own line_ids — the Encoding-B slit."""
+    ""
     face = geom.faces[face_id]
     out: List[str] = []
     for line_id in dict.fromkeys(face.line_ids):
@@ -78,9 +78,9 @@ def _hidden_same_plane_pairs(geom: EagleViewGeometry, pitch_tol: float, fall_cos
             continue
         a, b = sorted(face_ids, key=_id_sort_key)
         if a == b:
-            # Same face on both ends: this is a self-bounding HIDDEN line (Encoding B), not a two-face
-            # Encoding-A merge. It is handled on demand by `encoding_b_candidate`, never surfaced here as
-            # a selectable page-2 notch. Skipping it keeps `emit_notch_candidates` byte-identical.
+            
+            
+            
             continue
         fa, fb = geom.faces[a], geom.faces[b]
         if fa.pitch is None or fb.pitch is None:
@@ -120,8 +120,8 @@ def _connected_face_groups(pairs: Sequence[Tuple[str, str, str]]) -> List[Tuple[
 
 
 def _candidate_for_group(geom: EagleViewGeometry, group: Tuple[str, ...]) -> Candidate | None:
-    # A two-face group is Encoding A. A single-face group is admitted ONLY when it carries a
-    # self-bounding HIDDEN line (Encoding B). Everything below is shared — one authority.
+    
+    
     if len(group) < 2 and not _group_has_self_bounding_hidden(geom, group):
         return None
     hidden_edges: List[str] = []
@@ -131,10 +131,10 @@ def _candidate_for_group(geom: EagleViewGeometry, group: Tuple[str, ...]) -> Can
         faces_with = [fid for fid in group if line_id in geom.faces[fid].line_ids]
         if not faces_with:
             continue
-        # A HIDDEN line is the shared/self-bounding edge when it is traversed twice across the group:
-        # once by each of two faces (Encoding A) OR twice by one face (Encoding B). Using multiplicity
-        # makes both encodings land on the same branch; for a two-face group it is identical to the old
-        # `len(face_ids) >= 2` test, so Encoding A (the anchor) is unchanged.
+        
+        
+        
+        
         multiplicity = sum(geom.faces[fid].line_ids.count(line_id) for fid in group)
         if line.type.upper() == "HIDDEN" and multiplicity >= 2:
             hidden_edges.append(line_id)
@@ -143,9 +143,9 @@ def _candidate_for_group(geom: EagleViewGeometry, group: Tuple[str, ...]) -> Can
             boundary_edges.append((line_id, line.path[0], line.path[-1]))
 
     cycles = _boundary_cycles(boundary_edges)
-    # FRAME WS03j (Director v2.425; Owner ruling WS-K-08): a PLAIN split — two or more faces of one plane joined only by
-    # HIDDEN lines, with one boundary cycle and no notch — is one physical slope too, so it is a merged-slope candidate with
-    # no notch polygon. A single face still needs a self-bounding HIDDEN line (Encoding B) and, as before, a notch to merge.
+    
+    
+    
     _plain_split = len(cycles) == 1 and len(group) >= 2
     if len(cycles) < 2 and not _plain_split:
         return None
@@ -160,11 +160,11 @@ def _candidate_for_group(geom: EagleViewGeometry, group: Tuple[str, ...]) -> Can
     except ValueError:
         if not _plain_split:
             raise
-        # FRAME WS03j1 (Director v2.427; WS-K-08): a plain split with no ridge on its merged boundary (a shed against a head
-        # wall) is oriented exactly as the same plane unsplit would be: the facet frame's own anchor rule takes an EAVE first
-        # (eagleview_geometry_parser._frame_anchor_line), so the merged slope takes an EAVE of its merged boundary. With
-        # neither, the frame is indeterminate: no candidate here, and indeterminate_plain_splits names it so the assembly holds
-        # any selection on it (never member-only pricing).
+        
+        
+        
+        
+        
         anchor_line_id = _eave_anchor_line_id(geom, group, merged_facet_point_ids)
         if anchor_line_id is None:
             return None
@@ -206,8 +206,8 @@ def _ridge_anchor_line_id(geom: EagleViewGeometry, group: Tuple[str, ...], merge
 
 
 def _eave_anchor_line_id(geom: EagleViewGeometry, group: Tuple[str, ...], merged_facet_point_ids: Sequence[str]):
-    """FRAME WS03j1: the lowest-id EAVE line on the merged boundary that belongs to a member (the facet frame's first choice);
-    None when the merged boundary carries no eave."""
+    ""
+
     outer_edges = _cycle_edges(merged_facet_point_ids)
     eaves = [lid for lid, line in geom.lines.items() if line.type.upper() == "EAVE"
              and _edge_key(line.path[0], line.path[-1]) in outer_edges
@@ -216,9 +216,9 @@ def _eave_anchor_line_id(geom: EagleViewGeometry, group: Tuple[str, ...], merged
 
 
 def indeterminate_plain_splits(geom: EagleViewGeometry, pitch_tol: float = 1e-6, fall_cos_tol: float = 0.999) -> List[Tuple[str, ...]]:
-    """FRAME WS03j1 (WS-K-08): plain splits (2+ faces of one plane joined only by HIDDEN lines, one boundary cycle) whose merged
-    boundary carries neither a RIDGE nor an EAVE, so no frame anchor can be chosen the way the unsplit plane's would be. The
-    assembly holds any selection that touches one (named PHYSICAL_SLOPE hold); nothing is priced per member."""
+    ""
+
+
     out: List[Tuple[str, ...]] = []
     for group in _connected_face_groups(_hidden_same_plane_pairs(geom, pitch_tol=pitch_tol, fall_cos_tol=fall_cos_tol)):
         if len(group) < 2:
@@ -226,14 +226,14 @@ def indeterminate_plain_splits(geom: EagleViewGeometry, pitch_tol: float = 1e-6,
         try:
             cand = _candidate_for_group(geom, group)
         except ValueError:
-            continue                      # a genuine notch group without a ridge: its existing refusal, unchanged
+            continue                      
         if cand is None and _is_plain_split(geom, group):
             out.append(tuple(group))
     return out
 
 
 def _is_plain_split(geom: EagleViewGeometry, group: Tuple[str, ...]) -> bool:
-    """one boundary cycle once the shared HIDDEN lines are removed (the test _candidate_for_group applies)."""
+    ""
     members = set(group)
     boundary = []
     for f in group:
@@ -326,7 +326,7 @@ def _cosine(a: Tuple[float, float], b: Tuple[float, float]) -> float:
 
 
 def _edge_key(a: str, b: str) -> Tuple[str, str]:
-    return tuple(sorted((a, b), key=_id_sort_key))  # type: ignore[return-value]
+    return tuple(sorted((a, b), key=_id_sort_key))  
 
 
 def _id_sort_key(value: str) -> Tuple[str, int]:
@@ -336,10 +336,10 @@ def _id_sort_key(value: str) -> Tuple[str, int]:
 
 
 def emit_merged_slope_candidates(geom: EagleViewGeometry, pitch_tol: float = 1e-6, fall_cos_tol: float = 0.999) -> List[Candidate]:
-    """FRAME WS03j (Director v2.425; Owner ruling WS-K-08): every merged-slope candidate — the notch candidates above AND each
-    PLAIN split (one plane divided only by HIDDEN lines, no notch) as a candidate with no notch polygon. Only the one-physical-
-    slope paths ask for this list (repair and replacement selection, page 2's merged picks and layout), and they treat a plain
-    split as one slope only for a covering that declares it; every other caller keeps emit_notch_candidates."""
+    ""
+
+
+
     hidden_pairs = _hidden_same_plane_pairs(geom, pitch_tol=pitch_tol, fall_cos_tol=fall_cos_tol)
     out: List[Candidate] = []
     for group in _connected_face_groups(hidden_pairs):

@@ -1,66 +1,66 @@
-#!/usr/bin/env python3
-"""
-TRANSITION REPAIR EVENTS (Path B) — additive
-============================================
-Authority: docs/Wood_Shake_Spec_Amendment_Transition_Repair_Events_v0_1.md
 
-Path A (passive, ≥95% sweep) is UNCHANGED and lives in module2_scope_expansion.
-This module adds only what Path B needs:
+""
 
-  1. THE GATE, ENFORCED AT THE DATA LAYER (§2). v91: every row records WHAT IS AT the transition —
-     `metal`, one of module2_scope_expansion.TRANSITION_METAL_VALUES. A transition becomes a repair
-     event only when metal == EXPOSED and `damaged` is True. The UI gate is not the enforcement point —
-     this is. An unknown metal value, `damaged` asserted on anything but EXPOSED (concealed metal cannot
-     have been struck by hail), a legacy `exposed` flag that contradicts `metal`, or two rows that
-     disagree about one edge are INCOHERENT: the row records nothing and creates no event, whatever the
-     payload says. A legacy row (v81-v90 writer, no `metal`) with exposed=True reads as EXPOSED — it
-     asserted exposed metal (Joseph 2026-10-25); a legacy row without exposed=True records nothing.
 
-  2. THE BAND GEOMETRY (§3), per CSSB Figure 10:
-       UPPER slope: THREE COURSES up-slope from the shared edge, to the TOP of the 3rd course —
-                    the profile's own package's course_top_ft (FRAME v105.4, via the registry; wood shake:
-                    (2 x exposure + length) / 12); 44 in at
-                    the 24 in / 10 in defaults (v90, Joseph 2026-10-17; was a fixed 36 in CSSB 914 mm
-                    strip). You cannot install the tie-in beneath courses you have not lifted.
-       LOWER slope: ONE (1) COURSE down-slope — a course-lap requirement, specified in courses and
-                    therefore read off the slope's own course grid (exposure), not in inches.
-     The band runs the full edge_total_LF and is carved on BOTH facets sharing the edge.
 
-The DETECTOR IS UNTOUCHED: this module never creates, moves, or re-lengths a transition. It only
-consumes an already-detected one (transition_enumerator.confirmed_transitions) that the user SELECTED.
-`edge_total_LF` is geometric truth and is never user-edited — which is what structurally kills any
-double-count or length ambiguity.
-"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 from __future__ import annotations
 
-import dataclasses   # FRAME MB-01b R3a r1 (N15): the enumerator memo's content key
-import hashlib       # FRAME MB-01b R3a r1 (N15)
+import dataclasses   
+import hashlib       
 from typing import List, Mapping, Optional, Sequence
 
-from roof_systems import course_top_ft, system_for_profile   # FRAME v105.4: the profile's OWN package answers (no package import)
-from roof_systems import claim_geometry_profile, geometry_profile_for_facet   # FRAME ARC-06a (B1): per-facet sweep
-from roof_systems import unlabelled_profile_owner             # FRAME ARC-06a (B1)
-from roof_systems import declares_course_top_ft   # FRAME MB-01a r1: per-facet transition authority
-from roof_systems import declares_pitch_break_reinforcement, pitch_break_reinforcement_in   # FRAME MB-01b S1
-from roof_systems import excluded_facets   # FRAME MB-01b R3a-OS r1: an excluded retained facet takes no splice work
-from roof_systems import system_boundary_tie_in_ft   # FRAME MB-01b R3c r1: THE tie-in extent (the mixed run, §1j)
-from scope_contract import (CAP_THRESHOLD,   # FRAME v106.5: THE ONE continuous-metal rule — this module held a
-                            METAL_EXPOSED, METAL_MEMBRANE,   # copy of a package's constant and said so in a comment
-                            METAL_NONE, METAL_UNKNOWN,       # FRAME MB-01b S1: the answers the S1 release reads
-                            TRANSITION_METAL_VALUES)   # FRAME v100: the contract's core home (was module2_scope_expansion)
+from roof_systems import course_top_ft, system_for_profile   
+from roof_systems import claim_geometry_profile, geometry_profile_for_facet   
+from roof_systems import unlabelled_profile_owner             
+from roof_systems import declares_course_top_ft   
+from roof_systems import declares_pitch_break_reinforcement, pitch_break_reinforcement_in   
+from roof_systems import excluded_facets   
+from roof_systems import system_boundary_tie_in_ft   
+from scope_contract import (CAP_THRESHOLD,   
+                            METAL_EXPOSED, METAL_MEMBRANE,   
+                            METAL_NONE, METAL_UNKNOWN,       
+                            TRANSITION_METAL_VALUES)   
 from transition_enumerator import confirmed_transitions as _enumerator_confirmed_transitions
 from transition_enumerator import transition_contact_readings, rise_above_edge
-from transition_enumerator import enumerate_transition_candidates as _enumerator_candidates   # FRAME MB-01b R3a r1 (read-only)
+from transition_enumerator import enumerate_transition_candidates as _enumerator_candidates   
 
-# FRAME MB-01b R3a r1 (BLD-R3a-r1-N15, performance): the hold authority now runs on every claim and the convex reader, the
-# width states and the page-2 echo each read the detected transitions, so one assembly asked the frozen enumerator the same
-# question up to five times, and page 2 recomputes the same roof on every change. The enumerator's two answers are memoized
-# here, keyed by the geometry's CONTENT (a SHA-256 over the repr of the frozen EagleViewGeometry's fields — points, lines,
-# faces, valley lengths; any other object is keyed by identity and held so its id can never be reused), for the last few
-# geometries. The answers are the enumerator's own, unchanged (its TransitionCandidates are frozen); every caller receives
-# a fresh list.
-_ENUMERATOR_MEMO = []        # [(key, geom, which, tuple(result))], most recent last
+
+
+
+
+
+
+
+_ENUMERATOR_MEMO = []        
 
 
 def _geometry_key(geom):
@@ -68,7 +68,7 @@ def _geometry_key(geom):
         if dataclasses.is_dataclass(geom) and not isinstance(geom, type):
             body = repr(tuple(getattr(geom, f.name) for f in dataclasses.fields(geom)))
             return ("content", hashlib.sha256(body.encode("utf-8")).hexdigest())
-    except Exception:  # noqa: BLE001 — an unreadable geometry is keyed by identity instead
+    except Exception:  
         pass
     return ("identity", id(geom))
 
@@ -85,44 +85,44 @@ def _memo_enumerator(which, geom, fn):
 
 
 def confirmed_transitions(geom):
-    """transition_enumerator.confirmed_transitions(geom), memoized per geometry content (R3a r1 N15)."""
+    ""
     return _memo_enumerator("confirmed", geom, _enumerator_confirmed_transitions)
 
 
 def enumerate_transition_candidates(geom):
-    """transition_enumerator.enumerate_transition_candidates(geom), memoized per geometry content (R3a r1 N15)."""
+    ""
     return _memo_enumerator("candidates", geom, _enumerator_candidates)
 
-UPPER_BAND_FT = 3.0        # RETIRED v90 — NOT READ. Was the CSSB 914 mm (36 in) strip. The upper band is now
-                           # geometry_core.three_course_extent_ft() (Joseph 2026-10-17: top of the 3rd course).
-LOWER_BAND_COURSES = 1     # one course down-slope (course-lap requirement)
+UPPER_BAND_FT = 3.0        
+                           
+LOWER_BAND_COURSES = 1     
 
 UPPER = "UPPER"
 LOWER = "LOWER"
 
 
-# ---------------------------------------------------------------------------
-# 1. The gate (data layer — the real enforcement point)
-# ---------------------------------------------------------------------------
+
+
+
 def _validated_row(data: Mapping[str, object]):
-    """(metal, damaged) for ONE coherent row, or None when the row records nothing."""
-    damaged = data.get("damaged") is True                 # a non-True value is never a damage assertion
+    ""
+    damaged = data.get("damaged") is True                 
     legacy_exposed = data.get("exposed")
     raw = data.get("metal")
     if raw not in (None, ""):
         metal = raw if isinstance(raw, str) else None
-        if metal not in TRANSITION_METAL_VALUES:          # exact match — "exposed", "STEEL", 1 ... rejected
+        if metal not in TRANSITION_METAL_VALUES:          
             return None
         if legacy_exposed is True and metal != METAL_EXPOSED:
-            return None                                   # says exposed AND says something else
+            return None                                   
         if legacy_exposed is False and metal == METAL_EXPOSED:
             return None
     elif legacy_exposed is True:
-        metal = METAL_EXPOSED                             # v81-v90 row: it asserted exposed metal
+        metal = METAL_EXPOSED                             
     else:
-        return None                                       # never answered -> nothing recorded
+        return None                                       
     if damaged and metal != METAL_EXPOSED:
-        return None                                       # damage to metal that is concealed / absent / membrane / unknown
+        return None                                       
     return metal, damaged
 
 
@@ -131,13 +131,13 @@ def _row_asserts_something(data: Mapping[str, object]) -> bool:
 
 
 def _transition_facts(confirmed_selection: Mapping[str, object]) -> dict:
-    """{edge_id: (metal, damaged)} — the ONE reading of the payload rows that both the gate
-    (selected_transition_repairs) and the emission (transition_metal_facts) use.
+    ""
 
-    A row that asserts something and fails validation is INCOHERENT and poisons its edge: that edge then
-    records nothing and creates no event, even if another row for it looks valid. Two coherent rows that
-    disagree about one edge poison it the same way. A row that asserts nothing is simply unanswered.
-    Order of first appearance is preserved."""
+
+
+
+
+
     seen: dict = {}
     bad: set = set()
     for row in (confirmed_selection.get("transition_repairs", ()) or ()):
@@ -159,67 +159,67 @@ def _transition_facts(confirmed_selection: Mapping[str, object]) -> dict:
 
 
 def transition_metal_facts(confirmed_selection: Mapping[str, object]) -> dict:
-    """{edge_id: metal} for every transition whose material the user recorded (validated). An edge that
-    is absent here was never answered — the emission treats that as v90 (Joseph 2026-10-25)."""
+    ""
+
     return {eid: fact[0] for eid, fact in _transition_facts(confirmed_selection).items()}
 
 
 def selected_transition_repairs(confirmed_selection: Mapping[str, object]) -> tuple:
-    """Edge ids the user confirmed as repair events.
+    ""
 
-    BOTH are required (spec §2, v91 shape):
-        metal   == EXPOSED -> the flashing is visible metal, not concealed under the courses
-        damaged is True    -> that metal has storm damage
 
-    Anything else — any other metal, damaged False, either absent, a non-True value, or an incoherent
-    row — yields NO repair event. This is deliberate: asserting damaged transition flashing is a CLAIM
-    that goes into a document an adjuster and an appraiser will read, so it cannot be created by
-    accident, and it cannot be smuggled in through the payload either. A recorded fact that is NOT a
-    damage claim (CONCEALED, NONE, MEMBRANE, UNKNOWN, or EXPOSED undamaged) creates no event; it only
-    changes what a transition emits if it fires by Path A.
-    """
+
+
+
+
+
+
+
+
+
+
     return tuple(eid for eid, (metal, damaged) in _transition_facts(confirmed_selection).items()
                  if metal == METAL_EXPOSED and damaged)
 
 
 def selected_transitions(geom, confirmed_selection) -> list:
-    """The DETECTED transitions the user selected. A selection naming an edge the detector did not
-    return is ignored — the user can only ever select something the three-condition test found."""
+    ""
+
     wanted = set(selected_transition_repairs(confirmed_selection))
     if not wanted:
         return []
     return [t for t in confirmed_transitions(geom) if t.edge_id in wanted]
 
 
-# ---------------------------------------------------------------------------
-# 1b. PATH A — the passive >=95% rule, now actually LIVE (Build 2b)
-# ---------------------------------------------------------------------------
+
+
+
 
 
 def transition_contact_lf(geom, transition, selected_valley_ids, confirmed_selection=None) -> float:
-    """Affected-area contact along this transition, from OTHER repairs (the selected valleys).
+    ""
 
-    Read on BOTH facets and the LARGER taken: the flashing is a single continuous piece spanning
-    the edge, so if the repair sweeps its full length on either slope, that flashing is torn out.
-    (On Yager's L33 this is 100% on V and 0% on P — the metal is still gone.)
 
-    FRAME ARC-06a (B1): with `confirmed_selection`, each facet's sweep is read with THAT facet's own profile
-    (roof_systems.geometry_profile_for_facet) — never wood shake's fan on a membrane facet. Without it (a caller
-    that has no selection), the old call, byte-identical.
-    """
+
+
+
+
+
+
+
     _pff = None
     if confirmed_selection is not None:
         _claim = claim_geometry_profile(confirmed_selection)
         _owner = unlabelled_profile_owner()
 
         def _pff(fid):
-            # A facet of the package that owns UNLABELLED profiles (the package this reading was written for) keeps
-            # the EXACT pre-ARC-06a call — no profile, so that package resolves its own defaults — because this
-            # reading has never used the claim's measured profile and changing that is not B1 (it would move Path-A
-            # transitions on every measured claim; disclosed as an adjacent finding). Any OTHER package's facet is
-            # read with its own profile: wood shake's fan is never run on a membrane facet.
-            # The facet's system is read off its own profile (geometry_profile_for_facet — the ONE facet authority,
-            # system_for_facet, inside it), so this module adds no resolution path of its own.
+            
+            
+            
+            
+            
+            
+            
             _prof = geometry_profile_for_facet(fid, confirmed_selection, _claim)
             if _prof.get("system_id") == _owner:
                 return None
@@ -230,14 +230,14 @@ def transition_contact_lf(geom, transition, selected_valley_ids, confirmed_selec
 
 
 def path_a_transitions(geom, confirmed_selection) -> list:
-    """Detected transitions the selected repairs sweep to >=95% of edge_total_LF.
+    ""
 
-    THE BUG THIS FIXES (Build 2b): module2_assembly always built M1Interface(transitions=[]), so the
-    >=95% rule — designed, specified and believed live — had NEVER ONCE RUN on a real roof. Yager's
-    L33 is swept 100% by the standard confirmed repair and was being silently dropped.
 
-    The rule itself is unchanged; it is simply evaluated now.
-    """
+
+
+
+
+
     valley_ids = [str(v) for v in (confirmed_selection.get("selected_valley_ids", ()) or ())]
     if not valley_ids:
         return []
@@ -250,13 +250,13 @@ def path_a_transitions(geom, confirmed_selection) -> list:
     return fired
 
 
-# ---------------------------------------------------------------------------
-# 1c. PATH R — a REPLACED slope carries its transition (v92)
-#     (NOT "Path C": module2_assembly already calls the full-slope-replacement scope path "PATH C" (v61).)
-# ---------------------------------------------------------------------------
+
+
+
+
 def replaced_face_ids(confirmed_selection: Mapping[str, object]) -> frozenset:
-    """The facets marked for full replacement — the same set module2_assembly builds from
-    `replaced_facets` (rows are {face_id} mappings, or bare ids as the seam accepts them)."""
+    ""
+
     out = set()
     for it in (confirmed_selection.get("replaced_facets", ()) or ()):
         out.add(str(it["face_id"]) if isinstance(it, Mapping) else str(it))
@@ -264,13 +264,13 @@ def replaced_face_ids(confirmed_selection: Mapping[str, object]) -> frozenset:
 
 
 def path_r_transitions(geom, confirmed_selection) -> list:
-    """Detected transitions with AT LEAST ONE facet in `replaced_facets`.
+    ""
 
-    A slope being torn off takes its transition detail with it, and you cannot install underlayment
-    beneath courses you have not lifted. Like Path A the trigger is CONSEQUENTIAL — no damage assertion is
-    involved. Reads `replaced_facets` ONLY: a facet cannot be both replaced and repaired (module2_assembly
-    enforces that at the data layer), so Path R can never reach a repaired facet through this set.
-    Candidates come from confirmed_transitions(geom), the same source path_a_transitions uses."""
+
+
+
+
+
     replaced = replaced_face_ids(confirmed_selection)
     if not replaced:
         return []
@@ -279,15 +279,15 @@ def path_r_transitions(geom, confirmed_selection) -> list:
 
 
 def active_transitions(geom, confirmed_selection) -> list:
-    """Every transition that fires, by ANY path, each appearing exactly ONCE.
+    ""
 
-    Path A (passive):  the repair swept >=95% of it — the flashing was torn out (consequential).
-    Path B (active):   the user asserted EXPOSED metal + damaged — the flashing IS the damage (trigger).
-    Path R (replaced): one of its facets is fully replaced — the tear-off takes it (consequential, v92).
 
-    De-duplication is structural: keyed by edge_id, so a transition satisfying A, B and R appears ONCE here
-    and the assembly builds ONE Transition for it — it can only ever produce one line of each kind.
-    """
+
+
+
+
+
+
     by_id = {}
     for t in path_a_transitions(geom, confirmed_selection):
         by_id[t.edge_id] = t
@@ -299,8 +299,8 @@ def active_transitions(geom, confirmed_selection) -> list:
 
 
 def transition_paths(geom, confirmed_selection) -> dict:
-    """{edge_id: frozenset of "A" / "B" / "R"} for every ACTIVE transition — the ONE reading of which
-    paths fired, so nothing downstream re-derives membership."""
+    ""
+
     a = {t.edge_id for t in path_a_transitions(geom, confirmed_selection)}
     b = {t.edge_id for t in selected_transitions(geom, confirmed_selection)}
     r = {t.edge_id for t in path_r_transitions(geom, confirmed_selection)}
@@ -309,9 +309,9 @@ def transition_paths(geom, confirmed_selection) -> dict:
 
 
 def trigger_token(paths) -> str:
-    """The UI token for a set of fired paths. "BOTH" = consequential (A or R) AND asserted (B) — still ONE
-    line of each kind; "PATH_A" wins over "PATH_R" when both apply (the sweep is the stronger statement,
-    and it is what keeps an unanswered flashing line); "" = not active."""
+    ""
+
+
     ps = set(paths or ())
     if "B" in ps and ps & {"A", "R"}:
         return "BOTH"
@@ -323,70 +323,70 @@ def trigger_token(paths) -> str:
 
 
 def transition_trigger(geom, confirmed_selection, edge_id) -> str:
-    """"PATH_A" | "PATH_B" | "PATH_R" | "BOTH" | "" — which path put this transition in scope. UI-facing."""
+    ""
     return trigger_token(transition_paths(geom, confirmed_selection).get(str(edge_id), ()))
 
 
-# ---------------------------------------------------------------------------
-# 1d. FRAME MB-01a r1 — WHICH TRANSITIONS THIS ENGINE MAY COMPUTE (MB01-F01 / G01, G06)
-# ---------------------------------------------------------------------------
-# THE ONE AUTHORITY for "can this pitch transition be computed with the transition geometry that exists?". Every
-# reader asks it: the band producer below (engine AND diagram), module2_assembly's receipts and roof-level expansion,
-# and workbench_diagram_data's unsupported list. No reader re-derives it.
-#
-# The transition geometry in this module is COURSED geometry — three courses up to the top of the 3rd course, one
-# course down (CSSB Figure 10), TRANSITION_FLASH and transition IWS. Until MB-01a it was resolved from the CLAIM-LEVEL
-# profile, which on an all-membrane project resolves to the unlabelled-profile claimant (wood shake): a MODBIT facet
-# then received a wood-shake course band, billed as membrane squares on a facet nobody was replacing (MB01-F01:
-# FX-E F11 replaced -> 177.21 SF instead of 118.06 SF), and a MODBIT<->shake pitch break raised for the WHOLE claim.
-#
-# The rule is now PER FACET and it is a REGISTRY fact, never a package name: a transition is computed only when BOTH of
-# its facets carry ONE roof system and that system declares course geometry (roof_systems.declares_course_top_ft —
-# the same membership test the system-boundary band already uses). Anything else is HELD, by name, per edge:
-#   * one non-coursed system on both sides (MODBIT<->MODBIT): the Owner's approved MODBIT treatment (Q3, 2026-11-25:
-#     an 18 in base-sheet reinforcement strip, normal courses continuing over it) is not implemented until MB-01b, so
-#     nothing is billed for the edge — no band on either facet, no flashing, no underlayment — and export is held;
-#   * two systems (MODBIT<->wood shake, a non-valley pitch break): ONE physical SYSTEM BOUNDARY whose approved tie-in
-#     (Q3) is likewise MB-01b's; held the same way, per edge, instead of refusing the whole claim.
-# A held transition carves NOTHING on either facet. Its facets' own independently computed work (a replacement's
-# field, another valley, an appurtenance) is untouched. An edge that no path activates is never held: two pitches
-# meeting is not work.
-#
-# The VALLEY-typed system boundary (module2_assembly._system_boundary_*) is a different, supported workflow and is not
-# read or changed here.
-TRANSITION_HOLD_UNSUPPORTED = "PACKAGE_REFUSED"    # one non-coursed system on both facets
-TRANSITION_HOLD_BOUNDARY = "SYSTEM_BOUNDARY"       # the two facets carry different roof systems
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+TRANSITION_HOLD_UNSUPPORTED = "PACKAGE_REFUSED"    
+TRANSITION_HOLD_BOUNDARY = "SYSTEM_BOUNDARY"       
 
 
 def _facet_system(face_id, confirmed_selection):
-    """The roof system a facet carries, read off its OWN geometry profile (roof_systems.geometry_profile_for_facet —
-    system_for_facet, the one facet authority, inside it), exactly as the per-facet sweep above reads it: this module
-    adds no resolution path of its own."""
+    ""
+
+
     return geometry_profile_for_facet(str(face_id), confirmed_selection,
                                       claim_geometry_profile(confirmed_selection)).get("system_id")
 
 
-# ---------------------------------------------------------------------------
-# 1e. FRAME MB-01b S1 — THE ONE NON-COURSED RELEASE (Owner field ruling MB-01 Q3; Owner category ruling 2026-11-25)
-# ---------------------------------------------------------------------------
-# A pitch break between two facets of ONE non-coursed system is computed — no longer held — only when ALL of these hold:
-#   * that system DECLARES a pitch-break reinforcement (roof_systems.declares_pitch_break_reinforcement — a registry fact,
-#     never a package name); the package then bills its own strip from the transition core hands it;
-#   * BOTH facets are in `replaced_facets` (Owner Q3 is a both-sides assembly; how far new work runs onto a RETAINED
-#     facet is not ruled — D-2 — so a one-sided, retained or excluded neighbour stays held);
-#   * the edge's recorded transition-metal answer is absent, NONE or MEMBRANE. A recorded UNKNOWN is the user saying "not
-#     sure" — it is NOT evidence of no metal and stays held by name (Director condition, 2026-11-25). EXPOSED (damaged or
-#     not) and CONCEALED assert metal the approved assembly does not have, so they stay held, named, as does every
-#     Path-B damage event (which requires EXPOSED). A row for this edge that asserts something but could not be read
-#     (_transition_facts poisons it) also stays held: an unreadable answer is never read as an absent one.
-# Nothing else is released: a mixed boundary, a valley, a coursed break (already computed) and a system that declares no
-# reinforcement keep exactly their MB-01a outcome.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 S1_RELEASE_METAL = (None, METAL_NONE, METAL_MEMBRANE)
 
 
 def _recorded_but_unreadable(confirmed_selection, edge_id) -> bool:
-    """True when a transition_repairs row names this edge and asserts something, yet no validated fact survived for it
-    (an incoherent or conflicting answer — _transition_facts poisons the edge)."""
+    ""
+
     if str(edge_id) in _transition_facts(confirmed_selection):
         return False
     for row in (confirmed_selection.get("transition_repairs", ()) or ()):
@@ -397,11 +397,11 @@ def _recorded_but_unreadable(confirmed_selection, edge_id) -> bool:
 
 
 def _non_coursed_hold_reason(confirmed_selection, transition, fa, fb, system_id, geom=None):
-    """None when the S1 release applies to this same-system, non-coursed pitch break; otherwise the refusal sentence that
-    names the actual unresolved condition (or the MB-01a sentence, verbatim, for a system that declares no strip).
-    FRAME MB-01b R3a-OS r1: with `geom`, a break with exactly ONE replaced facet passes the transition-metal checks below
-    exactly as a both-replaced break does, and then returns None (the one-sided splice reader, §1h, decides it); without
-    `geom` (a caller that has no geometry) it keeps the D-2 sentence."""
+    ""
+
+
+
+
     eid = str(transition.edge_id)
     lf = f"{float(transition.edge_total_LF):g} LF"
     if not declares_pitch_break_reinforcement(system_id):
@@ -412,9 +412,9 @@ def _non_coursed_hold_reason(confirmed_selection, transition, fa, fb, system_id,
                 f"billed for this edge; any damaged-metal answer on it is held with it. Export is held until the "
                 f"edge is supported or the work touching it is removed.")
     width = f"{float(pitch_break_reinforcement_in(system_id)):g} in"
-    # FRAME MB-01b R3a-OS r1 (Owner OD-R3-1L, 2026-11-29): the strip is SANDWICHED between the installed base sheet and the
-    # cap sheet — never under the base sheet. This lead used to say "normal courses continuing over it", which read as the
-    # base sheet running over the strip; it now states the binding layer order.
+    
+    
+    
     lead = (f"Pitch transition {eid} ({lf}) joins {fa} and {fb}, both {system_id!r}, a covering with no course geometry. "
             f"Its Owner-approved treatment (one {width} additional base-sheet reinforcement strip centred on the break, "
             f"installed on the base sheet and under the cap sheet — MB-01 Q3, OD-R3-1L) is computed when BOTH facets are "
@@ -446,11 +446,11 @@ def _non_coursed_hold_reason(confirmed_selection, transition, fa, fb, system_id,
 
 
 def transition_hold(confirmed_selection, transition, geom=None):
-    """None when this transition is computed — by the existing coursed transition geometry, or (FRAME MB-01b S1) by its
-    non-coursed system's declared pitch-break reinforcement under the release in §1e; otherwise a hold record
-    {edge_id, face_a_id, system_a, face_b_id, system_b, kind, reason} — kind TRANSITION_HOLD_UNSUPPORTED or
-    TRANSITION_HOLD_BOUNDARY. Reads only the facets' own systems (_facet_system), the registry's course-geometry and
-    reinforcement declarations, `replaced_facets` and the edge's recorded transition-metal answer."""
+    ""
+
+
+
+
     fa, fb = str(transition.face_a_id), str(transition.face_b_id)
     sa = _facet_system(fa, confirmed_selection)
     sb = _facet_system(fb, confirmed_selection)
@@ -461,8 +461,8 @@ def transition_hold(confirmed_selection, transition, geom=None):
         reason = _non_coursed_hold_reason(confirmed_selection, transition, fa, fb, sa, geom)
         if reason is None:
             if geom is not None and _one_sided(confirmed_selection, fa, fb):
-                return one_sided_splice_hold(geom, confirmed_selection, transition, sa)   # FRAME MB-01b R3a-OS r1 (§1h)
-            return None                                   # FRAME MB-01b S1: released; the package bills its strip
+                return one_sided_splice_hold(geom, confirmed_selection, transition, sa)   
+            return None                                   
         return {"edge_id": eid, "face_a_id": fa, "system_a": str(sa), "face_b_id": fb, "system_b": str(sb),
                 "kind": TRANSITION_HOLD_UNSUPPORTED, "reason": reason}
     kind = TRANSITION_HOLD_BOUNDARY
@@ -476,28 +476,28 @@ def transition_hold(confirmed_selection, transition, geom=None):
 
 
 def held_transitions(geom, confirmed_selection) -> dict:
-    """{edge_id: hold record} for every ACTIVE transition (any path) that transition_hold refuses. Empty on every claim
-    whose active transitions all join two facets of one coursed system — every single-covering wood-shake claim.
+    ""
 
-    FRAME MB-01b R3a r1 (DIR-R3-CONVEX-01 / PRE-R3-F2 / QA-S1-O1): also every AFFECTED CONVEX pitch break that involves a
-    covering with no course geometry (convex_transition_holds, §1f) — held by name, never computed. A detected (pitched)
-    convex break that would otherwise reach transition_hold takes the convex hold instead, so it can never be released as
-    the concave S1 strip; a flat-to-falling-steep convex break is not a detected transition at all and is added here. One
-    record per edge. A claim with no such edge returns exactly the MB-01a / S1 dict."""
+
+
+
+
+
+
     out = {}
     convex = convex_transition_holds(geom, confirmed_selection)
-    mixed = mixed_transition_states(geom, confirmed_selection)   # FRAME MB-01b R3c r1: the mixed run's own receipt (§1j)
-    for t in _ordinary_active(geom, confirmed_selection):    # FRAME MB-01b R3b r1: a released convex run is not held
+    mixed = mixed_transition_states(geom, confirmed_selection)   
+    for t in _ordinary_active(geom, confirmed_selection):    
         eid = str(t.edge_id)
         if eid in convex:
             out[eid] = convex[eid]
             continue
         ms = mixed.get(eid)
         if ms is not None and ms.get("eligible"):
-            if ms.get("hold"):                                   # FRAME MB-01b R3c r1: held by its own named code
+            if ms.get("hold"):                                   
                 out[eid] = mixed_hold_record(ms)
-            continue                                             # released or pending: decided by the assembly (§1j)
-        rec = transition_hold(confirmed_selection, t, geom)      # FRAME MB-01b R3a-OS r1: geometry for the one-sided reader
+            continue                                             
+        rec = transition_hold(confirmed_selection, t, geom)      
         if rec is not None:
             out[eid] = rec
     for eid, rec in convex.items():
@@ -505,34 +505,34 @@ def held_transitions(geom, confirmed_selection) -> dict:
     return out
 
 
-# ---------------------------------------------------------------------------
-# 1f. FRAME MB-01b R3a r1 — THE CONVEX READER AND ITS PROTECTIVE HOLD (Owner build authorization 2026-11-28, §2.2)
-# ---------------------------------------------------------------------------
-# A CONVEX pitch break is one where the upper surface breaks OVER onto a steeper surface falling away below it: a flat facet
-# whose steeper neighbour falls away (the three down-slope sides of FX-E F11), or two pitched facets falling the same way
-# with the SHALLOWER one on top (a gambrel). It is recognised HERE, separately from the coursed detector, which is not
-# changed: the enumerator's pairs and its own frozen two-condition / falls-agree answers are read, never re-decided —
-#   * flat facet + steeper facet, pitch difference and shallow edge (two_condition) true, and NOT the flat-to-rising
-#     transition the detector confirms (true_transition False): the steeper facet falls away -> FLAT_TO_FALLING_STEEP;
-#   * two pitched facets the detector confirms (falls agree), the upper one (rising further above the shared edge — the
-#     enumerator's one rise measurement) SHALLOWER than the lower one -> PITCHED_CONVEX. Upper steeper is the ordinary
-#     concave break (S1), untouched; equal rise has no upper slope and is not classified.
-# Everything else is not a convex transition and is never read here: falls disagreeing (ridge, hip, valley-like), the same
-# pitch, a steep edge, a valley-typed line (the enumerator never offers one), a line that is not shared by exactly two
-# roof facets (a wall, a parapet, an eave).
-#
-# THE HOLD. Owner OD-R3-2 (28 Nov 2026): a convex MODBIT break needs no separate centred reinforcement strip — its 12 in base
-# and 18 in cap directional overlaps ARE the reinforcement — and that calculation is a later, separately authorized stage
-# (R3b); one-sided and mixed convex breaks are not ruled. So R3a r1 bills NOTHING for a convex break and adds no strip: an
-# AFFECTED convex break (any of the three paths — a facet replaced (R), a valley repair sweeping it (A), a recorded
-# exposed + damaged answer (B)) whose two facets do not both carry one COURSED covering is held by name,
-# CONVEX_TRANSITION_UNRULED, one record per edge, kind PACKAGE_REFUSED (one non-coursed system on both facets) or
-# SYSTEM_BOUNDARY (two systems) — the existing vocabulary, so the one export gate and its words are unchanged. A convex break
-# between two facets of one coursed covering (all wood shake) is NOT held: its existing behaviour is preserved exactly.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 CONVEX_TRANSITION_HOLD = "CONVEX_TRANSITION_UNRULED"
 CONVEX_FLAT = "FLAT_TO_FALLING_STEEP"
 CONVEX_PITCHED = "PITCHED_CONVEX"
-_FLAT_FALL_TOL = 1e-9          # the enumerator's own flat-fall tolerance (transition_enumerator._FLAT_FALL_TOL)
+_FLAT_FALL_TOL = 1e-9          
 
 
 def _fall_flat(f) -> bool:
@@ -540,30 +540,30 @@ def _fall_flat(f) -> bool:
 
 
 def convex_geometry(geom, candidate):
-    """CONVEX_FLAT / CONVEX_PITCHED for a convex pitch break, else None. Reads the enumerator's candidate (its frozen
-    two_condition / true_transition and fall vectors) and the enumerator's one rise measurement; decides nothing the
-    coursed detector decides."""
+    ""
+
+
     if not candidate.two_condition:
         return None
     flat_a, flat_b = _fall_flat(candidate.fA), _fall_flat(candidate.fB)
     if flat_a and flat_b:
         return None
     if flat_a or flat_b:
-        # the flat-facet rule already confirmed the flat-to-RISING case (true_transition); the other one falls away
+        
         return None if candidate.true_transition else CONVEX_FLAT
     if not candidate.true_transition:
-        return None                                     # the falls disagree: a ridge, hip or valley-like line
+        return None                                     
     ra = rise_above_edge(geom, candidate.edge_id, candidate.face_a_id)
     rb = rise_above_edge(geom, candidate.edge_id, candidate.face_b_id)
     if ra == rb:
-        return None                                     # no upper slope to name
+        return None                                     
     upper, lower = (candidate.pA, candidate.pB) if ra > rb else (candidate.pB, candidate.pA)
     return CONVEX_PITCHED if float(upper) < float(lower) else None
 
 
 def _convex_paths(geom, confirmed_selection, candidate) -> frozenset:
-    """The paths that would put this convex break in scope — the SAME three the active transitions use (A: a selected
-    valley repair sweeps >= 95 % of it; B: a recorded EXPOSED + damaged answer for it; R: one of its facets replaced)."""
+    ""
+
     eid = str(candidate.edge_id)
     out = set()
     replaced = replaced_face_ids(confirmed_selection)
@@ -583,36 +583,36 @@ def _pitch_words(p) -> str:
 
 
 def convex_transition_holds(geom, confirmed_selection) -> dict:
-    """{edge_id: hold record} for every AFFECTED convex pitch break whose two facets do not both carry one coursed covering
-    (see the banner above). The record has the transition_hold shape plus `hold` (CONVEX_TRANSITION_HOLD), `geometry`
-    (CONVEX_FLAT / CONVEX_PITCHED) and `paths`. Empty on every claim with no such edge."""
+    ""
+
+
     out = {}
     if not (replaced_face_ids(confirmed_selection) or selected_transition_repairs(confirmed_selection)
             or (confirmed_selection.get("selected_valley_ids", ()) or ())):
-        return out                                      # N15: no path (R / B / A) can fire on any edge — nothing to hold
-    try:                                                # N15 shortcut: one coursed covering on EVERY facet -> nothing to hold
+        return out                                      
+    try:                                                
         systems = {_facet_system(str(f), confirmed_selection) for f in geom.faces}
-    except Exception:  # noqa: BLE001 — a facet the claim cannot resolve: no shortcut; the full per-edge reading below decides
+    except Exception:  
         systems = None
     if systems is not None and len(systems) == 1 and declares_course_top_ft(next(iter(systems))):
         return out
-    overlap = None          # FRAME MB-01b R3b r1: the overlap states, read once when a convex break first needs them
+    overlap = None          
     for c in enumerate_transition_candidates(geom):
         fa, fb = str(c.face_a_id), str(c.face_b_id)
         sa = _facet_system(fa, confirmed_selection)
         sb = _facet_system(fb, confirmed_selection)
         if sa == sb and declares_course_top_ft(sa):
-            continue                                    # one coursed covering on both facets: unchanged
+            continue                                    
         cls = convex_geometry(geom, c)
         if cls is None:
             continue
         paths = _convex_paths(geom, confirmed_selection, c)
         if not paths:
-            continue                                    # two pitches meeting is not work
+            continue                                    
         eid = str(c.edge_id)
-        # FRAME MB-01b R3b r1 (§1i): a convex run in the bounded overlap rule's reach (both facets replaced, one non-coursed
-        # covering declaring a reinforcement) is decided by convex_overlap_states — released (not held) or held by its own
-        # named code. Every other affected convex break keeps its CONVEX_TRANSITION_UNRULED record exactly.
+        
+        
+        
         if overlap is None:
             overlap = convex_overlap_states(geom, confirmed_selection)
         ov = overlap.get(eid)
@@ -654,39 +654,39 @@ def convex_transition_holds(geom, confirmed_selection) -> dict:
     return out
 
 
-# ---------------------------------------------------------------------------
-# 1g. FRAME MB-01b R3a r1 — THE EDITABLE REINFORCEMENT WIDTH OF A RELEASED S1 BREAK (Owner build authorization 2026-11-28 §2.1)
-# ---------------------------------------------------------------------------
-# Owner MB-01 Q3 (2026-11-25) and OD-R3-1C (2026-11-28): at a CONCAVE MODBIT pitch break the separate base-sheet strip
-# supports the membrane at the change of plane so it does not bridge; default 18 in, editable 12–18 in inclusive, a changed
-# width explicitly confirmed. R3a r1 makes that width editable ONLY on a break the S1 release (§1e) already computes — both
-# facets one non-coursed covering that declares a reinforcement, both replaced, no metal beyond None / Membrane. Nothing
-# else is released, priced or re-shaped; one-sided (D-2), convex, mixed and coursed breaks keep their outcome.
-#
-# THE ANSWER rides on the edge's `transition_repairs` row as four additive keys (a width-only row carries no metal; a row
-# with a metal answer may carry them too). They are NOT metal facts: _validated_row / _row_asserts_something never read them,
-# so a width answer cannot poison, create or erase a metal fact, and a metal answer cannot erase the width.
-#   reinforcement_width_in        the width, inches — a JSON number (never a bool or text), finite, 12 <= w <= 18
-#   reinforcement_width_confirmed True when the estimator confirmed a changed width (required for any width other than the
-#                                 default); a true boolean or absent
-#   reinforcement_host            "<facet>+<facet>" — the edge's two facets when the answer was given (the binding)
-#   reinforcement_system          the covering of both facets when the answer was given (the binding)
-# STATES (each answer that is not OK is the estimator's own decision outstanding — a PendingConfirmation, named; the edge
-# bills NOTHING while it stands; never a silent default, never clamped):
-#   OK                            absent (the declared default, 18 in — S1 exactly), the default, or a confirmed width in range
-#   TRANSITION_WIDTH_UNCONFIRMED  a width other than the default that is not confirmed
-#   TRANSITION_WIDTH_INVALID      not a finite number in 12–18, a non-boolean confirmation, or a missing binding
-#   TRANSITION_WIDTH_CONFLICT     two different width answers for one edge
-#   TRANSITION_WIDTH_STALE        the binding no longer matches the edge (facets or covering changed), or the edge is no
-#                                 longer a released strip at all (un-replaced, excluded, held, mixed, convex, not detected)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 REINFORCEMENT_WIDTH_KEYS = ("reinforcement_width_in", "reinforcement_width_confirmed", "reinforcement_host",
                             "reinforcement_system",
-                            # FRAME MB-01b R3a-OS r1: OPTIONAL — the release mode the width was given for (BOTH / LOWER_ONLY /
-                            # UPPER_ONLY; absent = BOTH, every R3a r1 answer). A changed mode is a changed condition: the
-                            # answer goes STALE and is reconfirmed (never carried from both-replaced to one-sided or back).
+                            
+                            
+                            
                             "reinforcement_mode")
-REINFORCEMENT_WIDTH_MIN_IN = 12.0     # Owner MB-01 Q3: editable 12–18 in (the package re-checks its own copy:
-REINFORCEMENT_WIDTH_MAX_IN = 18.0     # modbit_scope_expansion.REINFORCEMENT_WIDTH_RANGE_IN, compared by the R3a regression)
+REINFORCEMENT_WIDTH_MIN_IN = 12.0     
+REINFORCEMENT_WIDTH_MAX_IN = 18.0     
 WIDTH_OK = "OK"
 WIDTH_UNCONFIRMED = "TRANSITION_WIDTH_UNCONFIRMED"
 WIDTH_INVALID = "TRANSITION_WIDTH_INVALID"
@@ -699,7 +699,7 @@ def _is_width_row(data) -> bool:
 
 
 def _width_rows(confirmed_selection) -> dict:
-    """{edge_id: [width answer, ...]} — every transition_repairs row that carries a width key, in order of appearance."""
+    ""
     out: dict = {}
     for row in (confirmed_selection.get("transition_repairs", ()) or ()):
         data = dict(row) if not isinstance(row, dict) else row
@@ -715,7 +715,7 @@ def _finite_number(v) -> bool:
 
 
 def _width_row_problem(row):
-    """None for a well-formed width answer, else the sentence naming what is wrong (never repaired)."""
+    ""
     w = row.get("reinforcement_width_in")
     if not _finite_number(w):
         return f"the width {w!r} is not a number"
@@ -728,8 +728,8 @@ def _width_row_problem(row):
         if not isinstance(row.get(k), str) or not row.get(k):
             return f"the answer does not record which facets / covering it was given for ({k})"
     if "reinforcement_mode" in row and row.get("reinforcement_mode") not in (SPLICE_LOWER, SPLICE_UPPER):
-        # FRAME MB-01b R3a-OS r1: a both-replaced answer omits the key (the canonical R3a r1 shape); an explicit "BOTH" or any
-        # other value is a noncanonical answer, refused by name rather than read
+        
+        
         return f"the release mode {row.get('reinforcement_mode')!r} is not LOWER_ONLY / UPPER_ONLY"
     return None
 
@@ -739,9 +739,9 @@ def _host_key(fa, fb) -> str:
 
 
 def non_coursed_transitions(geom, confirmed_selection) -> list:
-    """[(transition, system_a, system_b)] for every DETECTED transition with a facet whose covering declares no course
-    geometry — whether or not any path fires — so page 2 can describe a membrane break in membrane words without deciding
-    anything itself (FRAME MB-01b R3a r1, Director DIR-R3-PRE-01). Empty on every all-coursed (wood-shake) claim."""
+    ""
+
+
     out = []
     for t in confirmed_transitions(geom):
         sa = _facet_system(t.face_a_id, confirmed_selection)
@@ -753,12 +753,12 @@ def non_coursed_transitions(geom, confirmed_selection) -> list:
 
 
 def released_reinforcement_transitions(geom, confirmed_selection, held=None) -> list:
-    """The ACTIVE transitions the S1 release computes as a pitch-break reinforcement (both facets one non-coursed covering
-    that declares a strip, not held) — the only edges whose width is editable. `held` = held_transitions, when the caller
-    already has it."""
+    ""
+
+
     held = held_transitions(geom, confirmed_selection) if held is None else held
     out = []
-    for t in _ordinary_active(geom, confirmed_selection):    # FRAME MB-01b R3b r1: never a released convex run
+    for t in _ordinary_active(geom, confirmed_selection):    
         if str(t.edge_id) in held:
             continue
         sa = _facet_system(t.face_a_id, confirmed_selection)
@@ -770,11 +770,11 @@ def released_reinforcement_transitions(geom, confirmed_selection, held=None) -> 
 
 
 def reinforcement_width_states(geom, confirmed_selection, held=None, released=None) -> dict:
-    """{edge_id: state} for every RELEASED reinforcement break (eligible) and every edge carrying a width answer. A state is
-    {edge_id, eligible, status, width_in, default_in, source, host, system, edge_total_LF, reason, answer}. `width_in` is the
-    width the package bills for an OK eligible edge (None = the declared default); `source` DEFAULT / CONFIRMED.
-    FRAME MB-01b R3b r1a: `released` — the released breaks, when the caller already has them (the convex interaction guard,
-    §1i, which must not re-enter the convex reader); None = released_reinforcement_transitions, exactly as before."""
+    ""
+
+
+
+
     held = held_transitions(geom, confirmed_selection) if held is None else held
     rows = _width_rows(confirmed_selection)
     out: dict = {}
@@ -786,7 +786,7 @@ def reinforcement_width_states(geom, confirmed_selection, held=None, released=No
         sid = _facet_system(fa, confirmed_selection)
         default = float(pitch_break_reinforcement_in(sid))
         lf = float(t.edge_total_LF)
-        mode = release_mode(geom, confirmed_selection, t)        # FRAME MB-01b R3a-OS r1
+        mode = release_mode(geom, confirmed_selection, t)        
         st = {"edge_id": eid, "eligible": True, "status": WIDTH_OK, "width_in": None, "default_in": default,
               "source": "DEFAULT", "host": _host_key(fa, fb), "system": str(sid), "edge_total_LF": lf, "reason": "",
               "answer": None, "mode": mode}
@@ -807,7 +807,7 @@ def reinforcement_width_states(geom, confirmed_selection, held=None, released=No
             else:
                 r = mine[0]
                 w = float(r["reinforcement_width_in"])
-                if r.get("reinforcement_mode", SPLICE_BOTH) != mode:      # FRAME MB-01b R3a-OS r1: the mode is bound too
+                if r.get("reinforcement_mode", SPLICE_BOTH) != mode:      
                     given = {SPLICE_BOTH: "both facets replaced", SPLICE_LOWER: "the lower facet replaced alone",
                              SPLICE_UPPER: "the upper facet replaced alone"}
                     st["status"] = WIDTH_STALE
@@ -830,7 +830,7 @@ def reinforcement_width_states(geom, confirmed_selection, held=None, released=No
                     st["width_in"] = w
                     st["source"] = "CONFIRMED" if r.get("reinforcement_width_confirmed") is True else "DEFAULT"
         out[eid] = st
-    # an answer on an edge that is not a released reinforcement break: stale, named, never applied
+    
     for eid in sorted(set(rows) - set(out)):
         r = rows[eid][0]
         if eid in held:
@@ -848,44 +848,44 @@ def reinforcement_width_states(geom, confirmed_selection, held=None, released=No
     return out
 
 
-# ---------------------------------------------------------------------------
-# 1h. FRAME MB-01b R3a-OS r1 — THE ONE-SIDED CONCAVE SPLICE (Owner build authorization 2026-11-29, resumed / upslope clarified)
-# ---------------------------------------------------------------------------
-# Owner Q-OS-1..8 (2026-11-29), OD-R3-1C / OD-R3-1L, ratified dimensional interpretation: at a CONCAVE pitch break between two
-# facets of ONE membrane covering that declares a pitch-break reinforcement, with EXACTLY ONE facet replaced, the work is:
-#   * the separate anti-bridging reinforcement strip, centred on the break, installed on the base sheet and under the cap sheet
-#     (OD-R3-1L), its width the R3a r1 width (default 18 in, a confirmed 12–18 in override) — billed by the package as today;
-#   * on the RETAINED facet, measured from the actual break on that facet's own slope plane: the old cap AND the old base cut
-#     and removed to 12 in (both), the new base run to that 12 in cut line (12 in total), the new cap run 18 in (6 in past the
-#     cut onto the retained cap). LOWER_ONLY (the lower facet replaced): up the retained slope, end seam on the upper slope;
-#     UPPER_ONLY (the upper facet replaced): the same dimensions mirrored down onto the retained lower facet, the end seam
-#     facing the correct (water-shedding) direction;
-#   * at each RAKE end of the run, the existing drip edge cut at the 12 in cutback and the disturbed segment replaced: that
-#     rake's own length inside the 12 in band, on the slope plane (1 LF for a perpendicular rake) — never the 18 in cap extent.
-# The cutback is the standard 12 in (no distance answer). Areas are the retained facet CLIPPED to each band (exact polygon
-# clip), never LF x depth. A collinear, contiguous chain of detected breaks between the same two facets is ONE run (split
-# edge segments); its first edge (detector order) is the run's LEAD, which carries the answer and the retained-side layers.
-#
-# RELEASED only when ALL hold (anything else stays HELD by name — kind PACKAGE_REFUSED, `hold` = the code below):
-#   * the S1 transition-metal rule (absent / NONE / MEMBRANE; UNKNOWN, recorded metal or an unreadable answer keep S1's holds);
-#   * the retained facet is not excluded (an excluded facet takes no work)                    -> TRANSITION_SPLICE_EXCLUDED
-#   * the run is level (end elevations within SPLICE_LEVEL_TOL_FT) and its geometry resolves -> TRANSITION_SPLICE_GEOMETRY
-#   * within the 18 in band the retained facet meets ONLY the two edges at the run's ends, each a RAKE (an eave, valley, hip,
-#     ridge, wall, parapet or another break end is not ruled)                                -> TRANSITION_SPLICE_END_CONDITION
-#   * each end rake leaves the band through the 18 in line (enough room)                      -> TRANSITION_SPLICE_NO_ROOM
-#   * the estimator's bound answer: retained membrane sound, dry and compatible              -> TRANSITION_SPLICE_RETAINED_UNSUITABLE
-#     and existing rake drip edge confirmed to be cut and replaced                           -> TRANSITION_SPLICE_RAKE_METAL
-# The assembly adds its own physical safeguards (module2_assembly: steep >= 7/12, other work, field repairs, openings and
-# another splice in the band). An unanswered, malformed, conflicting or stale answer is the estimator's decision outstanding:
-# a named PendingConfirmation (module2), nothing billed for the run. Convex, mixed, valley and coursed breaks never reach here.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 SPLICE_LOWER = "LOWER_ONLY"
 SPLICE_UPPER = "UPPER_ONLY"
 SPLICE_BOTH = "BOTH"
 SPLICE_MODES = (SPLICE_BOTH, SPLICE_LOWER, SPLICE_UPPER)
-SPLICE_CUTBACK_IN = 12.0          # Owner Q-OS-1/2/3: both old plies removed to 12 in; the new base meets the cut (12 in total)
-SPLICE_CAP_LAP_IN = 6.0           # Owner Q-OS-1/2: the new cap goes 6 in further (18 in total)
-SPLICE_LEVEL_TOL_FT = 0.05        # a run whose ends differ by more than 0.6 in of elevation is not a level break
-SPLICE_END_TYPES = ("RAKE",)      # Owner Q-OS-5: the rake end is ruled (drip edge cut at the cutback); others are not
+SPLICE_CUTBACK_IN = 12.0          
+SPLICE_CAP_LAP_IN = 6.0           
+SPLICE_LEVEL_TOL_FT = 0.05        
+SPLICE_END_TYPES = ("RAKE",)      
 SPLICE_KEYS = ("splice_binding", "splice_retained_suitable", "splice_rake_metal")
 SPLICE_RAKE_METAL_REPLACE = "CUT_AND_REPLACE"
 SPLICE_RAKE_METAL_VALUES = (SPLICE_RAKE_METAL_REPLACE, "NOT_PRESENT", "UNKNOWN")
@@ -900,8 +900,8 @@ SPLICE_HOLD_END = "TRANSITION_SPLICE_END_CONDITION"
 SPLICE_HOLD_ROOM = "TRANSITION_SPLICE_NO_ROOM"
 SPLICE_HOLD_UNSUITABLE = "TRANSITION_SPLICE_RETAINED_UNSUITABLE"
 SPLICE_HOLD_METAL = "TRANSITION_SPLICE_RAKE_METAL"
-SPLICE_HOLD_STEEP = "TRANSITION_SPLICE_STEEP"        # Owner: the R2 development restriction (7/12 and steeper) stays
-SPLICE_STEEP_PITCH = 7.0                             # the first steep tier's lower bound (module2's 7-9 tier), in /12
+SPLICE_HOLD_STEEP = "TRANSITION_SPLICE_STEEP"        
+SPLICE_STEEP_PITCH = 7.0                             
 _SPLICE_TOL = 1e-6
 
 
@@ -916,7 +916,7 @@ def _pt2(frame, p3):
 
 
 def _clip_half(poly, f):
-    """Sutherland–Hodgman against one half-plane f(p) >= 0 (poly: [(x, y)])."""
+    ""
     out = []
     n = len(poly)
     for i in range(n):
@@ -938,8 +938,8 @@ def _poly_area(poly) -> float:
 
 
 def splice_slab_clip(poly, slab, depth_ft):
-    """`poly` clipped to the band 0 <= depth <= depth_ft of a splice `slab` ({"origin", "normal"} in the retained facet's
-    frame). The ONE band clip the splice areas and the assembly's overlap checks use."""
+    ""
+
     ox, oy = slab["origin"]
     nx, ny = slab["normal"]
     d = lambda p: (p[0] - ox) * nx + (p[1] - oy) * ny
@@ -947,8 +947,8 @@ def splice_slab_clip(poly, slab, depth_ft):
 
 
 def _splice_run(geom, transition):
-    """(run edge ids in chain order, (end point a, end point b)) — the transition plus every detected break between the SAME
-    two facets that continues it collinearly through a shared end point. The lead is the run's first edge in detector order."""
+    ""
+
     fa, fb = str(transition.face_a_id), str(transition.face_b_id)
     same = [t for t in confirmed_transitions(geom) if {str(t.face_a_id), str(t.face_b_id)} == {fa, fb}]
     by_id = {str(t.edge_id): t for t in same}
@@ -1007,10 +1007,10 @@ def _splice_binding(geom, run, fa, fb, system_id, mode, retained, ends):
 
 
 def one_sided_splice_geometry(geom, confirmed_selection, transition, system_id=None):
-    """The one-sided splice of this break's RUN, from geometry alone: {edge_id, lead, run, mode, retained, replaced, LF,
-    ends [(point, line id, line type, rake metal LF)], slab, polygons, cut_SF, cap_SF, metal_LF, binding, hold, problem}.
-    `hold` None = geometrically supported; otherwise a SPLICE_HOLD_* code and `problem` its words. Never raises for a
-    geometric reason (an unresolvable break is held by name)."""
+    ""
+
+
+
     fa, fb = str(transition.face_a_id), str(transition.face_b_id)
     replaced = replaced_face_ids(confirmed_selection)
     rep = fa if fa in replaced else fb
@@ -1026,7 +1026,7 @@ def one_sided_splice_geometry(geom, confirmed_selection, transition, system_id=N
         _lf = {str(t.edge_id): float(t.edge_total_LF) for t in confirmed_transitions(geom)}
         out["LF"] = sum(_lf.get(e, float(transition.edge_total_LF)) for e in run)
         upper = upper_face_id(geom, transition)
-    except Exception as exc:  # noqa: BLE001 — an unresolvable break is held, never guessed
+    except Exception as exc:  
         out["hold"], out["problem"] = SPLICE_HOLD_GEOMETRY, f"its geometry could not be resolved ({exc})"
         return out
     out["mode"] = SPLICE_LOWER if ret == upper else SPLICE_UPPER
@@ -1042,7 +1042,7 @@ def one_sided_splice_geometry(geom, confirmed_selection, transition, system_id=N
         out["hold"], out["problem"] = (SPLICE_HOLD_GEOMETRY, f"the break is not level (its ends differ by "
                                        f"{abs(za - zb) * 12.0:.2f} in of elevation); the band is defined only for a level break")
         return out
-    steep = []                                       # judged before the band: a steep facet is refused whatever its ends
+    steep = []                                       
     for f in (ret, rep):
         try:
             pf = float(getattr(geom.faces.get(f), "pitch", None))
@@ -1066,7 +1066,7 @@ def one_sided_splice_geometry(geom, confirmed_selection, transition, system_id=N
     cx = sum(p[0] for p in poly) / len(poly)
     cy = sum(p[1] for p in poly) / len(poly)
     if (cx - a2[0]) * nx + (cy - a2[1]) * ny < 0:
-        nx, ny = -nx, -ny                                  # into the retained facet
+        nx, ny = -nx, -ny                                  
     slab = {"origin": a2, "normal": (nx, ny)}
     out["slab"] = slab
     depth = lambda p: (p[0] - a2[0]) * nx + (p[1] - a2[1]) * ny
@@ -1087,7 +1087,7 @@ def one_sided_splice_geometry(geom, confirmed_selection, transition, system_id=N
             reached.append(lid)
         for e in ends:
             if e in (p0, p1):
-                end_line[e] = lid                          # a facet ring meets each run end with exactly one other line
+                end_line[e] = lid                          
     ends_out = []
     for e in ends:
         lid = end_line.get(e)
@@ -1130,7 +1130,7 @@ def one_sided_splice_geometry(geom, confirmed_selection, transition, system_id=N
 
 
 def _splice_rows(confirmed_selection) -> dict:
-    """{edge_id: [splice answer, ...]} — every transition_repairs row carrying a splice key, in order of appearance."""
+    ""
     out: dict = {}
     for row in (confirmed_selection.get("transition_repairs", ()) or ()):
         data = dict(row) if not isinstance(row, dict) else row
@@ -1153,7 +1153,7 @@ def _splice_row_problem(row):
 
 
 def _splice_answer(geom_rec, rows_for_lead):
-    """(status, words, answer) for a geometrically supported run's lead and its splice answers."""
+    ""
     if not rows_for_lead:
         return SPLICE_UNANSWERED, "", None
     ans = dict(rows_for_lead[0])
@@ -1179,9 +1179,9 @@ def _mode_words(mode):
 
 
 def one_sided_splice_hold(geom, confirmed_selection, transition, system_id):
-    """None when this one-sided break's run is geometrically supported and its answer does not refuse it (OK or still
-    outstanding — module2 withholds an outstanding one as a pending decision); otherwise a hold record (transition_hold
-    shape, kind PACKAGE_REFUSED, `hold` = the SPLICE_HOLD_* code, `mode`, `retained`)."""
+    ""
+
+
     g = one_sided_splice_geometry(geom, confirmed_selection, transition, system_id)
     eid = str(transition.edge_id)
     fa, fb = str(transition.face_a_id), str(transition.face_b_id)
@@ -1214,17 +1214,17 @@ def one_sided_splice_hold(geom, confirmed_selection, transition, system_id):
 
 
 def one_sided_splice_states(geom, confirmed_selection, held=None) -> dict:
-    """{edge_id: state} for every RELEASED one-sided break (each edge of a supported run; not held) and every edge carrying a
-    splice answer. A state: {edge_id, lead, run, eligible, status, mode, retained, replaced, binding, answer, reason, cut_SF,
-    cap_SF, metal_LF, ends, LF, slab, cut_polygon, cap_polygon, system}. Status SPLICE_OK, or a pending SPLICE_UNANSWERED /
-    _INVALID / _CONFLICT / _STALE (an answer on an edge that is not a released lead is STALE, never applied)."""
+    ""
+
+
+
     held = held_transitions(geom, confirmed_selection) if held is None else held
     rows = _splice_rows(confirmed_selection)
     out: dict = {}
     if not rows and not replaced_face_ids(confirmed_selection):
         return out
     replaced = replaced_face_ids(confirmed_selection)
-    for t in _ordinary_active(geom, confirmed_selection):    # FRAME MB-01b R3b r1: never a released convex run
+    for t in _ordinary_active(geom, confirmed_selection):    
         eid = str(t.edge_id)
         if eid in held:
             continue
@@ -1237,7 +1237,7 @@ def one_sided_splice_states(geom, confirmed_selection, held=None) -> dict:
             continue
         g = one_sided_splice_geometry(geom, confirmed_selection, t, sa)
         if g["hold"] is not None:
-            continue                                  # unreachable: transition_hold holds it (kept defensive)
+            continue                                  
         status, words, ans = _splice_answer(g, rows.get(g["lead"], []))
         lf = float(g["LF"])
         run_words = "+".join(g["run"])
@@ -1268,11 +1268,11 @@ def one_sided_splice_states(geom, confirmed_selection, held=None) -> dict:
     for eid in sorted(set(rows) - leads, key=str):
         r = rows[eid][0]
         if eid in held and str(held[eid].get("hold") or "").startswith("TRANSITION_SPLICE_"):
-            # A CURRENT answer on a run held by name (its own "No" / drip-edge answer, or a physical refusal judged on the
-            # supported run — another disturbance overlapping it) is not stale: the hold already names why nothing is
-            # billed, and the answer stays bound to this exact condition. Only a geometrically supported run has a binding.
+            
+            
+            
             if by_id is None:
-                by_id = {str(t.edge_id): t for t in _ordinary_active(geom, confirmed_selection)}   # R3b r1
+                by_id = {str(t.edge_id): t for t in _ordinary_active(geom, confirmed_selection)}   
             t = by_id.get(eid)
             if t is not None:
                 sa = _facet_system(str(t.face_a_id), confirmed_selection)
@@ -1303,34 +1303,34 @@ def one_sided_splice_states(geom, confirmed_selection, held=None) -> dict:
     return out
 
 
-# ---------------------------------------------------------------------------
-# 1k. FRAME MB-01b OS-LOCAL r1 — THE RUN AND FRAME OF ONE LOCALIZED REPAIR ACROSS A CONCAVE PITCH BREAK (Owner field rulings MB-01
-#     Q2 / Q3, OD-R3-1L, OD-R3-1W A1; OS-LOCAL r1 build authorization 2026-12-05)
-# ---------------------------------------------------------------------------
-# A localized full-depth repair whose damage reaches a genuine concave MODBIT pitch break between two RETAINED facets is measured
-# in the run's own DEVELOPED-SURFACE frame: s along the break from its line's first point, d perpendicular to the break on each
-# facet's own slope plane (negative onto the lower facet, positive up the steeper upper facet) — never plan projection. This
-# section decides, from geometry and the claim's facet facts alone, whether such a frame exists for the named break: one level,
-# straight, unsplit run between exactly these two facets; both pitched below the existing steep tier with the upper facet the
-# steeper; the same single covering on both (one that declares a pitch-break reinforcement and the localized repair operation,
-# with no course geometry); neither facet replaced or excluded; one structure. Anything else is a named refusal (LOCAL_ROUTE_*);
-# it never raises for a geometric reason and never guesses. The whole-facet splice (§1h) is NOT used: nothing here replaces a
-# facet. module2_assembly owns the event rows, the layer footprints (asked of the covering's package), containment, interference,
-# confirmations, staleness and the gate; this section only names the run and maps (s, d) onto each facet's own frame.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 LOCAL_ROUTE_NOT_CONCAVE = "LOCAL_TRANSITION_NOT_CONCAVE"
 LOCAL_ROUTE_RUN = "LOCAL_TRANSITION_RUN"
 LOCAL_ROUTE_PITCH = "LOCAL_TRANSITION_PITCH"
 LOCAL_ROUTE_STEEP = "LOCAL_TRANSITION_STEEP"
 LOCAL_ROUTE_SYSTEM = "LOCAL_TRANSITION_SYSTEM"
 LOCAL_ROUTE_FACET = "LOCAL_TRANSITION_FACET"
-LOCAL_FRAME_LEVEL_TOL_FT = 0.01          # the 1/8 in typing tolerance (module2_assembly._FR_TOL_FT): a level break, in each frame
+LOCAL_FRAME_LEVEL_TOL_FT = 0.01          
 LOCAL_TRANSITION_OPERATION = "localized_transition_repair_scope"
 
 
 def localized_transition_geometry(geom, confirmed_selection, edge_id) -> dict:
-    """{edge_id, run, lower_face_id, upper_face_id, LF, system, structure_id, frames, signature, hold, problem}. `frames`
-    {face_id: {"origin": (x, y), "u": (ux, uy), "n": (nx, ny), "L": run length in that frame}} maps (s, d) to the facet's frame as
-    origin + s·u + d·n. `hold` None = a supported route; otherwise a LOCAL_ROUTE_* code and `problem` its words."""
+    ""
+
+
     eid = str(edge_id)
     out = {"edge_id": eid, "run": [eid], "lower_face_id": None, "upper_face_id": None, "LF": None, "system": None,
            "structure_id": None, "frames": {}, "signature": None, "hold": None, "problem": ""}
@@ -1344,13 +1344,13 @@ def localized_transition_geometry(geom, confirmed_selection, edge_id) -> dict:
         return held(LOCAL_ROUTE_NOT_CONCAVE, f"{eid} is not a genuine concave pitch break between two roof facets (a convex "
                                              f"break, a valley, a ridge or an edge the detector does not find)")
     fa, fb = str(t.face_a_id), str(t.face_b_id)
-    if convex_geometry(geom, t) is not None:           # §1f: the one convex classifier (a pitched convex / gambrel break)
+    if convex_geometry(geom, t) is not None:           
         return held(LOCAL_ROUTE_NOT_CONCAVE, f"{eid} between {fa} and {fb} is a convex pitch break (the steeper facet is below "
                                              f"it); the localized rule is for a concave break")
     try:
         run, ends = _splice_run(geom, t)
         upper = upper_face_id(geom, t)
-    except Exception as exc:  # noqa: BLE001 — an unresolvable break is held, never guessed
+    except Exception as exc:  
         return held(LOCAL_ROUTE_RUN, f"its geometry could not be resolved ({exc})")
     lower = fb if upper == fa else fa
     out.update(run=list(run), upper_face_id=upper, lower_face_id=lower, LF=float(t.edge_total_LF))
@@ -1367,7 +1367,7 @@ def localized_transition_geometry(geom, confirmed_selection, edge_id) -> dict:
         except (TypeError, ValueError):
             return held(LOCAL_ROUTE_PITCH, f"{f} has no known pitch")
     steep = [f"{f} is {pitches[f]:g}/12" for f in (lower, upper) if pitches[f] >= SPLICE_STEEP_PITCH]
-    if steep:                                        # judged first: a steep facet is refused whatever the other's pitch
+    if steep:                                        
         return held(LOCAL_ROUTE_STEEP, "; ".join(steep) + " — the R2 development restriction (7/12 and steeper) stays")
     if not pitches[lower] > 0 or not pitches[upper] > pitches[lower]:
         return held(LOCAL_ROUTE_PITCH, f"{lower} is {pitches[lower]:g}/12 and {upper} is {pitches[upper]:g}/12: the localized rule "
@@ -1403,7 +1403,7 @@ def localized_transition_geometry(geom, confirmed_selection, edge_id) -> dict:
         ux, uy = ux / L, uy / L
         nx, ny = -uy, ux
         if ny < 0:
-            nx, ny = -nx, -ny                                  # +d points up-slope on both slope planes
+            nx, ny = -nx, -ny                                  
         poly = [(float(p[0]), float(p[1])) for p in geom.engine_facet(f).facet]
         cx, cy = sum(p[0] for p in poly) / len(poly), sum(p[1] for p in poly) / len(poly)
         side = (cx - a2[0]) * nx + (cy - a2[1]) * ny
@@ -1421,8 +1421,8 @@ def localized_transition_geometry(geom, confirmed_selection, edge_id) -> dict:
 
 
 def localized_frame_box(frame, box):
-    """The (s, d) box (s0, d0, s1, d1) as an axis-aligned box (x0, y0, x1, y1) in one facet's frame, or None when the frame is not
-    axis-aligned with the break (never expected on a pitched facet; refused rather than rotated)."""
+    ""
+
     ox, oy = frame["origin"]
     ux, uy = frame["u"]
     nx, ny = frame["n"]
@@ -1433,33 +1433,33 @@ def localized_frame_box(frame, box):
     return (min(xs), min(ys), max(xs), max(ys))
 
 
-# ---------------------------------------------------------------------------
-# 1i. FRAME MB-01b R3b r1 — THE CONVEX MODBIT DIRECTIONAL OVERLAP (Owner OD-R3-2, 28 Nov 2026; Director R3b build contract,
-#     30 Nov 2026)
-# ---------------------------------------------------------------------------
-# At a CONVEX break (§1f: flat-to-falling-steep, or a genuine pitched convex / gambrel) between two facets that are BOTH fully
-# replaced and BOTH one non-coursed covering that declares a pitch-break reinforcement (MODBIT), each facet's new BASE sheet
-# laps 12 in over the apex onto the other facet and each facet's new CAP sheet laps 18 in over the apex onto the other facet;
-# the overlaps ARE the reinforcement — no separate centred strip. Installation order: the lower (steep-side) facet's base over
-# the apex, then the upper facet's base, then the lower facet's cap, then the upper facet's cap. Each lap is measured on the
-# RECEIVING facet's own slope plane: the receiving facet's polygon clipped to the band 0..12 in (base) / 0..18 in (cap) from
-# the break, perpendicular to the break in that facet's frame (the same band clip the splice uses, §1h). Same calculation
-# whatever the pitch; no metal, removal, waste, fastening, code or price.
-#
-# THE ONE AUTHORITY. convex_overlap_states decides, from geometry and the claim's answers alone, every such run's status:
-# CONVEX_OVERLAP_OK (released — the package bills its four layers) or a named CONVEX_OVERLAP_* hold. convex_transition_holds
-# (§1f) reads it: a released run is NOT held; a refused run is held by its own code; every other affected convex break (one
-# side replaced, a repair-only / exposed / valley path without both replacements, mixed systems) keeps its CONVEX_TRANSITION_
-# UNRULED record exactly. A released run is removed from the S1 / width / splice readers of the ACTIVE transitions here
-# (_ordinary_active): it is never the S1 strip (§1e), never a width (§1g), never a one-sided splice (§1h). It never carves a
-# band either: supported_active_transitions is unchanged, and transition_bands_by_face skips every replaced facet (v92) — a
-# released run has BOTH facets replaced by definition.
-# Ruled run ends: a RAKE on each receiving facet (the existing SPLICE_END_TYPES boundary) reaching at least the 18 in band.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 CONVEX_OVERLAP_OK = "OK"
-CONVEX_BASE_LAP_IN = 12.0              # Owner OD-R3-2 (the package re-checks its own copy, compared by the R3b regression)
+CONVEX_BASE_LAP_IN = 12.0              
 CONVEX_CAP_LAP_IN = 18.0
-CONVEX_END_TYPES = SPLICE_END_TYPES    # the existing ruled end boundary: a rake end only
-CONVEX_HOLD_STEEP = "CONVEX_OVERLAP_STEEP"              # the R2 development restriction (7/12 and steeper) stays
+CONVEX_END_TYPES = SPLICE_END_TYPES    
+CONVEX_HOLD_STEEP = "CONVEX_OVERLAP_STEEP"              
 CONVEX_HOLD_EXCLUDED = "CONVEX_OVERLAP_EXCLUDED"
 CONVEX_HOLD_METAL = "CONVEX_OVERLAP_METAL"
 CONVEX_HOLD_GEOMETRY = "CONVEX_OVERLAP_GEOMETRY"
@@ -1472,8 +1472,8 @@ _CONVEX_AREA_TOL_SF = 1e-9
 
 
 def _convex_eligible_pair(confirmed_selection, fa, fb):
-    """The covering both facets carry when this convex break is in the bounded R3b rule's reach (both replaced, one
-    non-coursed covering that declares a pitch-break reinforcement), else None."""
+    ""
+
     replaced = replaced_face_ids(confirmed_selection)
     if fa not in replaced or fb not in replaced:
         return None
@@ -1485,8 +1485,8 @@ def _convex_eligible_pair(confirmed_selection, fa, fb):
 
 
 def _convex_runs(geom, cands):
-    """[(run edge ids, (end a, end b))] — each convex candidate joined with every convex candidate between the SAME two facets
-    that continues it collinearly through a shared end point; lead = the run's first edge in enumerator order."""
+    ""
+
     order = [str(c.edge_id) for c in cands]
 
     def ends(eid):
@@ -1538,8 +1538,8 @@ def _convex_runs(geom, cands):
 
 
 def _convex_receiver(geom, run, ends, face_id):
-    """The lap bands on receiving facet `face_id`: {face_id, slab, base_polygon, cap_polygon, base_SF, cap_SF, ends} or
-    (hold code, problem)."""
+    ""
+
     frame = geom.face_frame(face_id)
     poly = [(float(p[0]), float(p[1])) for p in geom.engine_facet(face_id).facet]
     a2, b2 = _pt2(frame, geom.points[ends[0]]), _pt2(frame, geom.points[ends[1]])
@@ -1551,7 +1551,7 @@ def _convex_receiver(geom, run, ends, face_id):
     cx = sum(p[0] for p in poly) / len(poly)
     cy = sum(p[1] for p in poly) / len(poly)
     if (cx - a2[0]) * nx + (cy - a2[1]) * ny < 0:
-        nx, ny = -nx, -ny                                  # into the receiving facet
+        nx, ny = -nx, -ny                                  
     depth = lambda p: (p[0] - a2[0]) * nx + (p[1] - a2[1]) * ny
     base_ft, cap_ft = CONVEX_BASE_LAP_IN / 12.0, CONVEX_CAP_LAP_IN / 12.0
     reached, end_line = [], {}
@@ -1578,7 +1578,7 @@ def _convex_receiver(geom, run, ends, face_id):
         path = geom.lines[lid].path
         other = path[-1] if path[0] == e else path[0]
         dfar = depth(_pt2(frame, geom.points[other]))
-        if dfar + _SPLICE_TOL < cap_ft:                    # the receiving rake must reach the full 18 in cap lap
+        if dfar + _SPLICE_TOL < cap_ft:                    
             return CONVEX_HOLD_ROOM, (f"the receiving facet {face_id} is not deep enough: its rake {lid} ends "
                                       f"{max(dfar, 0.0) * 12.0:.2f} in from the break, short of the 18 in cap overlap")
     extra = [lid for lid in reached if lid not in {r[1] for r in rows}]
@@ -1621,7 +1621,7 @@ def _convex_run_state(geom, confirmed_selection, run, ends, cand, cls, sa, paths
         try:
             ra = rise_above_edge(geom, cand.edge_id, fa)
             rb = rise_above_edge(geom, cand.edge_id, fb)
-        except Exception as exc:  # noqa: BLE001 — an unresolvable break is held, never guessed
+        except Exception as exc:  
             return held(CONVEX_HOLD_GEOMETRY, f"its geometry could not be resolved ({exc})")
         upper, lower = (fa, fb) if ra > rb else (fb, fa)
     st["upper_face_id"], st["lower_face_id"] = upper, lower
@@ -1649,7 +1649,7 @@ def _convex_run_state(geom, confirmed_selection, run, ends, cand, cls, sa, paths
             pf = float(getattr(geom.faces.get(f), "pitch", None))
         except (TypeError, ValueError):
             return held(CONVEX_HOLD_GEOMETRY, f"the pitch of {f} could not be read")
-        if SPLICE_STEEP_PITCH <= pf:                       # the R2 restriction's 7/12 tier, the splice's own constant
+        if SPLICE_STEEP_PITCH <= pf:                       
             steep.append(f"{f} is {pf:g}/12")
     if steep:
         return held(CONVEX_HOLD_STEEP, "; ".join(steep) + " — the R2 development restriction (7/12 and steeper) stays for "
@@ -1663,12 +1663,12 @@ def _convex_run_state(geom, confirmed_selection, run, ends, cand, cls, sa, paths
     for f in (upper, lower):
         try:
             rcv = _convex_receiver(geom, run, ends, f)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  
             return held(CONVEX_HOLD_GEOMETRY, f"the receiving facet {f} could not be resolved ({exc})")
         if isinstance(rcv, tuple):
             return held(*rcv)
         st["receivers"][f] = rcv
-    # in installation order: lower base -> upper, upper base -> lower, lower cap -> upper, upper cap -> lower
+    
     for src, layer in CONVEX_LAYER_ORDER:
         frm, to = (lower, upper) if src == "LOWER" else (upper, lower)
         rcv = st["receivers"][to]
@@ -1686,12 +1686,12 @@ def _convex_run_lf(geom, run):
 
 
 def convex_overlap_states(geom, confirmed_selection) -> dict:
-    """{edge_id: state} for EVERY edge of every AFFECTED convex run in the bounded R3b rule's reach (both facets replaced, one
-    non-coursed covering declaring a reinforcement). A state: {edge_id, lead, run, status, problem, geometry, face_a_id,
-    face_b_id, system, LF (the run), edge_LF (this edge), upper_face_id, lower_face_id, receivers, layers, paths, base_lap_in,
-    cap_lap_in}; status
-    CONVEX_OVERLAP_OK or a CONVEX_HOLD_* code. `layers` (OK only): the four directional layers in installation order, each
-    {source LOWER/UPPER, layer BASE/CAP, from_face_id, onto_face_id, lap_in, SF}. Empty on every claim without such a run."""
+    ""
+
+
+
+
+
     if len(replaced_face_ids(confirmed_selection)) < 2:
         return {}
     cands = []
@@ -1721,7 +1721,7 @@ def convex_overlap_states(geom, confirmed_selection) -> dict:
             st.update(status=CONVEX_HOLD_GEOMETRY, problem="the run's segments are not one convex shape", layers=[])
         for e, lf in zip(run, _convex_run_lf(geom, run)):
             out[e] = dict(st, edge_id=e, edge_LF=float(lf))
-    # two released runs whose 18 in cap bands on one receiving facet overlap by positive area: both held, never combined
+    
     leads = sorted({s["lead"] for s in out.values() if s["status"] == CONVEX_OVERLAP_OK}, key=str)
     refused = {}
     for i, a in enumerate(leads):
@@ -1736,7 +1736,7 @@ def convex_overlap_states(geom, confirmed_selection) -> dict:
     for lead, problem in refused.items():
         for e in out[lead]["run"]:
             out[e].update(status=CONVEX_HOLD_INTERACTION, problem=problem, layers=[])
-    # FRAME MB-01b R3b r1a (CR01): a released run whose bands share a footprint with a released concave strip is held too.
+    
     strip_refused = _convex_strip_interactions(geom, confirmed_selection, out)
     for edge, st in out.items():
         if st["lead"] in strip_refused:
@@ -1744,23 +1744,23 @@ def convex_overlap_states(geom, confirmed_selection) -> dict:
     return out
 
 
-# FRAME MB-01b R3b r1a (F-R3b-INTERACTION-01, Director correction contract CR01). A released convex run's lap bands must not
-# share a footprint with OTHER supported transition work on a receiving facet. The concave pitch-break reinforcement strip of a
-# released break (S1 / R3a width / R3a-OS one-sided) is centred on its edge: half its width lies on each facet. That half is
-# the authoritative footprint read here — the break's own line, the width core already validates (reinforcement_width_states:
-# the confirmed or declared width when OK; a pending, unconfirmed, stale, conflicting or invalid answer is NOT assumed to be
-# released at any width, so it is judged at the largest width it could ever bill, 18 in), on the facet's slope plane, between
-# the perpendiculars at the edge's ends. Positive-area overlap with a convex run's 12 in base or 18 in cap band on the SAME
-# facet holds the convex run CONVEX_OVERLAP_INTERACTION, naming both edges and the facet: all four layers are withheld, the
-# concave work is untouched (its own guards decide it), no strip is added or resized and no combined assembly is invented.
-# Exact touch (zero area) and proven-disjoint footprints are not held. A footprint that cannot be resolved holds (fail
-# closed). A HELD concave break bills nothing and is re-judged here the moment it is released.
-CONVEX_STRIP_MAX_IN = REINFORCEMENT_WIDTH_MAX_IN      # the widest strip any width answer can ever bill (Owner Q3: 12-18 in)
+
+
+
+
+
+
+
+
+
+
+
+CONVEX_STRIP_MAX_IN = REINFORCEMENT_WIDTH_MAX_IN      
 
 
 def _strip_halfplanes(geom, transition, face_id, width_in):
-    """The half-planes (in `face_id`'s frame) bounding the half of a centred strip `width_in` wide on `face_id`: depth into
-    the facet 0..width/2, and along the edge between its two end perpendiculars. RAISES when the edge is degenerate."""
+    ""
+
     frame = geom.face_frame(face_id)
     poly = [(float(p[0]), float(p[1])) for p in geom.engine_facet(face_id).facet]
     path = geom.lines[str(transition.edge_id)].path
@@ -1779,7 +1779,7 @@ def _strip_halfplanes(geom, transition, face_id, width_in):
         cy = sum(p[1] for p in poly) / len(poly)
         inside = (cx - mx) * nx + (cy - my) * ny >= 0
     if not inside:
-        nx, ny = -nx, -ny                                  # into the facet
+        nx, ny = -nx, -ny                                  
     half = float(width_in) / 24.0
     return [lambda p: (p[0] - a2[0]) * nx + (p[1] - a2[1]) * ny,
             lambda p: half - ((p[0] - a2[0]) * nx + (p[1] - a2[1]) * ny),
@@ -1808,9 +1808,9 @@ def _clip_to(poly, halfplanes):
 
 
 def _convex_neighbour_strips(geom, confirmed_selection, convex_edges) -> list:
-    """[(transition, width_in, source words)] for every RELEASED concave reinforcement break (both facets one non-coursed
-    covering that declares a strip, not held — the S1 / R3a / R3a-OS releases), read without re-entering the convex reader:
-    the same per-edge hold test held_transitions applies to a break that is not convex. Width from reinforcement_width_states."""
+    ""
+
+
     convex_ids = set(convex_edges) | {str(c.edge_id) for c in enumerate_transition_candidates(geom)
                                       if convex_geometry(geom, c) is not None}
     released = []
@@ -1840,8 +1840,8 @@ def _convex_neighbour_strips(geom, confirmed_selection, convex_edges) -> list:
 
 
 def _convex_strip_interactions(geom, confirmed_selection, out) -> dict:
-    """{lead: problem} for every released convex run whose 12 in base or 18 in cap band overlaps, by positive area, the
-    footprint of a released concave reinforcement strip on a shared receiving facet (§1i r1a banner above)."""
+    ""
+
     leads = sorted({s["lead"] for s in out.values() if s["status"] == CONVEX_OVERLAP_OK}, key=str)
     if not leads:
         return {}
@@ -1860,7 +1860,7 @@ def _convex_strip_interactions(geom, confirmed_selection, out) -> dict:
                     hp = _strip_halfplanes(geom, t, f, w)
                     cap = _poly_area(_clip_to(rcv["cap_polygon"], hp))
                     base = _poly_area(_clip_to(rcv["base_polygon"], hp))
-                except Exception as exc:  # noqa: BLE001 — a footprint that cannot be judged is held, never assumed clear
+                except Exception as exc:  
                     refused.setdefault(lead, (f"the footprint of the pitch-break reinforcement at {t.edge_id} on {f} could "
                                               f"not be resolved ({exc}), so its overlap with this run's bands cannot be "
                                               f"judged"))
@@ -1877,13 +1877,13 @@ def _convex_strip_interactions(geom, confirmed_selection, out) -> dict:
 
 
 def convex_overlap_released(geom, confirmed_selection, states=None) -> frozenset:
-    """The edges of every convex run the overlap rule RELEASES (status OK) — never an active S1 / width / splice / band."""
+    ""
     states = convex_overlap_states(geom, confirmed_selection) if states is None else states
     return frozenset(e for e, s in states.items() if s["status"] == CONVEX_OVERLAP_OK)
 
 
 def convex_overlap_hold_reason(state) -> str:
-    """The receipt sentence of a refused convex overlap run (one per edge, the same words)."""
+    ""
     up, lo = state.get("upper_face_id"), state.get("lower_face_id")
     shape = (f"{up} is flat and {lo} falls away from the break" if state["geometry"] == CONVEX_FLAT
              else f"{up} breaks over onto the steeper {lo} below it")
@@ -1895,41 +1895,41 @@ def convex_overlap_hold_reason(state) -> str:
             f"unchanged. Export is held until the condition is resolved or the work touching the break is removed.")
 
 
-# ---------------------------------------------------------------------------
-# 1j. FRAME MB-01b R3c r1 — THE MIXED MODBIT / WOOD-SHAKE NON-VALLEY TRANSITION (Owner MB-01 Q3 mixed, 2026-11-25; OD-R3-3
-#     a/b/c, 2026-11-28; OD-R3-1L, 2026-11-29; Director R3c r1 contract, Owner-authorized 2026-11-30)
-# ---------------------------------------------------------------------------
-# ONE concave, non-valley pitch break between a facet of a non-coursed covering that declares a pitch-break reinforcement and a
-# tie-in (MODBIT) BELOW and a facet of a coursed covering (wood shake) ABOVE — read per facet from the registry, the slope
-# direction from 3-D elevation (upper_face_id), never from ids or the predominant package. It was held (SYSTEM_BOUNDARY) in
-# every case until R3c; it is now decided HERE, once, by a SEPARATE receipt (mixed_transition_states) — never by lifting
-# transition_hold, so it never reaches the coursed band guard, the cross-system edge dedupe or the generic transition lines.
-#
-# The run is every detected break between the same two facets that continues it collinearly (the splice's run reader, §1h);
-# its first edge in detector order is the LEAD, which carries the answer and the run's quantities. The mode is read from
-# `replaced_facets` (a replacement drives the assembly; a repair-only, exposed or valley path without one keeps its MB-01a
-# SYSTEM_BOUNDARY hold exactly):
-#   SHAKE_ONLY      the shake facet replaced, the membrane retained and AFFIRMATIVELY untouched and suitable as the flashing
-#                   (the estimator's bound answer). Shake side only: one starter LF and one transition-metal LF along the run.
-#   BOTH_REPLACED   both replaced. New membrane runs up the shake slope to the top of its 3rd course (system_boundary_tie_in_ft
-#                   — the membrane's course count composed with the shake facet's OWN profile; 44 in at 24 / 10), one
-#                   additional base-sheet strip centred on the break (18 in default, a confirmed 12–18 in override; installed
-#                   base -> strip -> cap, OD-R3-1L), plus the shake-side starter and metal once.
-#   MODBIT_ONLY_RR  the membrane replaced, the shake facet retained: the estimator confirms the disturbed upper courses are
-#                   R&R'd and the retained shake outside them is suitable. The same tie-in, strip, starter and metal, plus the
-#                   three-course band on the shake facet through the EXISTING band / count / felt mechanics (module2).
-# Metal: one LF run per break, 14 in default, 20 in an explicit override; width is an attribute, never extra LF or ventilation
-# (it lifts the shake butts so the shakes can breathe). An invalid, unknown, conflicting or stale answer is never a default.
-# The starter sits a few inches above the seam on the shake side; its exact offset was never ruled and is not invented.
-#
-# HELD by name (a hold record, kind SYSTEM_BOUNDARY, `hold` = the code; nothing billed for the run): reverse orientation (the
-# membrane above), an excluded host, a non-level or unresolvable run, hosts in two structures, a membrane facet at 7/12 or
-# steeper (R2), a recorded transition-metal answer on the run, an end that is not a RAKE on a host that takes work, a host too
-# shallow for its zone, another line within a zone, a band the existing band mechanics cannot represent, and the estimator's
-# own "no" (membrane disturbed, courses not R&R, retained shake unsuitable). The assembly adds the checks that need the
-# claim's other work (module2_assembly._mixed_safeguards). An unanswered, malformed, conflicting, unconfirmed or stale answer
-# is the estimator's decision outstanding: a named PendingConfirmation (module2), nothing billed for the run. A mixed CONVEX
-# break never reaches here (§1f holds it); a mixed valley is the separate v106.3b workflow, unchanged.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 MIXED_SHAKE_ONLY = "SHAKE_ONLY"
 MIXED_BOTH = "BOTH_REPLACED"
 MIXED_MODBIT_ONLY = "MODBIT_ONLY_RR"
@@ -1940,9 +1940,9 @@ MIXED_MODE_KEYS = {MIXED_SHAKE_ONLY: ("mixed_membrane_untouched", "mixed_metal_w
                    MIXED_BOTH: ("mixed_metal_width_in", "mixed_strip_width_in", "mixed_strip_width_confirmed"),
                    MIXED_MODBIT_ONLY: ("mixed_courses_rr", "mixed_host_suitable", "mixed_metal_width_in",
                                        "mixed_strip_width_in", "mixed_strip_width_confirmed")}
-MIXED_METAL_DEFAULT_IN = 14.0        # Owner OD-R3-3(c): 14 in default on an eligible run, no repeated question
-MIXED_METAL_WIDTHS_IN = (14.0, 20.0)  # Owner OD-R3-3(c): 20 in is the one explicit override
-MIXED_END_TYPES = SPLICE_END_TYPES    # the existing ruled end boundary: a rake end only
+MIXED_METAL_DEFAULT_IN = 14.0        
+MIXED_METAL_WIDTHS_IN = (14.0, 20.0)  
+MIXED_END_TYPES = SPLICE_END_TYPES    
 MIXED_STEEP_PITCH = SPLICE_STEEP_PITCH
 MIXED_OK = "OK"
 MIXED_UNANSWERED = "MIXED_TRANSITION_UNANSWERED"
@@ -1962,16 +1962,16 @@ MIXED_HOLD_BAND = "MIXED_TRANSITION_BAND"
 MIXED_HOLD_DISTURBED = "MIXED_TRANSITION_MEMBRANE_DISTURBED"
 MIXED_HOLD_NOT_RR = "MIXED_TRANSITION_COURSES_NOT_RR"
 MIXED_HOLD_UNSUITABLE = "MIXED_TRANSITION_HOST_UNSUITABLE"
-MIXED_HOLD_INTERACTION = "MIXED_TRANSITION_INTERACTION"     # decided by the assembly (module2_assembly._mixed_safeguards)
+MIXED_HOLD_INTERACTION = "MIXED_TRANSITION_INTERACTION"     
 MIXED_ANSWER_HOLDS = (MIXED_HOLD_DISTURBED, MIXED_HOLD_NOT_RR, MIXED_HOLD_UNSUITABLE)
 _MIXED_TOL = 1e-6
 _MIXED_AREA_TOL_SF = 1e-6
 
 
 def _mixed_pair(confirmed_selection, fa, fb):
-    """(shake facet, its system, membrane facet, its system) when this pair is the one mixed assembly R3c rules — one coursed
-    covering and one non-coursed covering that declares a pitch-break reinforcement — else None (any other pair keeps its
-    MB-01a outcome). Registry facts only."""
+    ""
+
+
     sa = _facet_system(fa, confirmed_selection)
     sb = _facet_system(fb, confirmed_selection)
     if sa == sb:
@@ -1986,13 +1986,13 @@ def _mixed_pair(confirmed_selection, fa, fb):
 
 
 def _mixed_profile(confirmed_selection, shake_face):
-    """The shake facet's OWN geometry profile (the one the three-course extent and its band are measured with)."""
+    ""
     return geometry_profile_for_facet(str(shake_face), confirmed_selection, claim_geometry_profile(confirmed_selection))
 
 
 def _mixed_zone(geom, face_id, run, ends, depth_ft, check_lines=True, require_ends=True):
-    """The zone 0..depth_ft from the run, perpendicular to it on `face_id`'s own slope plane (the splice's band clip, §1h):
-    {slab, polygon, SF, ends [[point, line id, line type]]} or {problem: (code, words)}."""
+    ""
+
     frame = geom.face_frame(face_id)
     poly = [(float(p[0]), float(p[1])) for p in geom.engine_facet(face_id).facet]
     a2, b2 = _pt2(frame, geom.points[ends[0]]), _pt2(frame, geom.points[ends[1]])
@@ -2004,7 +2004,7 @@ def _mixed_zone(geom, face_id, run, ends, depth_ft, check_lines=True, require_en
     cx = sum(p[0] for p in poly) / len(poly)
     cy = sum(p[1] for p in poly) / len(poly)
     if (cx - a2[0]) * nx + (cy - a2[1]) * ny < 0:
-        nx, ny = -nx, -ny                                  # into the facet
+        nx, ny = -nx, -ny                                  
     slab = {"origin": a2, "normal": (nx, ny)}
     depth = lambda p: (p[0] - a2[0]) * nx + (p[1] - a2[1]) * ny
     end_line, reached = {}, []
@@ -2021,7 +2021,7 @@ def _mixed_zone(geom, face_id, run, ends, depth_ft, check_lines=True, require_en
             if e in (p0, p1):
                 end_line[e] = lid
     ends_out = [[e, end_line.get(e), (geom.lines[end_line[e]].type if end_line.get(e) else None)] for e in ends]
-    if not require_ends:                                   # a zone only read for other work's footprints (no work in it)
+    if not require_ends:                                   
         pg = splice_slab_clip(poly, slab, float(depth_ft))
         return {"slab": slab, "polygon": pg, "SF": _poly_area(pg), "ends": ends_out, "face_id": str(face_id),
                 "depth_ft": float(depth_ft)}
@@ -2059,7 +2059,7 @@ def _mixed_binding(geom, run, shake, mem, ss, sm, mode, profile_words, ends_word
 
 
 def _mixed_rows(confirmed_selection) -> dict:
-    """{edge_id: [mixed answer, ...]} — every transition_repairs row carrying a mixed key, in order of appearance."""
+    ""
     out: dict = {}
     for row in (confirmed_selection.get("transition_repairs", ()) or ()):
         data = dict(row) if not isinstance(row, dict) else row
@@ -2101,7 +2101,7 @@ def _mixed_row_problem(row, strip_range):
 
 
 def _mixed_answer(g, rows_for_lead, strip_default):
-    """(status, words, answer) for a geometrically supported run's lead and its mixed answers (see the banner)."""
+    ""
     rng = (REINFORCEMENT_WIDTH_MIN_IN, REINFORCEMENT_WIDTH_MAX_IN)
     mode = g["mode"]
     if not rows_for_lead:
@@ -2142,8 +2142,8 @@ def _mixed_mode_words(mode):
 
 
 def mixed_run_geometry(geom, confirmed_selection, transition, rows=None):
-    """The mixed run of this break, from geometry and the claim (see the banner): a state dict with `hold` None (supported;
-    `status` the answer's state) or a MIXED_HOLD_* code and `problem` its words. Never raises for a geometric reason."""
+    ""
+
     fa, fb = str(transition.face_a_id), str(transition.face_b_id)
     pair = _mixed_pair(confirmed_selection, fa, fb)
     shake, ss, mem, sm = pair
@@ -2170,7 +2170,7 @@ def mixed_run_geometry(geom, confirmed_selection, transition, rows=None):
         out["edge_LF"] = {e: _lf.get(e, float(transition.edge_total_LF)) for e in run}
         out["LF"] = sum(out["edge_LF"].values())
         upper = upper_face_id(geom, transition)
-    except Exception as exc:  # noqa: BLE001 — an unresolvable break is held, never guessed
+    except Exception as exc:  
         return held(MIXED_HOLD_GEOMETRY, f"its geometry could not be resolved ({exc})")
     strip_default = pitch_break_reinforcement_in(sm)
     out["strip_default_in"] = None if strip_default is None else float(strip_default)
@@ -2180,7 +2180,7 @@ def mixed_run_geometry(geom, confirmed_selection, transition, rows=None):
         tie_in = float(system_boundary_tie_in_ft(sm, ss, prof))
         _rp = system_for_profile(prof).resolve_profile(prof)
         profile_words = f"profile={float(_rp['length_in']):g}/{float(_rp['exposure_in']):g}"
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:  
         return held(MIXED_HOLD_GEOMETRY, f"the shake facet's course profile could not be resolved ({exc})")
     out["tie_in_ft"] = tie_in
     if upper != shake:
@@ -2216,7 +2216,7 @@ def mixed_run_geometry(geom, confirmed_selection, transition, rows=None):
             return held(MIXED_HOLD_METAL, f"a transition-metal answer is recorded on {e} ({words}); the ruled mixed "
                                           f"assembly's metal is its own run (14 in default, 20 in override) and a recorded "
                                           f"answer is never ignored — remove it to compute the mixed transition")
-    # ends, read on the shake facet (every mode) — the geometry-only part of the binding
+    
     z0 = _mixed_zone(geom, shake, run, ends, 0.0, check_lines=False)
     if "problem" in z0:
         out["ends"] = z0.get("ends") or []
@@ -2224,7 +2224,7 @@ def mixed_run_geometry(geom, confirmed_selection, transition, rows=None):
     out["ends"] = z0["ends"]
     ends_words = ",".join(f"{l}:{t}" for _p, l, t in z0["ends"])
     out["binding"] = _mixed_binding(geom, run, shake, mem, ss, sm, mode, profile_words, ends_words)
-    # the estimator's answer (bound to the geometry-only binding), then the fit with the widths it sets
+    
     rows = _mixed_rows(confirmed_selection) if rows is None else rows
     status, words, ans = _mixed_answer(out, rows.get(out["lead"], []), out["strip_default_in"])
     out["answer"], out["status"], out["answer_words"] = ans, status, words
@@ -2251,7 +2251,7 @@ def mixed_run_geometry(geom, confirmed_selection, transition, rows=None):
         return held(*zs["problem"])
     zones = {"shake": zs}
     if not membrane_work and out["strip_default_in"]:
-        # the retained membrane at the break (where the strip would sit): read only for other work's footprints (module2)
+        
         zones["membrane_check"] = _mixed_zone(geom, mem, run, ends, out["strip_default_in"] / 24.0, check_lines=False,
                                               require_ends=False)
     if membrane_work:
@@ -2267,9 +2267,9 @@ def mixed_run_geometry(geom, confirmed_selection, transition, rows=None):
         out["strip_width_in"] = float(strip)
         out["strip_source"] = "EXPLICIT" if ok and "mixed_strip_width_in" in a else "DEFAULT"
         if mode == MIXED_MODBIT_ONLY:
-            # the existing band (system_boundary_band_for_face: the run's x-range, to the extent up-slope, clipped to the
-            # facet) must be exactly the zone the tie-in measures — a facet widening beyond the run within the band would
-            # leave disturbed courses the band does not count
+            
+            
+            
             frame = geom.face_frame(shake)
             xs = sorted(float(_pt2(frame, geom.points[p])[0]) for p in ends)
             bx = _clip_half(_clip_half(list(zs["polygon"]), lambda p: p[0] - xs[0]), lambda p: xs[1] - p[0])
@@ -2285,20 +2285,20 @@ def mixed_run_geometry(geom, confirmed_selection, transition, rows=None):
 
 
 def _mixed_shortcut(geom, confirmed_selection) -> bool:
-    """True when no mixed run can exist on this claim (no replaced facet, or one covering on every facet)."""
+    ""
     if not replaced_face_ids(confirmed_selection):
         return True
     try:
         systems = {_facet_system(str(f), confirmed_selection) for f in geom.faces}
-    except Exception:  # noqa: BLE001 — no shortcut; the per-edge reading decides
+    except Exception:  
         return False
     return len(systems) < 2
 
 
 def mixed_transition_states(geom, confirmed_selection) -> dict:
-    """{edge_id: state} for every edge of every mixed run a REPLACEMENT reaches (eligible, see mixed_run_geometry) and every
-    edge carrying a mixed answer that applies to no such run's lead (orphan, status MIXED_TRANSITION_STALE, never applied).
-    Empty on every claim without a mixed run or answer — every single-covering claim."""
+    ""
+
+
     rows = _mixed_rows(confirmed_selection)
     out: dict = {}
     if not rows and _mixed_shortcut(geom, confirmed_selection):
@@ -2310,11 +2310,11 @@ def mixed_transition_states(geom, confirmed_selection) -> dict:
             continue
         fa, fb = str(t.face_a_id), str(t.face_b_id)
         if fa not in replaced and fb not in replaced:
-            continue                                     # repair-only / exposed / valley path: MB-01a's hold, unchanged
+            continue                                     
         if _mixed_pair(confirmed_selection, fa, fb) is None:
             continue
         if convex_geometry(geom, t) is not None:
-            continue                                     # a mixed convex break: §1f holds it (CONVEX_TRANSITION_UNRULED)
+            continue                                     
         g = mixed_run_geometry(geom, confirmed_selection, t, rows)
         g["reason"] = mixed_reason(g)
         for r in g["run"]:
@@ -2336,7 +2336,7 @@ def mixed_transition_states(geom, confirmed_selection) -> dict:
 
 
 def mixed_reason(st) -> str:
-    """The receipt sentence of a mixed run's state: the hold, the outstanding answer, or "" when OK."""
+    ""
     run = "+".join(st.get("run") or [st.get("edge_id")])
     lf = f"{float(st.get('LF') or 0.0):g} LF"
     head = (f"Mixed pitch transition {run} ({lf}) joins {st.get('membrane_face_id')} ({st.get('membrane_system')}) below "
@@ -2365,14 +2365,14 @@ def mixed_reason(st) -> str:
 
 
 def mixed_transition_edges(geom, confirmed_selection, states=None) -> frozenset:
-    """Every edge of an ELIGIBLE mixed run (held, pending or released) — never an S1 / width / splice / coursed band."""
+    ""
     states = mixed_transition_states(geom, confirmed_selection) if states is None else states
     return frozenset(e for e, s in states.items() if s.get("eligible"))
 
 
 def pitch_break_zone(geom, face_id, edge_ids, depth_ft):
-    """The zone 0..depth_ft from the break `edge_ids` (one run) on `face_id`'s own slope plane — no end or line checks — the
-    polygon the assembly compares a mixed run's zones against (FRAME MB-01b R3c r1). None when it cannot be resolved."""
+    ""
+
     try:
         pts: dict = {}
         for e in edge_ids:
@@ -2385,12 +2385,12 @@ def pitch_break_zone(geom, face_id, edge_ids, depth_ft):
         z = _mixed_zone(geom, str(face_id), [str(e) for e in edge_ids], tuple(ends), float(depth_ft), check_lines=False,
                         require_ends=False)
         return z.get("polygon")
-    except Exception:  # noqa: BLE001 — unresolvable: the caller refuses, never assumes clear
+    except Exception:  
         return None
 
 
 def mixed_hold_record(st) -> dict:
-    """The hold record (transition_hold shape) of a held mixed run's edge."""
+    ""
     return {"edge_id": st["edge_id"], "face_a_id": st["face_a_id"],
             "system_a": st["shake_system"] if st["face_a_id"] == st["shake_face_id"] else st["membrane_system"],
             "face_b_id": st["face_b_id"],
@@ -2402,16 +2402,16 @@ def mixed_hold_record(st) -> dict:
 
 
 def _ordinary_active(geom, confirmed_selection, released=None) -> list:
-    """active_transitions minus every convex run the overlap rule released (§1i) — what the S1 / width / splice / band
-    readers here see. Exactly active_transitions on every claim without a released convex run."""
+    ""
+
     act = active_transitions(geom, confirmed_selection)
     released = convex_overlap_released(geom, confirmed_selection) if released is None else released
     return [t for t in act if str(t.edge_id) not in released] if released else act
 
 
 def release_mode(geom, confirmed_selection, transition) -> str:
-    """SPLICE_BOTH when both facets of this break are replaced, else SPLICE_LOWER / SPLICE_UPPER for the replaced side (the
-    mode a width answer is bound to, FRAME MB-01b R3a-OS r1). Asked only for a released break."""
+    ""
+
     fa, fb = str(transition.face_a_id), str(transition.face_b_id)
     if not _one_sided(confirmed_selection, fa, fb):
         return SPLICE_BOTH
@@ -2424,40 +2424,40 @@ def release_mode(geom, confirmed_selection, transition) -> str:
 
 
 def supported_active_transitions(geom, confirmed_selection) -> list:
-    """active_transitions minus the held ones, same order — what the band and the roof-level lines are built from."""
+    ""
     held = held_transitions(geom, confirmed_selection)
     return [t for t in active_transitions(geom, confirmed_selection) if str(t.edge_id) not in held]
 
 
 def _band_profile_for_face(face_id, confirmed_selection, shake_measurements):
-    """The profile a SUPPORTED transition's band runs with on this facet: the claim profile, UNCHANGED, when it is the
-    facet's own system (every single-system claim: the exact pre-MB-01a call); otherwise the facet's own profile
-    (roof_systems.geometry_profile_for_facet). Only coursed systems reach here."""
+    ""
+
+
     if system_for_profile(shake_measurements).system_id == _facet_system(face_id, confirmed_selection):
         return shake_measurements
     return geometry_profile_for_facet(face_id, confirmed_selection, claim_geometry_profile(confirmed_selection))
 
 
-# ---------------------------------------------------------------------------
-# 2. The band (§3)
-# ---------------------------------------------------------------------------
+
+
+
 def _rise_above_edge(geom, transition, face_id: str) -> float:
-    """How far (ft) the facet's highest point rises above the shared edge's HIGHEST point. The edge's
-    max z, not path[0]: a sloped shared edge must not be able to skew the comparison. FRAME v106: THE ONE
-    copy now lives in transition_enumerator (rise_above_edge), because the flat-facet transition rule needs
-    the same measurement. This delegates; it does not re-implement."""
+    ""
+
+
+
     return rise_above_edge(geom, transition.edge_id, face_id)
 
 
 def upper_face_id(geom, transition) -> str:
-    """The UPPER facet of a transition, resolved for the PAIR (Joseph 2026-10-25): the facet that rises
-    FURTHER above the shared edge. No tolerance — a tolerance is a guess, and 1/12 over a long run
-    genuinely rises. Structurally incapable of both-UPPER or both-LOWER.
+    ""
 
-    If NEITHER facet rises above the edge it is a ridge, not a pitch transition; if both rise exactly
-    equally there is no upper slope to name. Picking one would be inventing an answer, so it RAISES.
-    (Unreachable on every fixture: the detector's same-fall condition excludes all 53 such candidate
-    edges across Yager, Devore, Pershing, N St James and Killarney — verified in v91.)"""
+
+
+
+
+
+
     ra = _rise_above_edge(geom, transition, transition.face_a_id)
     rb = _rise_above_edge(geom, transition, transition.face_b_id)
     if ra <= 0.0 and rb <= 0.0:
@@ -2471,26 +2471,26 @@ def upper_face_id(geom, transition) -> str:
 
 def transition_band_for_face(geom, transition, face_id: str,
                              shake_measurements: Optional[Mapping[str, object]] = None) -> Mapping[str, object]:
-    """The tear-off band this transition carves on ONE of its two facets, in that facet's frame.
+    ""
 
-    Which facet is the UPPER slope is read from 3-D ELEVATION, never assumed — and since v91 it is
-    resolved for the PAIR, not per facet (upper_face_id below): of the two facets sharing the edge, the
-    one whose highest point rises FURTHER above the edge is UPPER and the other is LOWER. The v90 per-facet
-    test ("rises above edge path[0] by >1e-6") marked BOTH Killarney L24/L34 facets UPPER — the 1/12 flat
-    side's 'rise' was a corner 0.05 in high, or the sloped edge's own far endpoint — and its UPPER band
-    then pointed off the facet and carved 0.0 SF, so the lower slope's tear-off silently vanished.
 
-    (A tempting shortcut — "the edge sits at the facet's min-y, so the facet is above it" — is WRONG
-    here and was caught in testing: these facets are not rectangles. On Yager's L33, facet V is
-    stepped, so the shared edge lies partway up V's frame with most of V's vertices BELOW it, yet V
-    genuinely rises above the edge (to z=0.00 vs the edge's z=-1.625) and IS the upper slope.
-    Elevation is the only honest test.)
 
-    The band is then aimed INTO the facet from the edge: up-slope (+y) three courses (to the top of
-    the 3rd course — the profile's own package's course_top_ft, at its own tie-in count) on the upper facet,
-    down-slope (-y) one course on the lower one. It is clipped to the facet by affected_area, so a
-    short upper slope simply yields a shorter band rather than spilling off the roof.
-    """
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     frame = geom.face_frame(face_id)
     line = geom.lines[transition.edge_id]
     a = frame(geom.points[line.path[0]])
@@ -2503,17 +2503,17 @@ def transition_band_for_face(geom, transition, face_id: str,
         raise ValueError(f"{face_id} is not a facet of transition {transition.edge_id}")
     is_upper = str(face_id) == upper_face_id(geom, transition)
 
-    # FRAME v105.4: the profile's OWN package resolves it, and answers for its own course geometry.
+    
     system = system_for_profile(shake_measurements)
     prof = system.resolve_profile(shake_measurements)
     course_ft = float(prof["exposure_in"]) / 12.0
 
     if is_upper:
-        # UPPER slope — to the TOP of the 3rd course, measured UP-slope from the edge (v90; was 36 in).
+        
         band = {"x0": x_lo, "x1": x_hi, "y0": edge_y, "y1": edge_y + course_top_ft(system.system_id, shake_measurements),
                 "side": UPPER}
     else:
-        # LOWER slope — ONE course measured DOWN-slope from the edge (course-lap requirement).
+        
         band = {"x0": x_lo, "x1": x_hi, "y0": edge_y - LOWER_BAND_COURSES * course_ft,
                 "y1": edge_y, "side": LOWER}
     band["edge_id"] = transition.edge_id
@@ -2526,32 +2526,32 @@ def transition_band_for_face(geom, transition, face_id: str,
 def system_boundary_band_for_face(geom, face_id: str, line_id: str, edge_total_LF: float,
                                   extent_ft: float,
                                   shake_measurements: Optional[Mapping[str, object]] = None) -> Mapping[str, object]:
-    """The band a SYSTEM BOUNDARY carves on its COURSED side (FRAME v106.3b) — same shape as a transition's.
+    ""
 
-    THIS IS NOT A NEW RULE. It is `transition_bands_by_face`'s v91 MEMBRANE rule, in that function's own
-    words: *"the membrane is the existing flashing and stays in place, so the MEMBRANE (LOWER) side is not
-    disturbed and gets NO band. The steep (UPPER) side is still opened — three courses lifted to tuck the
-    membrane under."* Joseph, 2026-10-25: *"the band still carves the untouched slope."* That rule has been
-    live since v91 and correct the whole time; it simply never reached a shake-to-membrane boundary, because
-    EagleView types those lines VALLEY and the geometric transition detector therefore never sees them
-    (measured on Yager: 15 transition candidates, and L30/L36/L45/L49 are not among them).
 
-    TWO DELIBERATE DIFFERENCES from `transition_band_for_face`, each because the question differs:
 
-      * WHICH SIDE gets the band is decided by SYSTEM, not by elevation. On a transition, up-slope and
-        down-slope are a 3-D elevation fact. On a system boundary the band exists because COURSES have to be
-        lifted, so it belongs to whichever side is coursed — and that side is the one whose package declares
-        `course_top_ft`. A membrane has no courses to lift. The caller resolves this through the registry and
-        passes the coursed facet.
-      * THE EXTENT IS PASSED IN, as `extent_ft`, rather than recomputed. The caller already holds it from
-        `roof_systems.system_boundary_tie_in_ft` — the membrane manufacturer's course count composed with the
-        coursed package's own course geometry — and it is the SAME number the membrane's own tie-in line
-        bills. That is the point: the membrane runs up exactly as far as the courses are lifted, so one call
-        answers both and they cannot drift apart.
 
-    Always UPPER: a boundary band is measured UP-slope from the edge into the coursed facet, and is clipped
-    to the facet by affected_area, so a short slope yields a shorter band rather than spilling off the roof.
-    """
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     frame = geom.face_frame(str(face_id))
     line = geom.lines[str(line_id)]
     a = frame(geom.points[line.path[0]])
@@ -2567,65 +2567,65 @@ def system_boundary_band_for_face(geom, face_id: str, line_id: str, edge_total_L
 
 def transition_bands_by_face(geom, confirmed_selection,
                              shake_measurements: Optional[Mapping[str, object]] = None) -> dict:
-    """{face_id: [band, ...]} for every facet touched by an ACTIVE transition — by EITHER path.
+    ""
 
-    Build 2b: Path A carves the band too, and this is required, not cosmetic. On Yager's L33 the
-    valley repair sweeps facet V 100% but facet P 0%: the LOWER slope is never opened. Without the
-    carve the tool would bill transition flashing that cannot physically be installed — the tie-in
-    runs three courses above the edge and the 6 in metal laps over the lower courses, and you
-    cannot do either through shakes that are still nailed down. Standard union rules apply, so the
-    band adds ~0 SF on V (already swept) and real area on P.
 
-    v91 MEMBRANE: when the user recorded metal == MEMBRANE, the membrane is the existing flashing and
-    stays in place, so the MEMBRANE (LOWER) side is not disturbed and gets NO band. The steep (UPPER)
-    side is still opened — three courses lifted to tuck the membrane under — so its band is unchanged.
-    Every other answer, and an unanswered transition, carves both bands exactly as in v90.
 
-    v92 REPLACED FACET (Joseph 2026-10-26, approved): a band on a FULLY REPLACED facet lies inside a facet
-    already 100% scoped, so it contributes nothing — the rule v72 enforced in module2_assembly only. The
-    diagram reads these same bands and drew that band as EXTRA area (v91: Path B on L79 with F16 replaced,
-    scope 3431 / 1921.0 vs diagram 3643 / 2024.0); Path R made it reachable on every replacement. The rule
-    now lives HERE, the one band authority both readers use, so they cannot disagree. The untouched
-    neighbouring slope still carves its band ("the band still carves the untouched slope", 2026-10-25).
 
-    FRAME MB-01a r1 (MB01-F01): only SUPPORTED transitions carve (supported_active_transitions — one coursed system on
-    both facets). A HELD transition carves NOTHING on either facet: never a wood-shake course band on a membrane, and
-    never a one-sided band at an unimplemented system boundary. Each band runs with its OWN facet's profile
-    (_band_profile_for_face): the claim profile, unchanged, on every single-system claim."""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     bands: dict = {}
     metal = transition_metal_facts(confirmed_selection)
     replaced = replaced_face_ids(confirmed_selection)
-    _mixed = mixed_transition_edges(geom, confirmed_selection)   # FRAME MB-01b R3c r1: a mixed run never carves a coursed band
+    _mixed = mixed_transition_edges(geom, confirmed_selection)   
     for transition in supported_active_transitions(geom, confirmed_selection):
         if str(transition.edge_id) in _mixed:
-            continue                                        # its band (membrane-only) is the assembly's, from §1j
+            continue                                        
         membrane = metal.get(str(transition.edge_id)) == METAL_MEMBRANE
         for face_id in (transition.face_a_id, transition.face_b_id):
             if str(face_id) in replaced:
-                continue                                    # unioned into the full replacement
-            # FRAME MB-01b R3a-OS r1: a RELEASED one-sided membrane break carves NO course band: its retained-side work is
-            # the Owner-ruled splice the package bills from core's splice facts (§1h). Only that exact case is skipped
-            # here — one non-coursed covering on both facets that declares a pitch-break reinforcement, exactly one facet
-            # replaced, not held; every other non-coursed facet still reaches the S1 guard below and fails loudly.
+                continue                                    
+            
+            
+            
+            
             if _released_splice_face(transition, face_id, confirmed_selection, replaced):
                 continue
-            # FRAME MB-01b S1: a COURSED band is only ever computed for a facet whose system declares course geometry.
-            # Unreachable by construction (a released non-coursed break has BOTH facets replaced, skipped above); the
-            # guard makes a future change that reaches here fail loudly instead of borrowing a wood-shake band.
+            
+            
+            
             if not declares_course_top_ft(_facet_system(face_id, confirmed_selection)):
                 raise RuntimeError(f"FRAME: a coursed transition band was requested for {face_id} at "
                                    f"{transition.edge_id}, whose covering declares no course geometry (MB-01b S1 guard)")
             band = transition_band_for_face(geom, transition, face_id,
                                             _band_profile_for_face(face_id, confirmed_selection, shake_measurements))
             if membrane and band["side"] == LOWER:
-                continue                                    # the membrane side is not disturbed
+                continue                                    
             bands.setdefault(face_id, []).append(band)
     return bands
 
 
 def _released_splice_face(transition, face_id, confirmed_selection, replaced) -> bool:
-    """FRAME MB-01b R3a-OS r1: True when `face_id` is the RETAINED facet of a released one-sided membrane break (the caller
-    iterates supported, i.e. not held, transitions only)."""
+    ""
+
     fa, fb = str(transition.face_a_id), str(transition.face_b_id)
     if (fa in replaced) == (fb in replaced) or str(face_id) in replaced:
         return False
@@ -2635,6 +2635,6 @@ def _released_splice_face(transition, face_id, confirmed_selection, replaced) ->
 
 
 def engine_bands(bands: Sequence[Mapping[str, object]]) -> List[Mapping[str, float]]:
-    """Strip to the four numbers geometry_core.affected_area consumes."""
+    ""
     return [{"x0": float(b["x0"]), "x1": float(b["x1"]), "y0": float(b["y0"]), "y1": float(b["y1"])}
             for b in (bands or [])]

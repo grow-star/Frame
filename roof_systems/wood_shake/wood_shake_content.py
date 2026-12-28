@@ -1,36 +1,36 @@
-#!/usr/bin/env python3
-"""
-roof_systems/wood_shake/wood_shake_content.py — what the wood-shake package SAYS (FRAME v101)
-=============================================================================================
-The words, numbers and authorities that are wood shake's, registered with core/registry/package_content.py so that
-core's machinery — the report renderer, the comparison argument lookup, the label map, Layer A's matcher — never
-names this material (Migration Plan Amendment A2 §2 groups B–E, §3 item 10):
 
-  B  the felt-interlayment callout's numbers and text, and the §3 section title   (were module3_report_renderer)
-  C  the three authored repair-logic entries (S-1..S-3) and the shake-vs-laminate
-     method explanation                                                             (were repair_logic_library,
-                                                                                      scope_argument_builder)
-  D  the field covering's display label                                             (was category_display_names)
-  E  the carrier vocabulary for the field covering                                  (was carrier_layer_a)
+""
 
-Every string and number below is the one core held at v100, moved byte-for-byte; the frozen reports prove it
-(A4/A5). Imported by wood_shake_categories.py, so the bridge's one boot-helper line still loads it on every page.
-"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from package_content import LOCAL_REPAIR, SECTION_REPLACEMENT, CarrierPattern, register_package_content
-from repair_logic_library import CONDITION, DEFINITIONAL, DISPEL, STANDOFF   # core's vocabulary for an entry
+from repair_logic_library import CONDITION, DEFINITIONAL, DISPEL, STANDOFF   
 from wood_shake_categories import FIELD_CATEGORY_ID, SYSTEM_ID
 
-# ---- D: the label (category_display_names held it at v100) ----------------------------------------------------
+
 DISPLAY_LABELS = {FIELD_CATEGORY_ID: "Wood shake field"}
 
-# ---- E: Package Contract item 10 — how a carrier writes this material (carrier_layer_a._RULES held it) ----------
+
 CARRIER_PATTERNS = (
-    # field=True: the FIELD covering, the least specific rule — a line naming a specific component as well
-    # (starter, ridge/hip cap, valley metal, a flashing, a vent, tear-off) is that component, not the field.
+    
+    
     CarrierPattern(r"wood\s*shake|shakes?\b|cedar\s*shake", FIELD_CATEGORY_ID, True, "high", True),
 )
 
-# ---- C: the authored repair-logic entries (repair_logic_library.ENTRIES held them) -------------------------------
+
 REPAIR_ENTRIES = (
     {
         "id": "S-1",
@@ -113,7 +113,7 @@ REPAIR_ENTRIES = (
     },
 )
 
-# ---- C: Section 3's method explanation (scope_argument_builder held it) -------------------------------------------
+
 METHOD_EXPLANATION = (
     "Wood shake repairs differ from laminate shingle repairs. Wood shakes are individual shake "
     "components installed in overlapping courses, and the felt interlayment is integrated between "
@@ -123,14 +123,14 @@ METHOD_EXPLANATION = (
     "not just the single damaged component."
 )
 
-# ---- B: the report's §3 title and the felt-interlayment callout (module3_report_renderer held them) --------------
+
 SEC3_TITLE = "Wood shake repair analysis"
 
-# Quoted verbatim from the CSSB FAQ (cssbureau.com). The strip-width sentence is the AUTHORITY for
-# the interlayment quantity; the second sentence is CSSB's own deferral to the local Building
-# Official — the burden-shift framing this report is built on. The placement sentence ("bottom edge
-# ... twice the weather exposure") is deliberately omitted: it is a PLACEMENT rule, not the quantity
-# ratio, and this report never states it as the multiplier.
+
+
+
+
+
 CSSB_INTERLAYMENT_QUOTE = ('The CSSB recommends using an 18" wide strip of No.30 ASTM D226 Type II '
                            'or ASTM D4869 Type IV roofing felt laid over the top portion of the '
                            'shakes and extending on to the sheathing. Check with your local '
@@ -138,12 +138,12 @@ CSSB_INTERLAYMENT_QUOTE = ('The CSSB recommends using an 18" wide strip of No.30
 
 
 def felt_interlayment_callout(felt_sq, affected_sq):
-    """The felt callout's NUMBERS and TEXT, for core to render. The measured exposure is recovered from the
-    interlayment ratio (strip / ratio) — the section projection does not carry exposure. `heading` and `body` are
-    HTML-safe text (they carry HTML character entities); `source` and `quote` are plain text the renderer escapes.
-    Raises ZeroDivisionError / ValueError on degenerate inputs; the renderer then omits the callout."""
-    # function-local: this module loads on EVERY page through the boot helper; a top-level import would pull the
-    # whole scoping engine (and the geometry registration it imports) into page 3's boot. One authority, read here.
+    ""
+
+
+
+    
+    
     from module2_scope_expansion import CSSB_INTERLAYMENT_STRIP_IN
     ratio = felt_sq / affected_sq
     exposure = CSSB_INTERLAYMENT_STRIP_IN / ratio
@@ -163,27 +163,27 @@ def felt_interlayment_callout(felt_sq, affected_sq):
     }
 
 
-# ---- FRAME IMPFIX26: what this package's required work is, in its own words (package_content, the work declaration). The words below were held by the
-# shared argument builder, renderer, projection and page 4. Its engine bills local repair by the piece (EA) and a full slope by the square (SQ).
+
+
 def shake_count_callout(measurements, total_ea):
-    """How the estimated shake count is reached, from the job's MEASURED width and exposure ("" without them, never the defaults). `total_ea` is
-    read from the required lines by the caller, so the text reconciles with the table; nothing is re-derived here. HTML-safe text."""
+    ""
+
     sm = measurements if isinstance(measurements, dict) else {}
     try:
         width = float(sm.get("width_in"))
         exposure = float(sm.get("exposure_in"))
     except (TypeError, ValueError):
-        return ""                       # no measured profile -> omit rather than print the defaults
+        return ""                       
     if width <= 0 or exposure <= 0:
         return ""
     sq_in = width * exposure
     coverage_sf = sq_in / 144.0
     per_sq = 14400.0 / sq_in
-    # FRAME WS02 (Director v2.384 WS-K-01): the measured rule is restored unchanged (EA/SQ = 14,400 / (width x
-    # exposure)); only the sentence about rounding is corrected. Formula Spec v3.4 order of operations: overlapping
-    # zones are unioned FIRST, then each EMITTED repair line is rounded up once, after the repair factor, and the
-    # lines are summed. "Each repair zone is counted separately" misstated that whenever two zones merge into one
-    # line. The width / exposure basis is labelled from the profile's own measurement_source, never guessed.
+    
+    
+    
+    
+    
     _src = str(sm.get("measurement_source") or "").strip()
     if _src.upper() == "USER_MEASURED" or _src.lower() == "field-measured":
         basis = "the field-measured "
@@ -214,10 +214,10 @@ WORK = {
     "name": "wood shake",
     "rules": {(FIELD_CATEGORY_ID, "EA"): LOCAL_REPAIR, (FIELD_CATEGORY_ID, "SQ"): SECTION_REPLACEMENT},
     "references": {"CSSB": (LOCAL_REPAIR, SECTION_REPLACEMENT), "IRC R905.8": (LOCAL_REPAIR, SECTION_REPLACEMENT)},
-    "acknowledgments": {"wood_shake_repair": "a line for the wood shake roof covering"},     # that a line is there, never that work was accepted
+    "acknowledgments": {"wood_shake_repair": "a line for the wood shake roof covering"},     
     "interlayment_category": "FIELD_FELT",
     "dual_note": dual_note,
-    "legacy_titles": ("Wood Shake Repair",),              # the bridge sends this name when a caller gives none
+    "legacy_titles": ("Wood Shake Repair",),              
     "operations": {
         LOCAL_REPAIR: {
             "title": "Wood Shake Repair",

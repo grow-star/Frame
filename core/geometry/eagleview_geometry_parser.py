@@ -1,17 +1,17 @@
-#!/usr/bin/env python3
-"""
-EAGLEVIEW GEOMETRY INTAKE PARSER
-================================
-Geometry intake only. Extracts EagleView POINT / LINE / FACE structure and emits
-engine-ready facet, edge, point, and penetration structures. It performs no
-affected-area math, no scope math, and no carrier parsing.
 
-CHANGELOG 2026-07-03: unified centerline-extent seed flat-valley marker; anchor unchanged 3691.
+""
 
-Valley extraction authority remains the frozen Module 1 valley parser. This file
-imports and reuses parse_valley_geometry for the valley geometry map; it does not
-compute valley LF independently.
-"""
+
+
+
+
+
+
+
+
+
+
+
 
 from __future__ import annotations
 
@@ -25,9 +25,9 @@ import re
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
-# FRAME v95 KNOWN VIOLATION (Joseph 2026-10-26): one wood-shake course (10 in exposure) is the flat-valley
-# threshold below. It was imported from geometry_core.EXP, which moved to roof_systems/wood_shake/ in 3b; core
-# may not import a package, so the value is held here, bit-identical, until the profile reaches geometry intake.
+
+
+
 _EXP_COURSE = 10.0 / 12.0
 
 from module1_selected_valley_handoff import parse_valley_geometry
@@ -78,7 +78,7 @@ class EagleViewFace:
     pitch: Optional[float]
     size: Optional[float]
     unrounded_size: Optional[float]
-    structure_id: str = ""  # v65: the <ROOF id="…"> the face belongs to; "" when the XML has no ROOF nesting
+    structure_id: str = ""  
 
 
 @dataclass(frozen=True)
@@ -145,27 +145,27 @@ class EagleViewGeometry:
         frame = self.face_frame(face_id)
         line = self.lines[valley_id]
         a_id, b_id = line.path[0], line.path[-1]
-        # Engine valley event is start-at-low/eave side to apex/high side.
+        
         apex_id, start_id = (a_id, b_id) if self.points[a_id][2] >= self.points[b_id][2] else (b_id, a_id)
         start = np.array(frame(self.points[start_id]), dtype=float)
         apex = np.array(frame(self.points[apex_id]), dtype=float)
-        _apex_edge = apex.copy()  # REAL valley endpoint for the fan edge (pre flat-collapse)
-        # FLAT valley (global 15deg test, matches transition_detect): no true apex ->
-        # collapse apex up-slope coord to start so stair_edges seeds the fan from the
-        # valley's cross-slope EXTENT (both endpoints) instead of a single apex point.
-        # FLAT = the valley rises less than one course in the fall-line frame, i.e. it
-        # runs along a course rather than climbing the slope. Frame-rise-per-course is
-        # the physical criterion (replaces the arbitrary 15-degree 3D angle, which
-        # mis-classifies long-shallow and short-steep valleys on other roofs).
+        _apex_edge = apex.copy()  
+        
+        
+        
+        
+        
+        
+        
         _is_flat = abs(_apex_edge[1] - start[1]) < _EXP_COURSE
         if _is_flat:
             apex=np.array([apex[0], start[1]], dtype=float)
         poly = self.engine_facet(face_id).facet
-        # Fan = inward normal of the valley EDGE read from polygon winding (robust on
-        # non-convex facets; the old centroid rule fanned the wrong way when a valley's
-        # local interior pointed away from the facet bulk, e.g. H/Q, D/R).
+        
+        
+        
         _pn = np.asarray(poly, dtype=float); _n = len(_pn)
-        fan = 1 if _pn.mean(axis=0)[0] > (start[0] + _apex_edge[0]) / 2 else -1  # fallback
+        fan = 1 if _pn.mean(axis=0)[0] > (start[0] + _apex_edge[0]) / 2 else -1  
         _sa = 0.0
         for _i in range(_n):
             _x1,_y1 = _pn[_i]; _x2,_y2 = _pn[(_i+1)%_n]; _sa += _x1*_y2 - _x2*_y1
@@ -199,16 +199,16 @@ class EagleViewGeometry:
 
 
 def parse_eagleview_geometry(xml_text: str) -> EagleViewGeometry:
-    """Parse EagleView POINT / LINE / FACE structure. Geometry intake only."""
+    ""
     points = _parse_points(xml_text)
     lines = _parse_lines(xml_text)
     faces = _parse_faces(xml_text)
-    # Coherence at the PARSE BOUNDARY: a file that yields faces but no points is incoherent — a face
-    # references vertices that were never read. Left alone this surfaces as a KeyError deep in the layout
-    # code (naming a vertex like "C5"), which tells the user nothing. Fail here, naming the file, so no
-    # consumer — workbench_roof_layout or otherwise — ever sees a half-parsed geometry. This lives in the
-    # parser rather than in workbench_roof_layout precisely because the parser is the one boundary every
-    # consumer passes through.
+    
+    
+    
+    
+    
+    
     if faces and not points:
         raise ValueError(
             "Could not read this EagleView file: it has faces but no points, so its geometry "
@@ -229,12 +229,12 @@ def structural_counts(geom: EagleViewGeometry) -> Dict[str, int]:
 
 
 def _parse_points(xml_text: str) -> Dict[str, Point3]:
-    # Read POINT attributes BY NAME, exactly as _parse_faces does — so the order of attributes and any
-    # extra attributes (e.g. EagleView's `rawpixel`, which appears AFTER `data` on some exports) do not
-    # matter. The old positional regex required `data` to be the last attribute and dropped every point
-    # on a rawpixel-bearing export, silently, which then died 300 lines later as a KeyError on a vertex.
-    # `<POINT\s+([^>]*)>` matches the same tags the old regex did (all POINT ids are C-numbers) while the
-    # container `<POINTS>` tag is not matched — the required `\s+` after POINT cannot follow the "S".
+    
+    
+    
+    
+    
+    
     out: Dict[str, Point3] = {}
     for m in re.finditer(r'<POINT\s+([^>]*)>', xml_text):
         attrs = _attrs(m.group(1))
@@ -242,18 +242,18 @@ def _parse_points(xml_text: str) -> Dict[str, Point3]:
         if not pid:
             raise ValueError("POINT tag is missing its id attribute")
         if "data" not in attrs:
-            raise ValueError(f"POINT {pid} is missing its data attribute")   # required, not merely absent
+            raise ValueError(f"POINT {pid} is missing its data attribute")   
         vals = tuple(float(v) for v in attrs["data"].split(","))
         if len(vals) != 3:
             raise ValueError(f"POINT {pid} does not contain x,y,z")
-        out[pid] = vals  # type: ignore[assignment]
+        out[pid] = vals  
     return out
 
 
 def _parse_lines(xml_text: str) -> Dict[str, EagleViewLine]:
-    # Read LINE attributes BY NAME, like _parse_faces. The old positional regex required exactly
-    # id, path, type in that order with type last, so a reordered tag (`type` before `path`) or an extra
-    # trailing attribute dropped the line silently. `path` is required and its absence is a malformed file.
+    
+    
+    
     out: Dict[str, EagleViewLine] = {}
     for m in re.finditer(r'<LINE\s+([^>]*)>', xml_text):
         attrs = _attrs(m.group(1))
@@ -261,7 +261,7 @@ def _parse_lines(xml_text: str) -> Dict[str, EagleViewLine]:
         if not lid:
             raise ValueError("LINE tag is missing its id attribute")
         if "path" not in attrs:
-            raise ValueError(f"LINE {lid} is missing its path attribute")     # required, not merely absent
+            raise ValueError(f"LINE {lid} is missing its path attribute")     
         path = tuple(p for p in attrs["path"].split(",") if p)
         out[lid] = EagleViewLine(id=lid, path=path, type=attrs.get("type", ""))
     return out
@@ -269,9 +269,9 @@ def _parse_lines(xml_text: str) -> Dict[str, EagleViewLine]:
 
 def _parse_faces(xml_text: str) -> Dict[str, EagleViewFace]:
     out: Dict[str, EagleViewFace] = {}
-    # v65: map each <FACE> to the <ROOF id="…"> block that contains it, by character span. This is
-    # purely additive — a roof with no ROOF nesting yields structure_id "" for every face, so
-    # single-structure exports are unchanged. ROOF blocks do not nest, so a non-greedy match is exact.
+    
+    
+    
     roof_spans = [(m.start(), m.end(), _attrs(m.group(1)).get("id", ""))
                   for m in re.finditer(r'<ROOF\s+([^>]*)>(.*?)</ROOF>', xml_text, re.S)]
 
@@ -314,20 +314,20 @@ def _float_or_none(value: Optional[str]) -> Optional[float]:
 
 
 def _walk_lines(paths: Sequence[Sequence[str]]) -> List[str]:
-    # v64: BACKTRACKING walk. The old walk was greedy with no backtracking: it took segs[0] then
-    # repeatedly grabbed the first unused segment touching the current endpoint, and RAISED if that
-    # stranded it. A PINCHED (slit) facet — one whose boundary runs out along a line and back along the
-    # SAME line, so a line_id appears twice and 3+ segments meet at the pinch point — could send the
-    # greedy pick down the wrong branch (e.g. Pershing F4 at C35). The loop is still a legitimate closed
-    # traversal; it simply is not a SIMPLE polygon.
-    #
-    # This is a depth-first search that UNDOES a dead-end branch and tries the next candidate. It scans
-    # candidates in the SAME order the greedy walk did (segment index order, a forward endpoint match
-    # preferred over a reversed one), and only ever backtracks where the greedy walk would have FAILED —
-    # so on any face the greedy walk could already close, the FIRST candidate at every step is taken and
-    # the raw output is IDENTICAL, not merely geometrically identical. A face that genuinely cannot form
-    # a closed loop exhausts the search and raises the same ValueError as before (never a partial loop).
-    # Iterative (an explicit stack), so recursion depth is not a concern on large faces.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     if not paths:
         return []
     segs = [list(p) for p in paths]
@@ -335,8 +335,8 @@ def _walk_lines(paths: Sequence[Sequence[str]]) -> List[str]:
     loop = list(segs[0])
     used = [False] * n
     used[0] = True
-    tried: List[set] = [set()]        # tried[d]: candidate seg indices already exhausted at depth d
-    undo: List[tuple] = []            # (seg_index, points_appended) for each committed step, for undo
+    tried: List[set] = [set()]        
+    undo: List[tuple] = []            
 
     while sum(used) < n:
         last = loop[-1]
@@ -351,14 +351,14 @@ def _walk_lines(paths: Sequence[Sequence[str]]) -> List[str]:
             if seg[-1] == last:
                 pick = (i, list(reversed(seg[:-1])))
                 break
-        if pick is None:                              # dead end -> backtrack
+        if pick is None:                              
             tried.pop()
-            if not undo:                              # exhausted at the root: genuinely unclosable
+            if not undo:                              
                 break
             seg_i, added = undo.pop()
             used[seg_i] = False
             del loop[len(loop) - added:]
-            tried[-1].add(seg_i)                      # do not re-pick this failed branch at the parent
+            tried[-1].add(seg_i)                      
             continue
         i, ext = pick
         used[i] = True
@@ -369,8 +369,8 @@ def _walk_lines(paths: Sequence[Sequence[str]]) -> List[str]:
     if sum(used) != n:
         raise ValueError("face polygon path is not a closed connected loop")
     if not loop or loop[0] != loop[-1]:
-        # Every segment was consumed but the traversal did not return to its start: an open chain,
-        # not a loop. Raise loudly rather than silently returning a partial polygon.
+        
+        
         raise ValueError("face polygon path is not a closed connected loop")
     loop = loop[:-1]
     return loop

@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""Common candidate envelope for Module 1 detected/user-origin geometry candidates."""
+
+""
 
 from __future__ import annotations
 

@@ -232,7 +232,10 @@ const isValleyAssemblyRow = (r) => sameKeys(r, VALLEY_ASSEMBLY_ROW_KEYS) && r.co
   && readValleyAssemblyEntry({ lineIds: r.line_ids, hostFacetIds: r.host_face_ids, structureId: r.structure_id, runLF: r.run_LF,
     proposedMethod: r.proposed_method, assembly: r.assembly, capWidthIn: r.cap_width_in, lapIn: r.lap_in,
     suitability: r.suitability }) !== null;
-const isLayerStackRow = (r) => sameKeys(r, LAYER_STACK_ROW_KEYS) && r.confirmed === true                 // FRAME MB-01b Q5-LAYERS r1
+// FRAME IMPLAYER1: the row's one optional key, surface_work (absent in every file saved before it), read by the same reader page 2 uses
+const isSurfaceWorkRow = (w) => sameKeys(w, ['choice', 'areas']) && Array.isArray(w.areas) && w.areas.every((a) => sameKeys(a, ['face_id', 'area_SF']));
+const isLayerStackRow = (r) => isObj(r) && sameKeys(r, LAYER_STACK_ROW_KEYS.concat('surface_work' in r ? ['surface_work'] : []))
+  && (!('surface_work' in r) || isSurfaceWorkRow(r.surface_work)) && r.confirmed === true                 // FRAME MB-01b Q5-LAYERS r1
   && isStr(r.assignment_id) && r.assignment_id.length > 0 && r.assignment_id === r.assignment_id.trim() && r.assignment_id.length <= 64
   && Array.isArray(r.facets) && r.facets.every((f) => sameKeys(f, LAYER_STACK_ROW_FACET_KEYS))
   && Array.isArray(r.layers) && r.layers.every((l) => sameKeys(l, LAYER_STACK_ROW_LAYER_KEYS))
@@ -242,7 +245,9 @@ const isLayerStackRow = (r) => sameKeys(r, LAYER_STACK_ROW_KEYS) && r.confirmed 
     stackStatus: r.stack_status,
     layers: r.layers.map((l) => ({ layerId: l.layer_id, kind: l.kind, boardType: l.board_type, material: l.material,
       thicknessIn: l.thickness_in, operation: l.operation, suitable: l.suitable, likeKind: l.like_kind })),
-    boardStatus: r.board_status, deck: r.deck, substrateSuitable: r.substrate_suitable }) !== null;
+    boardStatus: r.board_status, deck: r.deck, substrateSuitable: r.substrate_suitable,
+    ...('surface_work' in r ? { surfaceWork: { choice: r.surface_work.choice,
+      areas: r.surface_work.areas.map((a) => ({ faceId: a.face_id, areaSF: a.area_SF })) } } : {}) }) !== null;
 const isPatchMember = (m) => isObj(m) && canonical(Object.keys(m).sort()) === canonical(REPAIR_PATCH_MEMBER_KEYS.slice().sort())
   && (m.source === 'XML' || m.source === 'USER') && typeof m.marker_id === 'string' && m.marker_id.length > 0;
 const isFiniteNum = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -954,12 +959,37 @@ const FIELD_REPAIR_TYPES = ['FULL_DEPTH', 'CAP_REPLACEMENT', 'CAP_OVERLAY'];   /
     const LAYER_ASSIGNMENT_KINDS = ['GROUP', 'OVERRIDE'];
     const LAYER_KINDS = ['ASSEMBLY', 'PLY', 'COVERING', 'BOARD'];
     const LAYER_BOARD_TYPES = ['ISO', 'COVER'];
-    const LAYER_STATUS_VALUES = ['KNOWN', 'UNKNOWN'];
+    const LAYER_STATUS_VALUES = ['KNOWN', 'UNKNOWN'];                       // each board type
+    // FRAME IMPLAYER2: the list of existing layers: all known, known in part (the listed layers are facts, the rest is not known), or not known. An
+    // entry saved before PARTIAL reads as before.
+    const LAYER_STACK_STATUS_VALUES = ['KNOWN', 'PARTIAL', 'UNKNOWN'];
+    // FRAME IMPLAYER2: areas are stored to four decimals. Entered work is never above the section's own stored figure, and there is no tolerance.
+    const layerStoredArea = (v) => Math.round(Number(v) * 10000) / 10000;
     const LAYER_DECK_VALUES = ['CONTINUOUS_WOOD', 'SPACED_WOOD', 'CONCRETE', 'STEEL', 'UNKNOWN'];
     const LAYER_SUITABILITY_VALUES = ['SUITABLE', 'UNSUITABLE', 'UNKNOWN'];
     const LAYER_MEMBRANE_OPERATIONS = ['REMOVE', 'RETAIN'];
     const LAYER_BOARD_OPERATIONS = ['RETAIN', 'REMOVE_ONLY', 'R_AND_R'];
     const LAYER_STACK_ENTRY_KEYS = ['kind', 'facets', 'stackStatus', 'layers', 'boardStatus', 'deck', 'substrateSuitable'];
+    // FRAME IMPLAYER1 (Owner UAT 2026-12-27): ONE optional key, `surfaceWork`: what the estimator chose for a surface marked UNSUITABLE. Absent = no
+    // choice is recorded (every entry saved before this reads so; it is asked, never turned into a remedy). { choice: 'DEFER', areas: [] } = decide
+    // after tear-off. Any other choice is the covering's own id with ONE entered area for every facet of the answer. The engine checks it again.
+    const LAYER_SURFACE_DEFER = 'DEFER';
+    function readLayerSurfaceWork(o, facets) {
+      const keys = (x) => Object.keys(x).sort().join(',');
+      if (!o || typeof o !== 'object' || Array.isArray(o) || keys(o) !== 'areas,choice' || !Array.isArray(o.areas)) return null;
+      if (typeof o.choice !== 'string' || !o.choice || o.choice !== o.choice.trim() || o.choice.length > 40) return null;
+      if (o.choice === LAYER_SURFACE_DEFER) return o.areas.length ? null : { choice: o.choice, areas: [] };
+      const extent = new Map(facets.map((f) => [f.faceId, f.areaSF]));
+      const areas = [];
+      for (const a of o.areas) {
+        if (!a || typeof a !== 'object' || Array.isArray(a) || keys(a) !== 'areaSF,faceId' || !extent.has(a.faceId)
+            || areas.some((x) => x.faceId === a.faceId)) return null;
+        if (typeof a.areaSF !== 'number' || !Number.isFinite(a.areaSF) || !(a.areaSF > 0) || a.areaSF !== layerStoredArea(a.areaSF)
+            || a.areaSF > layerStoredArea(extent.get(a.faceId))) return null;                  // the engine checks it again, against the roof as it is now
+        areas.push({ faceId: a.faceId, areaSF: a.areaSF });
+      }
+      return areas.length === extent.size ? { choice: o.choice, areas } : null;
+    }
     // each facet also carries its application methods AS RECORDED WHEN THE STACK WAS CONFIRMED (existingMethod / proposedMethod; both
     // null = no method was recorded then) — Director DIR-Q5-B-03 / BLD-Q5-B-14: the engine holds a facet whose methods now differ
     const LAYER_STACK_FACET_KEYS = ['faceId', 'structureId', 'areaSF', 'existingMethod', 'proposedMethod'];
@@ -984,7 +1014,8 @@ const FIELD_REPAIR_TYPES = ['FULL_DEPTH', 'CAP_REPLACEMENT', 'CAP_OVERLAY'];   /
     }
     function readLayerStackEntry(o) {
       const keys = (x) => Object.keys(x).sort().join(',');
-      if (!o || typeof o !== 'object' || Array.isArray(o) || keys(o) !== LAYER_STACK_ENTRY_KEYS.slice().sort().join(',')) return null;
+      const recorded = LAYER_STACK_ENTRY_KEYS.concat(o && typeof o === 'object' && 'surfaceWork' in o ? ['surfaceWork'] : []);
+      if (!o || typeof o !== 'object' || Array.isArray(o) || keys(o) !== recorded.sort().join(',')) return null;
       if (!LAYER_ASSIGNMENT_KINDS.includes(o.kind) || !Array.isArray(o.facets) || !o.facets.length) return null;
       if (o.kind === 'OVERRIDE' && o.facets.length !== 1) return null;
       const facets = [];
@@ -1001,18 +1032,23 @@ const FIELD_REPAIR_TYPES = ['FULL_DEPTH', 'CAP_REPLACEMENT', 'CAP_OVERLAY'];   /
         facets.push({ faceId: f.faceId, structureId: f.structureId, areaSF: f.areaSF, existingMethod: f.existingMethod,
           proposedMethod: f.proposedMethod });
       }
-      if (!LAYER_STATUS_VALUES.includes(o.stackStatus) || !Array.isArray(o.layers)) return null;
+      if (!LAYER_STACK_STATUS_VALUES.includes(o.stackStatus) || !Array.isArray(o.layers)) return null;
       const seenL = new Set();
       const layers = o.layers.map((l) => readLayerEntry(l, seenL));
       if (layers.some((l) => l === null)) return null;
-      if (o.stackStatus === 'UNKNOWN' ? layers.length !== 0 : !layers.some((l) => l.kind !== 'BOARD')) return null;
+      if (o.stackStatus === 'UNKNOWN' ? layers.length !== 0 : o.stackStatus === 'PARTIAL' ? !layers.length : !layers.some((l) => l.kind !== 'BOARD')) return null;
       const bs = o.boardStatus;
       if (!bs || typeof bs !== 'object' || Array.isArray(bs) || keys(bs) !== LAYER_BOARD_TYPES.slice().sort().join(',')
           || !LAYER_BOARD_TYPES.every((t) => LAYER_STATUS_VALUES.includes(bs[t]))) return null;
-      if (layers.some((l) => l.kind === 'BOARD' && bs[l.boardType] !== 'KNOWN')) return null;
+      if (o.stackStatus !== 'PARTIAL' && layers.some((l) => l.kind === 'BOARD' && bs[l.boardType] !== 'KNOWN')) return null;      // in part: others may be there
       if (!LAYER_DECK_VALUES.includes(o.deck) || !LAYER_SUITABILITY_VALUES.includes(o.substrateSuitable)) return null;
-      return { kind: o.kind, facets, stackStatus: o.stackStatus, layers, boardStatus: { ISO: bs.ISO, COVER: bs.COVER },
+      const out = { kind: o.kind, facets, stackStatus: o.stackStatus, layers, boardStatus: { ISO: bs.ISO, COVER: bs.COVER },
         deck: o.deck, substrateSuitable: o.substrateSuitable };
+      if ('surfaceWork' in o) {
+        out.surfaceWork = o.substrateSuitable === 'UNSUITABLE' ? readLayerSurfaceWork(o.surfaceWork, facets) : null;
+        if (!out.surfaceWork) return null;
+      }
+      return out;
     }
     function layerStackRowsFromWorkbench(entries) {
       const rows = [];
@@ -1026,7 +1062,10 @@ const FIELD_REPAIR_TYPES = ['FULL_DEPTH', 'CAP_REPLACEMENT', 'CAP_OVERLAY'];   /
           layers: r.layers.map((l) => ({ layer_id: l.layerId, kind: l.kind, board_type: l.boardType, material: l.material,
             thickness_in: l.thicknessIn, operation: l.operation, suitable: l.suitable, like_kind: l.likeKind })),
           board_status: { ISO: r.boardStatus.ISO, COVER: r.boardStatus.COVER }, deck: r.deck,
-          substrate_suitable: r.substrateSuitable, confirmed: true });
+          substrate_suitable: r.substrateSuitable,
+          ...(r.surfaceWork ? { surface_work: { choice: r.surfaceWork.choice,
+            areas: r.surfaceWork.areas.map((a) => ({ face_id: a.faceId, area_SF: a.areaSF })) } } : {}),
+          confirmed: true });
       }
       return rows;
     }

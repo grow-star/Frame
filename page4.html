@@ -43,6 +43,9 @@
       overflow: hidden; min-height: 260px; }
     #reportFrame { width: 100%; border: 0; display: block; min-height: 60vh; background: #fff; }
     .loading { padding: 40px 18px; text-align: center; color: var(--muted); font-size: 14px; }
+    #outputChoice[hidden] { display: none; }
+    #outputChoice label { display: flex; align-items: center; gap: 9px; min-height: 44px; }
+    #outputChoice input { width: 20px; height: 20px; }
     .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
       padding: 14px; margin-bottom: 14px; }
     .panel-head h2 { font-size: 16px; margin: 0 0 3px; }
@@ -110,6 +113,13 @@
       <span id="statusText">Loading the engine in your browser…</span>
     </div>
 
+    <!-- FRAME IMPLAYER1 (Owner UAT 2026-12-27): two outputs of one reviewed claim; shown only when there is an estimate review to leave out -->
+    <fieldset class="panel" id="outputChoice" hidden>
+      <legend>Report to show, print and save</legend>
+      <label><input type="radio" name="reportOutput" value="comparison" checked /> Comparison report</label>
+      <label><input type="radio" name="reportOutput" value="regular" /> Repair scope report, without the comparison</label>
+      <p class="hint">Both use the same claim. Your carrier lines and choices stay as they are.</p>
+    </fieldset>
     <div class="notice warn" id="claimLoadNotice"></div>
     <div class="notice warn" id="warnNotice"></div>
     <div class="notice err" id="errNotice"></div>
@@ -830,10 +840,13 @@
     // What the shown report was built from. Print and Save HTML compare it with the session at the moment of the click,
     // so a page 4 restored by the browser (back/forward cache) can never emit a report of an older confirmed scope.
     let builtBasis = null;
+    // FRAME IMPLAYER1: which of the two outputs is shown. This page's memory only; it changes no stored line, choice or review. Part of the basis, so a
+    // report of the other output is never the current one and is rebuilt before it can be printed or saved.
+    let reportOutput = 'comparison';
     function reportBasis() {
       try {
         return ['claimState', 'carrierConfirmation', 'projectConfig']
-          .map((k) => String(sessionStorage.getItem('woodShakeWorkbench.' + k))).join('\u0001');
+          .map((k) => String(sessionStorage.getItem('woodShakeWorkbench.' + k))).concat(reportOutput).join('\u0001');
       } catch (_e) { return null; }
     }
 
@@ -1217,14 +1230,14 @@
     // ===================== SAVE THE WHOLE CLAIM TO A FILE =====================
     // A finished claim lives entirely in sessionStorage and is gone when the tab closes. This writes
     // the WHOLE claim state to a .wsclaim file so it can be reopened and the report reproduced exactly.
-    // Photos are saved BY REFERENCE (name + caption, never the image bytes - Joseph's decision); the
-    // images live in the claim folder beside the file and are re-attached on load. Branding (logo /
-    // "Prepared by") is per-device localStorage and is deliberately NOT written here - a claim handed
-    // to a colleague must never carry another company's branding.
-    // FRAME ARC-03a: the file format, its version and every rule live in ONE codec (claim_codec.js), shared with
-    // page 1's loader — no second copy of a constant here. It is loaded when Save is pressed. The codec REFUSES to
-    // write a session it cannot represent: no project configuration (a pre-ARC-03a session), or a roof-system
-    // declaration that changed after the scope was confirmed (stale work is never exported).
+
+
+
+
+
+
+
+
     function claimFileName() {
       const conf = readJson('woodShakeWorkbench.carrierConfirmation');
       const vci = (conf && conf.vci) || {};
@@ -1287,6 +1300,15 @@
       box.classList.add('show');
     }
 
+    document.querySelectorAll('input[name="reportOutput"]').forEach((el) => el.addEventListener('change', () => {      // FRAME IMPLAYER1
+      if (!el.checked || el.value === reportOutput || !pageUsable()) return;
+      reportOutput = el.value;
+      invalidateReport('output');
+      errNotice.textContent = ''; errNotice.classList.remove('show');
+      loadingBox.textContent = 'Building the report you chose…';
+      buildReport();
+    }));
+
     // FRAME IMPFIX6 (R07): the confirmed state (reportBasis) for which the user chose, after the notice, a required-scope report beside an
     // estimate that could not be compared. This page's memory only: it is not saved, and any change of the claim asks again.
     let requiredOnlyFor = null;
@@ -1343,7 +1365,12 @@
       }
 
       const rows = (confirmation.rows || []);
-      const vci = confirmation.vci;
+      const reviewHere = rows.length > 0 || (Boolean(confirmation.estimateAttached)
+        && (confirmation.mode !== 'repair-scope' || !Number(confirmation.carrierLineCount || 0)));      // FRAME IMPLAYER1: something to leave out; else the output is regular anyway
+      const regular = reviewHere && reportOutput === 'regular';
+      document.getElementById('outputChoice').hidden = !reviewHere;
+      // the regular output is handed nothing of the estimate: no line, no review record and no line wording. The claim's own details stay.
+      const vci = regular ? Object.assign({}, confirmation.vci, { carrier_line_descriptions: [] }) : confirmation.vci;
       backBtn.setAttribute('href', './page3.html');
 
       // v87: THE MODE IS PAGE 3'S AUTHORITY. Page 4 acts on the carried mode; it does NOT re-derive it
@@ -1362,9 +1389,9 @@
       // The same holds when text was read but no line was found, and when every line was deleted: neither is "no estimate". Every other
       // check below, the export review and the language check still apply.
       // FRAME IMPFIX7 (Q-01): nor is it a review when no line of the estimate was read and every line typed in was set aside.
-      const toCompare = rows.filter((r) => r && r.disposition !== 'OUTSIDE_ANALYSIS' && r.disposition !== 'REVIEWED_NO_APPLICABLE_ROOFING').length;
+      const toCompare = regular ? 0 : rows.filter((r) => r && r.disposition !== 'OUTSIDE_ANALYSIS' && r.disposition !== 'REVIEWED_NO_APPLICABLE_ROOFING').length;
       const nothingRead = mode === 'comparison' && !toCompare && Boolean(confirmation.reading) && confirmation.reading.lines === 0;
-      const notCompared = !(estimateAttached && (carrierLineCount === 0 || nothingRead)) ? null
+      const notCompared = regular || !(estimateAttached && (carrierLineCount === 0 || nothingRead)) ? null
         : !nothingRead && Number(confirmation.droppedLines || 0) > 0 ? 'LINES_REMOVED' : parseStatus === 'TEXT_LAYER_ABSENT' ? 'NO_TEXT' : 'NO_LINES';
       if (notCompared && requiredOnlyFor !== basis) {
         const file = ((readJson('woodShakeWorkbench.page2Payload') || {}).estimate || {}).name;
@@ -1390,7 +1417,7 @@
       // by page 3's own review row; the codec says whether that record holds. No line to compare WITHOUT that record is not a finding:
       // an earlier save, or anything else, goes back to page 3 and is never reported as "every item missing".
       let reviewedOutside = false;
-      if (mode === 'reviewed-outside') {
+      if (mode === 'reviewed-outside' && !regular) {
         // FRAME IMPFIX6: and made on THIS measurement, by the project's own identity of it
         const record = ((claim.uiSelection.project_config || {}).source || {}).record_id;
         try {
@@ -1400,7 +1427,7 @@
         } catch (_e) { reviewedOutside = false; }
         if (!live()) return;
       }
-      if (!reviewedOutside && !toCompare && (mode === 'reviewed-outside' || mode === 'comparison' || (mode == null && rows.length > 0))) {
+      if (!regular && !reviewedOutside && !toCompare && (mode === 'reviewed-outside' || mode === 'comparison' || (mode == null && rows.length > 0))) {
         showError('No carrier line is set to be compared, and this claim holds no completed review saying that none applies to this '
           + 'repair. Nothing is concluded about the estimate. Go back to the carrier estimate page, check every line, and press Continue.');
         backBtn.setAttribute('href', './page3.html');
@@ -1420,7 +1447,7 @@
           return;
         }
       }
-      const comparisonIntended = reviewedOutside || Boolean(notCompared) || (mode === 'comparison') || (mode == null && rows.length > 0);
+      const comparisonIntended = !regular && (reviewedOutside || Boolean(notCompared) || (mode === 'comparison') || (mode == null && rows.length > 0));
 
       // FRAME IMPFIX1: the carrier page must have been confirmed for THIS measurement. A confirmation made for another roof is
       // never reported, even when the two roofs use the same building ids.
@@ -1463,7 +1490,7 @@
           && r.source_ids.every((id) => readById.has(String(id)))
           ? { ...r, source_read: r.source_ids.map((id) => readById.get(String(id))) } : r));
         const result = await buildModule3Report(claim.xmlText, claim.uiSelection,
-          notCompared ? [{ disposition: 'ESTIMATE_NOT_COMPARED', reason: notCompared }]
+          regular ? [] : notCompared ? [{ disposition: 'ESTIMATE_NOT_COMPARED', reason: notCompared }]
             : readLimit ? sentRows.concat([{ disposition: 'ESTIMATE_READ_LIMIT', reason: readLimit }]) : sentRows, vci, {
           // The user's own evidence — never a hardcoded list.
           attachments: evidence.attachments
@@ -1488,11 +1515,24 @@
           box.id = 'unresolvedRoofSystemBlock';
           box.setAttribute('data-blocked-reason', result.blocked_reason);
           box.textContent = result.blocked_message || 'This claim contains unresolved roof-system work.';
-          showError('Report export is blocked: the scope is not complete. ' + box.textContent);
+          showError('This report is not ready. ' + box.textContent);
           errNotice.appendChild(document.createElement('br'));
           errNotice.appendChild(box);
           box.style.display = 'none';            // the readable text is in the notice; the node carries the reason
-          backBtn.setAttribute('href', './page2.html');
+          // FRAME IMPLAYER1: straight to the place on page 2; the codes stay in the gate's own records
+          const gate = result.scope_gate || {};
+          const at = (gate.unsupported || [])[0] || (gate.pending || [])[0] || null;
+          // FRAME IMPLAYER2: with the item itself (its edge, answer or shared roof item), so page 2 opens that very row
+          const shared = !at ? (gate.low_slope || [])[0] || null : null;
+          const named = at && /(?:RUN|STACK) ([^:]+):/.exec(String(at.event || ''));
+          const fix = './page2.html#fix=' + [at ? at.component_type || at.kind || '' : shared ? 'low_slope' : '',
+            (at && (at.face_id || at.host_face_id)) || ((shared && shared.facet_ids) || []).join('+'), named ? named[1].trim() : (shared && shared.object_id) || '']
+            .map((x) => encodeURIComponent(x || '')).join('~');
+          const go = document.createElement('a');
+          go.className = 'btn'; go.id = 'fixScopeLink'; go.href = fix; go.textContent = 'Change this on page 2';
+          errNotice.appendChild(document.createElement('br'));
+          errNotice.appendChild(go);
+          backBtn.setAttribute('href', fix);
           printBtn.disabled = true;              // nothing to print or save: a blocked scope is never an artifact
           downloadBtn.disabled = true;
           return;
@@ -1507,11 +1547,13 @@
         }[result.status];
         // FRAME IMPFIX5 (F05): the report itself says when it states no comparison (module3_report_renderer._required_scope_alone)
         const alone = (/ data-no-comparison='(reviewed|elsewhere|not-compared|empty-scope|scope-unknown|scope-building-unknown)'/.exec(result.html || '') || [])[1] || null;
-        modePill.textContent = alone ? ({ 'not-compared': 'Estimate not compared', 'empty-scope': 'No repair work selected',     // FRAME IMPFIX11
+        modePill.textContent = regular ? 'Repair scope only' : alone ? ({ 'not-compared': 'Estimate not compared', 'empty-scope': 'No repair work selected',     // FRAME IMPFIX11
             'scope-unknown': 'Not compared', 'scope-building-unknown': 'Not compared' }[alone] || 'Required scope only')
           : result.mode === 'COMPARISON' ? 'Comparison' : (withheld ? 'Comparison withheld' : 'Required scope only');
         const bits = [];
-        if (alone === 'reviewed') {
+        if (regular) {                               // FRAME IMPLAYER1: what was left out, and that it is still there
+          bits.push('Repair scope report, without the comparison, as you chose. Your carrier review is kept; choose Comparison report above to see it.');
+        } else if (alone === 'reviewed') {
           bits.push('The estimate was reviewed and no line applies to this roof repair — required scope only, no comparison.');
         } else if (alone === 'not-compared') {
           bits.push('The supplied estimate was not compared — required scope only, as you chose. The report says so.');
@@ -1664,7 +1706,8 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = reportFileName(reportHtml);
+      a.download = reportOutput === 'regular' && !document.getElementById('outputChoice').hidden
+        ? reportFileName(reportHtml).replace(/\.html$/, '_without_comparison.html') : reportFileName(reportHtml);      // FRAME IMPLAYER1: the two files are told apart
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

@@ -1,44 +1,44 @@
-"""
-core/contracts/project_config.py — the versioned ProjectConfig and THE material resolver (FRAME ARC-03a).
-=========================================================================================================
-ONE schema, ONE resolver. A project is declared once, at intake (page 1), and carried intact through page 2,
-browser storage, the JavaScript bridge, the Python seam and the saved claim. This module owns the schema
-(schema_version 1), its validation against the measured roof, and the single function that decides which material
-profile — and therefore which roof-system package — a facet carries.
+""
 
-Shared core NAMES NO ROOF SYSTEM AND NO PACKAGE SETTING. Every system id and every setting name it handles is data:
-the system ids come from the registry (core/registry/roof_systems.py), the setting names from each package's own
-`profile_settings` declaration, and the setting values are checked by the package's own resolver.
 
-PRECEDENCE (owner decision D1, ARC-03a assignment §2.2) — per facet, never once per claim:
-    1. materials.by_facet[facet_id]          a facet exception
-    2. materials.by_structure[structure_id]  the facet's <ROOF> structure, as the parser read it
-    3. materials.default                     the declared project default profile
-    4. otherwise MaterialDeclarationMissing  a named, user-actionable error. Never the unlabelled-profile claimant,
-                                             never the first registered package, never a zero.
-A ROOF SECTION level (between structure and facet) is RESERVED: the measurement input carries no reliable section
-identity yet, so none is invented here. A `by_section` key is refused, by name, until a later slice defines it.
 
-CANONICAL JSON (schema_version 1) — see ARC03a_Project_Config_and_Claim_Schema.md for the field-by-field contract:
-    {
-      "schema_version": 1,
-      "project_id": "<stable id, created once>",
-      "job_objective": "repair_analysis",
-      "materials": {"default": "<profile_id>" | null,
-                    "by_structure": {"<ROOF id>": "<profile_id>"},
-                    "by_facet": {"<face id>": "<profile_id>"},
-                    "profiles": {"<profile_id>": {"system_id": "<installed id>", "label": "<optional>",
-                                                  "settings": {<the package's declared settings>},
-                                                  "measurement_source": "USER_MEASURED" | "USER_SELECTED_PRESET"
-                                                                         | "USER_DECLARED",
-                                                  "preset_id": "<only with USER_SELECTED_PRESET>"}}},
-      "source": {"kind": "EAGLEVIEW_XML", "record_id": "sha256:<hex of the XML text, UTF-8>",
-                 "file_name": "<name>" | null, "facet_structures": {"<face id>": "<ROOF id or ''>"}},
-      "selection": {...}        # ONLY in a saved claim / confirmed claim: the confirmed page-2 selection itself
-    }
-On a selection travelling to the engine the header rides under roof_systems.PROJECT_CONFIG_KEY ("project_config")
-and carries no `selection` (the selection is the envelope it rides in).
-"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import copy
@@ -50,16 +50,16 @@ import roof_systems as _RS
 
 SCHEMA_VERSION = 1
 CLAIM_FORMAT = "frame-claim"
-# The objectives the charter names. Only the existing repair-analysis path (with its optional carrier comparison)
-# is selectable in ARC-03a; the other two are RESERVED for ARC-07 routing and are refused as "not yet available",
-# never simulated.
+
+
+
 JOB_OBJECTIVES = ("repair_analysis", "quick_estimate", "carrier_comparison")
 SELECTABLE_JOB_OBJECTIVES = ("repair_analysis",)
-# FRAME ARC-07a — an ISOLATED HEADLESS capability boundary, not a widening of the above. The browser path (page 1's
-# intake, the saved-claim loader, page 4) validates with SELECTABLE_JOB_OBJECTIVES exactly as before: a project or a
-# saved claim declaring "quick_estimate" is still refused there. Only the headless workflow layer (workflow_nodes),
-# which asks for it BY NAME, may run an engine computation for a "quick_estimate" project. "carrier_comparison" is in
-# neither set: a comparison never runs the engine — it consumes a completed result (workflow_nodes).
+
+
+
+
+
 HEADLESS_WORKFLOW_OBJECTIVES = ("repair_analysis", "quick_estimate")
 OBJECTIVE_SCOPES = (SELECTABLE_JOB_OBJECTIVES, HEADLESS_WORKFLOW_OBJECTIVES)
 MEASUREMENT_SOURCES = ("USER_MEASURED", "USER_SELECTED_PRESET", "USER_DECLARED")
@@ -73,25 +73,25 @@ SOURCE_KEYS = ("kind", "record_id", "file_name", "facet_structures")
 
 
 class ProjectConfigError(ValueError):
-    """A ProjectConfig is malformed, inconsistent with the measured roof, or names something not installed. The
-    message says what is wrong and how to fix it. Nothing is guessed."""
+    ""
+
 
 
 class MaterialDeclarationMissing(ProjectConfigError):
-    """A facet that must be scoped has no declared material: no facet exception, no structure assignment and no
-    project default. User-actionable: declare the roof system for the project (page 1), its structure, or the
-    facet (page 2)."""
+    ""
 
 
-# --------------------------------------------------------------------------------------------- source identity
+
+
+
 def source_record_id(xml_text: str) -> str:
-    """The measurement record's identity: sha256 of the XML text exactly as received, UTF-8."""
+    ""
     return "sha256:" + hashlib.sha256(str(xml_text).encode("utf-8")).hexdigest()
 
 
 def facet_structures_from_geometry(geom) -> dict:
-    """{face_id: structure_id} for the roof's ROOF faces, from the PARSER's <ROOF> nesting (structure_id "" when the
-    XML has no ROOF nesting). Deterministic: sorted by id. Never derived from a carrier estimate."""
+    ""
+
     faces = getattr(geom, "roof_faces", None)
     if faces is None:
         raise ProjectConfigError("FRAME ARC-03a: facet_structures_from_geometry needs parsed EagleView geometry")
@@ -99,7 +99,7 @@ def facet_structures_from_geometry(geom) -> dict:
 
 
 def build_source(xml_text: str, geom, file_name=None) -> dict:
-    """The `source` block for a project measured from this XML (the shape page 1 builds in the browser)."""
+    ""
     return {"kind": "EAGLEVIEW_XML", "record_id": source_record_id(xml_text),
             "file_name": None if file_name in (None, "") else str(file_name),
             "facet_structures": facet_structures_from_geometry(geom)}
@@ -112,7 +112,7 @@ def _id_key(item):
     return (prefix, int(digits or "0"), v)
 
 
-# ------------------------------------------------------------------------------------------------- validation
+
 def _fail(msg):
     raise ProjectConfigError("FRAME ARC-03a ProjectConfig: " + msg)
 
@@ -133,12 +133,12 @@ def _unknown_keys(obj, allowed, where):
 
 
 def validate_profile(profile_id, profile) -> dict:
-    """Validate ONE declared profile and return the package-validated profile (the package's resolver output).
+    ""
 
-    The profile must name an INSTALLED system explicitly (no claimant fills a missing system_id), carry every setting
-    that package declares (no package default fills a gap), use only that package's settings, label its provenance,
-    and pass the package's own resolver. A profile labelled USER_SELECTED_PRESET must name a preset of that package
-    and carry exactly that preset's settings — so a typed measurement cannot be relabelled as a preset."""
+
+
+
+
     where = f"materials.profiles[{profile_id!r}]"
     if not isinstance(profile_id, str) or not profile_id.strip():
         _fail(f"a profile id must be a non-empty string; got {profile_id!r}")
@@ -198,8 +198,8 @@ def validate_profile(profile_id, profile) -> dict:
 
 
 def _objective_scope(allowed_objectives):
-    """FRAME ARC-07a: None -> the browser's SELECTABLE_JOB_OBJECTIVES (unchanged behaviour). Otherwise it must be ONE
-    of the two named scopes, exactly — so the reservation cannot be widened by passing an arbitrary list."""
+    ""
+
     if allowed_objectives is None:
         return SELECTABLE_JOB_OBJECTIVES
     scope = tuple(allowed_objectives)
@@ -210,9 +210,9 @@ def _objective_scope(allowed_objectives):
 
 
 def validate_header(cfg, *, allowed_objectives=None) -> dict:
-    """Shape-validate a ProjectConfig header (no geometry needed). Returns a deep copy. Raises ProjectConfigError.
-    `allowed_objectives` (ARC-07a, keyword only): None = the browser's selectable objectives (unchanged);
-    HEADLESS_WORKFLOW_OBJECTIVES = the headless workflow layer's. Nothing else is accepted."""
+    ""
+
+
     selectable = _objective_scope(allowed_objectives)
     c = _require_mapping(cfg, "project_config")
     _unknown_keys(c, HEADER_KEYS + ("selection",), "project_config")
@@ -268,12 +268,12 @@ def validate_header(cfg, *, allowed_objectives=None) -> dict:
 
 
 def validate_project_config(cfg, *, xml_text=None, geometry=None, selection=None, allowed_objectives=None) -> dict:
-    """FULL validation of a ProjectConfig header: shape, profiles (through each package's resolver), and — when the
-    roof is given — its identity against THIS measurement: the source record id must match the XML, the facet ->
-    structure map must equal the parser's, and every by_structure / by_facet key must name a structure / ROOF facet
-    of this roof. With `selection`, exclusions are checked: a facet exception on an excluded facet is refused (an
-    override never silently puts an excluded facet back in scope), and every in-scope roof facet must resolve.
-    Returns the validated header (deep copy, without `selection`). `allowed_objectives`: see validate_header."""
+    ""
+
+
+
+
+
     c = validate_header(cfg, allowed_objectives=allowed_objectives)
     c.pop("selection", None)
     if geometry is None and xml_text is not None:
@@ -305,10 +305,10 @@ def validate_project_config(cfg, *, xml_text=None, geometry=None, selection=None
         if clash:
             _fail(f"{clash} are excluded from this scope AND carry a facet material exception. An override cannot "
                   f"put an excluded facet back in scope. Fix: remove the exception, or include the facet.")
-        # EVERY roof facet must resolve — excluded ones included. An exclusion takes a facet out of the SCOPE, not out
-        # of the roof: the assembly still asks an excluded facet's covering where it borders a scoped one (a system
-        # boundary), exactly as it always has, so an excluded facet resolves by structure / default like any other
-        # (it may not carry a facet exception — refused above). Undeclared is refused HERE, before anything computes.
+        
+        
+        
+        
         facets = sorted(c["source"]["facet_structures"], key=_id_key)
         undeclared = [f for f in facets if _resolve_or_none(f, c) is None]
         if undeclared:
@@ -321,10 +321,10 @@ def validate_project_config(cfg, *, xml_text=None, geometry=None, selection=None
     return c
 
 
-# --------------------------------------------------------------------------------------------- THE RESOLVER
+
 def structure_for_facet(facet_id, project_config) -> str:
-    """The facet's <ROOF> structure id, from the project's parser-provided source map. A facet the source does not
-    identify RAISES with a precise diagnostic; nothing is fabricated."""
+    ""
+
     fs = ((project_config or {}).get("source") or {}).get("facet_structures")
     if not isinstance(fs, Mapping):
         _fail("source.facet_structures is missing, so no facet can be placed on a structure")
@@ -336,10 +336,10 @@ def structure_for_facet(facet_id, project_config) -> str:
 
 
 def resolve_material_for_facet(facet_id, structure_id, project_config):
-    """THE material resolver. -> (profile_id, system_id, validated_profile). Precedence, per facet:
-    by_facet -> by_structure -> default -> MaterialDeclarationMissing. Never a claimant, never registration order.
-    `structure_id` may be None/"" only when no structure assignment could apply; if the project assigns structures
-    and the facet's structure is unknown, it RAISES rather than skip the structure level."""
+    ""
+
+
+
     m = (project_config or {}).get("materials")
     if not isinstance(m, Mapping):
         _fail("materials is missing")
@@ -367,18 +367,18 @@ def resolve_material_for_facet(facet_id, structure_id, project_config):
 
 
 def resolve_facet(facet_id, project_config):
-    """resolve_material_for_facet with the facet's structure taken from the project's source map."""
+    ""
     return resolve_material_for_facet(facet_id, structure_for_facet(facet_id, project_config), project_config)
 
 
-MEMBER_JOIN = "+"   # how the assembly names a merged (notch) component: its member face ids joined ('F21+F22')
+MEMBER_JOIN = "+"   
 
 
 def resolve_facet_or_members(facet_id, project_config):
-    """resolve_facet for a facet id, or — for a merged component the assembly names by its members joined with '+'
-    (a notch: 'F21+F22') — each member resolved on its own. The members must carry ONE profile; members on
-    different profiles sit on a material boundary, which core refuses rather than guess (as system_for_facets
-    refuses a merge spanning systems). Returns (profile_id, system_id, validated_profile)."""
+    ""
+
+
+
     fid = str(facet_id)
     fs = ((project_config or {}).get("source") or {}).get("facet_structures") or {}
     if fid in fs or MEMBER_JOIN not in fid:
@@ -400,32 +400,32 @@ def _resolve_or_none(facet_id, cfg):
 
 
 def resolve_all(project_config, facet_ids) -> dict:
-    """{facet_id: (profile_id, system_id)} for the given facets, each resolved on its own."""
+    ""
     return {str(f): resolve_facet(f, project_config)[:2] for f in facet_ids}
 
 
 def material_profile_for_facet(facet_id, project_config) -> dict:
-    """The OPAQUE material-aware handoff for M1Interface.material_profile: which profile this facet carries, whose
-    package owns it, and that package's validated profile. Core reads nothing inside it."""
+    ""
+
     pid, sid, resolved = resolve_facet_or_members(facet_id, project_config)
     return {"profile_id": pid, "system_id": sid, "profile": resolved}
 
 
-# ------------------------------------------------------------------------------ TRANSITIONAL legacy projection
+
 def legacy_profile_projection(project_config, in_scope_facets):
-    """TRANSITIONAL (retires with ARC-06a's per-facet geometry and ARC-04a's M1Interface clean-up). The protected
-    single-system engine paths still read ONE claim-level profile (confirmed_selection["shake_measurements"]): the
-    disturbance geometry (B1), the transition tie-in, the M1Interface legacy fields and the report's derivation text.
-    This projects it from the project's DECLARED profiles only:
-      * the profile of the package that owns unlabelled (pre-ProjectConfig) profiles — the package whose settings
-        those legacy paths were written for — when an in-scope facet carries it, as {settings, system_id,
-        measurement_source}. It is the USER'S declared profile, never a package default;
-      * None when no in-scope facet carries that package (the legacy paths then behave exactly as for a historical
-        claim without a profile — the B1 defect, tracked by facet_system_dispatch_gate.py, unchanged);
-      * a REFUSAL when in-scope facets carry two profiles of that package with different settings: one claim-level
-        profile cannot represent them, and choosing one would silently bill the other's facets by it. Per-facet
-        geometry is ARC-06a."""
-    owner = _RS.unlabelled_profile_owner()   # identifies the legacy paths' package; it selects nothing per facet
+    ""
+
+
+
+
+
+
+
+
+
+
+
+    owner = _RS.unlabelled_profile_owner()   
     if owner is None:
         return None
     used = {}
@@ -447,25 +447,25 @@ def legacy_profile_projection(project_config, in_scope_facets):
     return {**dict(prof["settings"]), "system_id": owner, "measurement_source": prof["measurement_source"]}
 
 
-# ------------------------------------------------------------------------------- the carry onto the engine
-# Selection keys that are a SECOND material authority. A schema_version 1 selection carries none of them: its
-# materials live in the project header only. (The transitional claim-level projection is derived below, by the
-# engine side, never sent by a page.)
+
+
+
+
 LEGACY_MATERIAL_KEYS = (_RS.PREDOMINANT_SYSTEM_KEY, _RS.FACET_SYSTEMS_KEY,
                         "shake_measurements", "shakeMeasurements", "shake_profile")
 
 
 def carry_to_engine(selection, *, xml_text=None, geometry=None, allowed_objectives=None) -> dict:
-    """The keys a schema_version 1 selection adds to the engine's confirmed selection — THE one carry, shared by the
-    scope seam (workbench_seam) and the diagram conversion (workbench_diagram_data) so the two cannot drift:
-      * PROJECT_CONFIG_KEY: the fully validated header (against this XML, its parser facets and the exclusions);
-      * excluded_facets, exactly as given (the callers validate them against this roof through the registry, as
-        before — validate_roof_system_selection — and they must be facets of the project's measurement source);
-      * the transitional claim-level profile projection, only when an in-scope facet carries a profile of the
-        package the legacy paths were written for (legacy_profile_projection).
-    A selection that also carries a legacy material key is REFUSED (two authorities). Every in-scope roof facet must
-    resolve, or MaterialDeclarationMissing is raised before anything is computed. `allowed_objectives` (ARC-07a):
-    see validate_header — None (every existing caller) keeps the browser's objectives."""
+    ""
+
+
+
+
+
+
+
+
+
     sel = selection or {}
     clash = [k for k in LEGACY_MATERIAL_KEYS if k in sel]
     if clash:
@@ -487,12 +487,12 @@ def carry_to_engine(selection, *, xml_text=None, geometry=None, allowed_objectiv
     return out
 
 
-# ------------------------------------------------------------------------------------------- canonical form
+
 def canonical_json(obj) -> str:
-    """Canonical JSON (sorted keys, no whitespace) — the form the digests and the equivalence tests compare."""
+    ""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def header_of(cfg) -> dict:
-    """The header (no `selection`) — the shape that rides on a selection under PROJECT_CONFIG_KEY."""
+    ""
     return {k: copy.deepcopy(cfg[k]) for k in HEADER_KEYS if k in cfg}

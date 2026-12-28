@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Wood Shake Workbench · Verify Roof</title>
+  <title>FRAME · Verify Roof</title>
   <style>
     :root {
       --bg: #f5f7fb;
@@ -1145,8 +1145,7 @@
       .header { align-items: flex-start; flex-direction: column; }
       .layout { grid-template-columns: 1fr; }
       .canvas-panel { min-height: auto; }
-      .roof-wrap { height: 62vh; min-height: 420px; }
-      .side-panel { order: -1; }
+      .roof-wrap { height: 46vh; min-height: 300px; }         /* FRAME IMPLAYER1: the roof first, its cards below it */
       .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
 
@@ -1154,9 +1153,62 @@
       .shell { width: min(100% - 18px, 1320px); padding-top: 14px; }
       .panel { border-radius: 16px; }
       .canvas-panel { padding: 9px; }
-      .roof-wrap { height: 58vh; min-height: 360px; border-radius: 14px; }
+      .roof-wrap { height: 42vh; min-height: 270px; border-radius: 14px; }
       .metric-grid { grid-template-columns: 1fr; }
       button { flex: 1 1 auto; }
+    }
+    /* FRAME IMPLAYER1: decisions, cards, choices and the places they are about */
+    [hidden] { display: none !important; }
+    .next-decision { width: 100%; margin-top: 10px; min-height: 46px; text-align: left; color: var(--err-ink); background: var(--err-bg); border: 1px solid var(--err-border); }
+    .next-decision.done { color: var(--ok-ink); background: var(--ok-bg); border-color: var(--ok-border); opacity: 1; }
+    .page-dock { position: sticky; top: 8px; z-index: 6; display: grid; gap: 8px; }
+    .return-bar { display: flex; gap: 8px; }
+    .return-bar button { flex: 1; min-height: 44px; background: #fff; box-shadow: 0 4px 14px rgba(23, 32, 51, 0.14); }
+    .decision-panel { border: 1px solid var(--line); border-radius: 16px; padding: 12px; background: #fbfdff; }
+    .decision-panel h2 { margin: 0 0 6px; font-size: 17px; }
+    .decision-panel h3, .review-block h3 { margin: 10px 0 6px; font-size: 14px; }
+    .decision-item { display: block; width: 100%; min-height: 44px; margin: 6px 0; text-align: left; color: var(--ink); background: #fff; border: 1px solid var(--line); font-weight: 400; }
+    .decision-item span { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; }
+    .later-issues { margin-top: 10px; }
+    .later-issues > summary, .pick-details > summary, .done-group > summary { min-height: 44px; padding: 11px 2px; cursor: pointer; font-weight: 700; font-size: 14px; }
+    .work-card { border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+    .work-card > summary { padding: 13px 14px; min-height: 48px; cursor: pointer; }
+    .work-card .card-title { font-weight: 800; }
+    .work-card .card-note { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; }
+    .work-card.needs .card-note { color: var(--err-ink); font-weight: 700; }
+    .work-card > .status-box { border: 0; border-top: 1px solid var(--line); border-radius: 0 0 16px 16px; background: #fff; }
+    .review-block { margin: 0 0 14px; }
+    .choice-group { border: 0; margin: 12px 0; padding: 0; }
+    .choice-group legend { padding: 0; font-weight: 700; }
+    .choice-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; border-bottom: 1px solid var(--line); }
+    .choice-row label, .pick-list label { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 6px 2px; cursor: pointer; }
+    .choice-row input, .pick-list input { width: 20px; height: 20px; flex: none; }
+    .choice-row .help-text { grid-column: 1 / -1; padding: 4px 2px 12px 31px; color: var(--muted); font-size: 13px; }
+    .choice-tag { margin-left: 6px; padding: 2px 7px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; }
+    .help-picture .support { fill: #cda872; } .help-picture .covering { fill: #344e5e; } .help-picture .added_strip { fill: #2f6fed; }
+    .help-picture .removed { fill: none; stroke: #c45623; stroke-width: 3; stroke-dasharray: 5 4; } .help-picture .added { fill: none; stroke: #008475; stroke-width: 4; }
+    .help-button { width: 44px; height: 44px; padding: 0; border-radius: 50%; background: transparent; color: var(--accent-dark); }
+    .help-text small { display: block; margin-top: 4px; }
+    svg.help-picture { width: 180px; height: 84px; margin-top: 8px; cursor: auto; touch-action: auto; }
+    .effect { margin: 10px 0; font-weight: 700; }
+    .area-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 44px; }
+    .area-row input { width: 120px; min-height: 40px; font-size: 16px; }
+    .area-row select, .layer-row select { min-height: 40px; max-width: 100%; font-size: 16px; }
+    .layer-row, .edge-run-row, .edge-facet-row, .layer-answer { padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .work-card .btn, .work-card .primary { min-height: 44px; margin: 6px 6px 0 0; }
+    .edge-reason.error { color: var(--err-ink); margin: 4px 0; }
+    .edge-lines, .layer-facts { color: var(--muted); font-size: 13px; }
+    .review-face { fill: rgba(47, 111, 237, 0.16); stroke: var(--accent); stroke-width: 3; pointer-events: none; vector-effect: non-scaling-stroke; }
+    .review-line { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; pointer-events: none; vector-effect: non-scaling-stroke; }
+    .review-edge { fill: none; stroke: #c45623; stroke-width: 3.5; pointer-events: none; vector-effect: non-scaling-stroke; }
+    .review-edge.done { stroke: #176536; }
+    .review-edge-hit { fill: none; stroke: rgba(47, 111, 237, 0.01); stroke-width: 20; stroke-linecap: round; cursor: pointer; vector-effect: non-scaling-stroke; }
+    .review-edge-hit:focus-visible { stroke: rgba(47, 111, 237, 0.45); outline: none; }
+    @media (max-width: 900px) {
+      html { scroll-padding-bottom: 150px; }
+      .shell { padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+      .page-dock { position: fixed; top: auto; left: 9px; right: 9px; bottom: calc(9px + env(safe-area-inset-bottom, 0px)); z-index: 40; max-height: 34vh; overflow: auto; }
+      .page-dock .status-box { box-shadow: 0 6px 20px rgba(23, 32, 51, 0.2); }
     }
     /* AP-01b r4: distance review of "same physical item" links */
     .same-item-more { margin-top: 6px; font-size: 12px; }
@@ -1177,9 +1229,9 @@
   <main class="shell">
     <header class="header">
       <div>
-        <div class="eyebrow">Wood Shake Tool · Page 2 Verify Workbench</div>
-        <h1>Clickable Roof</h1>
-        <p class="subhead">Click valleys to create repair events. The engine shades affected zones and updates live totals in the browser.</p>
+        <div class="eyebrow">FRAME · Page 2 Verify Roof</div>
+        <h1 id="pageHeading">FRAME</h1>
+        <p class="subhead">Tap the roof to choose the work. The cards ask only what that work needs.</p>
       </div>
       <div class="button-row">
         <button class="secondary" id="backButton" type="button">← Intake</button>
@@ -1188,6 +1240,14 @@
       </div>
     </header>
 
+    <!-- FRAME IMPLAYER1: said for as long as this browser is not storing the work on this page -->
+    <div class="status-box error visible" id="storageNotice" role="alert" hidden></div>
+    <!-- FRAME IMPLAYER2: asked on this page before it is left with something that cannot be kept -->
+    <div class="status-box error visible" id="leaveNotice" role="alertdialog" aria-label="Before you leave" hidden>
+      <p id="leaveText"></p>
+      <button class="primary" id="leaveStay" type="button">Stay on this page</button>
+      <button class="danger" id="leaveGo" type="button">Leave and lose it</button>
+    </div>
     <section class="layout">
       <div class="panel canvas-panel">
         <div class="toolbar">
@@ -1221,44 +1281,63 @@
           </div>
           <svg id="roofSvg" role="img" aria-label="Roof facets and valleys"></svg>
         </div>
+        <!-- FRAME IMPLAYER1: how many decisions are left; a tap goes to the next one -->
+        <button class="next-decision" id="nextDecision" type="button" hidden></button>
       </div>
 
       <aside class="panel side-panel">
-        <div class="status-box loading visible" id="statusBox">Loading the engine in your browser…</div>
+        <!-- FRAME IMPLAYER1: messages and the way back; beside the diagram on a wide screen, along the bottom on a phone -->
+        <div class="page-dock">
+          <div class="status-box loading visible" id="statusBox" role="status">Loading the engine in your browser…</div>
+          <div class="return-bar" id="returnBar" hidden>
+            <button class="secondary" id="returnButton" type="button">← Back to the roof</button>
+            <button class="secondary" id="returnNext" type="button">Next decision</button>
+          </div>
+        </div>
+        <section class="decision-panel" id="decisionPanel" aria-label="Decisions left" hidden></section>
         <!-- FRAME ARC-06a: events the facet's own roof-system package refused, and held mixed-roof work. Filled ONLY
              from the engine's scope result (unsupported_operations / held_operations); hidden when there are none. -->
-        <div class="status-box error" id="unresolvedRoofSystemNotice" role="alert" style="display:none"></div>
+        <!-- FRAME IMPLAYER1: the person reads the same items in the decision list, apart from what page 3 needs; this record stays filled, not shown -->
+        <div class="status-box error" id="unresolvedRoofSystemNotice" style="display:none" hidden></div>
         <!-- FRAME MB-01b R4a r1 (Owner field ruling MB-01 Q6): overlapping repair cut-backs and the estimator's combined
              repair patches. Filled from the engine's scope result (pending_confirmations / repair_patch_clusters) and this
              page's own patch rectangles; hidden when there are none. A separate panel: the facet click is untouched. -->
-        <div class="status-box" id="repairPatchPanel" style="display:none"></div>
+        <details class="work-card" data-card="repairPatchPanel" hidden><summary><span class="card-title">Overlapping repairs</span><span class="card-note"></span></summary>
+          <div class="status-box" id="repairPatchPanel" style="display:none"></div></details>
         <!-- FRAME MB-01b R4b r1 (Owner field ruling MB-01 Q2): the estimator's field repairs, their engine-derived removal /
              base / cap, holds and overlap decisions. Filled from this page's repairs and the engine's scope result. -->
-        <div class="status-box" id="fieldRepairPanel" style="display:none"></div>
+        <details class="work-card" data-card="fieldRepairPanel" hidden><summary><span class="card-title">Field repairs</span><span class="card-note"></span></summary>
+          <div class="status-box" id="fieldRepairPanel" style="display:none"></div></details>
         <!-- FRAME MB-01b R5a r1 (Owner field ruling MB-01 Q1, R5a rulings Q-R5-1 / Q-R5-2): every ordinary wall run the engine
              found on a replaced facet, the estimator's termination and cant answers, holds and stale answers. Filled from the
              engine's scope result (wall_runs) and this page's answers; hidden when there are none. -->
-        <div class="status-box" id="wallRunPanel" style="display:none"></div>
+        <details class="work-card" data-card="wallRunPanel" hidden><summary><span class="card-title">Walls</span><span class="card-note"></span></summary>
+          <div class="status-box" id="wallRunPanel" style="display:none"></div></details>
         <!-- FRAME MB-01b Q4-EDGE r1 (Owner field ruling MB-01 Q4 / Q5): every replaced modified-bitumen facet with an eave or rake
              that takes drip edge, its confirmed existing / proposed application method (grouped, with individual overrides),
              each run's confirmed edge assembly, holds and stale answers. Filled from the engine's scope result
              (application_methods / edge_assemblies) and this page's answers; hidden when there are none. -->
-        <div class="status-box" id="edgeAssemblyPanel" style="display:none"></div>
+        <details class="work-card" data-card="edgeAssemblyPanel" hidden><summary><span class="card-title">Edges</span><span class="card-note"></span></summary>
+          <div class="status-box" id="edgeAssemblyPanel" style="display:none"></div></details>
         <!-- FRAME MB-01b Q2-VALLEY r1: the valley-assembly panel — the engine's MODBIT / MODBIT valley runs (valley_assemblies) and this
              page's confirmed answers (cap width, field-cap lap, suitability); hidden when there are none. -->
-        <div class="status-box" id="valleyAssemblyPanel" style="display:none"></div>
+        <details class="work-card" data-card="valleyAssemblyPanel" hidden><summary><span class="card-title">Valley work</span><span class="card-note"></span></summary>
+          <div class="status-box" id="valleyAssemblyPanel" style="display:none"></div></details>
         <!-- FRAME MB-01b Q5-LAYERS r1: the layer-stack panel — every replaced facet whose covering takes a layer stack (layer_stacks), this
              page's confirmed group answers and per-facet overrides (existing layers, boards, deck, suitability), holds and stale
              answers; hidden when there are none. -->
-        <div class="status-box" id="layerStackPanel" style="display:none"></div>
+        <details class="work-card" data-card="layerStackPanel" hidden><summary><span class="card-title">Under the roof covering</span><span class="card-note"></span></summary>
+          <div class="status-box" id="layerStackPanel" style="display:none"></div></details>
         <!-- FRAME MB-01c / Q8-A r1: the shared low-slope object panel — each drain, pitch pocket or custom pan bound to its Other marker(s),
              the estimator's facts and confirmation, and the engine's status, holds and lines; hidden when there is nothing to bind. -->
-        <div class="status-box" id="lowSlopePanel" style="display:none"></div>
+        <details class="work-card" data-card="lowSlopePanel" hidden><summary><span class="card-title">Shared roof items</span><span class="card-note"></span></summary>
+          <div class="status-box" id="lowSlopePanel" style="display:none"></div></details>
         <!-- FRAME MB-01b R3a r1 (Owner MB-01 Q3, OD-R3-1C, build authorization 2026-11-28): every membrane pitch break the engine
              found that is billed, pending or held, the estimator's reinforcement width answers, and any answer that no longer
              applies. Filled from the engine's scope result (pitch_break_transitions) and this page's answers; hidden when
              there are none. -->
-        <div class="status-box" id="transitionReinforcementPanel" style="display:none"></div>
+        <details class="work-card" data-card="transitionReinforcementPanel" hidden><summary><span class="card-title">Pitch breaks</span><span class="card-note"></span></summary>
+          <div class="status-box" id="transitionReinforcementPanel" style="display:none"></div></details>
 
         <div class="compute-controls" id="computeControls">
           <div class="compute-controls-head">
@@ -1363,6 +1442,7 @@
         </div>
 
         <p class="note">Tap a valley to select both bordering facets, then use the facet chips to turn either side on or off. Totals and red zones come from the engine.</p>
+        <button class="primary" id="continueButtonEnd" type="button">Continue to page 3</button>
       </aside>
     </section>
   </main>
@@ -1534,12 +1614,13 @@
       applicationMethods: new Map(),
       edgeAssemblies: new Map(),
       edgeAssemblyDrafts: new Map(),
-      edgeFacetChecks: new Set(),
+      // FRAME IMPLAYER1: unapplied group choices, by matching set: how a covering is installed, and the metal work (page memory and the draft store only)
+      edgeMethodDrafts: new Map(),
+      edgeGroupDrafts: new Map(),
       // FRAME MB-01b Q4-EDGE r1a (F-Q4-STATE-01): each answered host's binding facts when its answer was confirmed (or first
       // seen) — replaced, in scope, covering; any change invalidates THAT host's Q4 answers at once (page state only)
       edgeHostFacts: new Map(),
       edgeClearedNote: '',
-      edgeMethodDraft: { existing: null, proposed: null, proposedTouched: false },
       lastEdgeScope: null,
       // FRAME MB-01b Q2-VALLEY r1: the estimator's CONFIRMED valley-assembly answers {runId -> readValleyAssemblyEntry shape};
       // drafts are page state only. Each answer is bound to BOTH host facets' facts (replaced, in scope, covering): a change
@@ -1553,8 +1634,8 @@
       // of facets or one facet's OVERRIDE); the editor draft and the facet selection are page state only. Each facet of an answer is
       // bound to its facts (replaced, in scope, covering): a change clears that facet before anything is computed or saved.
       layerStacks: new Map(),
-      layerStackDraft: null,
-      layerStackSelection: new Set(),
+      layerDrafts: new Map(),          // FRAME IMPLAYER1: {building id -> unsaved answers}, one for each building
+      lastReviewScope: null,           // FRAME IMPLAYER1: the scope of the last result shown, for the decision list
       layerStackHostFacts: new Map(),
       layerStackClearedNote: '',
       lastLayerScope: null,
@@ -1628,9 +1709,9 @@
       //   registeredSystems: [{system_id, label}] FROM THE ENGINE (registeredRoofSystems) — never a literal.
       //   excludedFacets: FRAME v106.2 — facets this claim DOES NOT SCOPE. A SEPARATE set, never a value in
       //     facetSystems, because an exclusion is not a roof system: declaring one requires a REGISTERED
-      //     system, and the user knows only what the facet is NOT (Joseph, 2026-11-02: "It doesn't matter
-      //     what that surface is. We just know it's not wood shake."). The engine REFUSES a facet that is in
-      //     both keys, so the two are kept mutually exclusive here, at both setters.
+
+
+
       predominantSystem: null,
       facetSystems: new Map(),
       excludedFacets: new Set(),
@@ -1842,6 +1923,7 @@
         return;
       }
       state.projectConfig = cfg;
+      if (cfg.job_objective) document.getElementById('pageHeading').textContent = plainId(cfg.job_objective);      // FRAME IMPLAYER1: named by the project's own workflow
       state.facetProfiles = new Map(Object.entries(cfg.materials.by_facet || {}).map(([k, v]) => [String(k), String(v)]));
       state.soffitDepthIn = (payload.soffitDepthIn == null || payload.soffitDepthIn === '') ? null : Number(payload.soffitDepthIn);
       state.shakeMeasurements = null;                         // never a profile source in a declared project
@@ -2186,6 +2268,7 @@
       const facetLayer = makeSvgEl('g', { id: 'facetLayer' });
       const penetrationLayer = makeSvgEl('g', { id: 'penetrationLayer' });
       const valleyLayer = makeSvgEl('g', { id: 'valleyLayer' });
+      const reviewLayer = makeSvgEl('g', { id: 'reviewLayer' });      // FRAME IMPLAYER1: the place a card is about, and the edges in scope
       const labelLayer = makeSvgEl('g', { id: 'labelLayer' });
 
       svg.appendChild(viewportLayer);
@@ -2193,6 +2276,7 @@
       viewportLayer.appendChild(affectedLayer);
       viewportLayer.appendChild(penetrationLayer);
       viewportLayer.appendChild(valleyLayer);
+      viewportLayer.appendChild(reviewLayer);
       viewportLayer.appendChild(labelLayer);
       applyViewportTransform();
 
@@ -2365,6 +2449,7 @@
       }
 
       drawAffectedZones(state.lastDiagramData);
+      drawReviewLayer();                                               // FRAME IMPLAYER1
       updatePenetrationMarkerColors();
       updateUserAppMarkerColors();
       if (state.activePenetrationPopupId) repositionPenetrationPopup();   // move, never rebuild
@@ -5663,7 +5748,7 @@
       { code: 'L', label: 'L — Large (60" × 24")',   xact: 'RFG FLCH>' },
     ];
 
-    // Joseph's rule, from the Xactimate footprints above.
+
     function suggestSizeFromArea(areaSF) {
       const a = Number(areaSF) || 0;
       if (a <= 4.0) return 'S';
@@ -5686,9 +5771,9 @@
     }
 
     // THE COMBINED FOOTPRINT — the whole physical chimney, not one slice of it. This is the point of
-    // grouping: a chimney split across two facets is BIGGER than either piece. On Yager, F69 alone
-    // reads 3.0 SF (Small) and F70 alone 8.0 SF (Average) — but linked they are 11.0 SF, and the real
-    // chimney is LARGE. Neither piece looks it on its own.
+
+
+
     function groupFootprintSF(markerId) {
       return groupMembers(markerId)
         .map((mid) => markerAreaSF(markerById(mid)))
@@ -6597,6 +6682,16 @@
             blockers.push(`${id} / host ${faceLabel(penetration.host_facet_id || '')}`);
           }
         }
+        // FRAME IMPLAYER1 (Owner Page 2 direction): what is left is shown together, by building and task, and the page goes to the first. The list
+        // reads the answers just rendered; each check below still stands on its own.
+        const _left = openDecisions().filter((d) => d.id !== 'compute');
+        if (_left.length) {
+          refreshReview();
+          setStatus('error', `${countWords(_left.length, 'decision')} left before page 3. First: ${[_left[0].building, _left[0].what].filter(Boolean).join(', ')}.`);
+          reviewUi.returnTo = null;
+          goToPlace(_left[0]);
+          return;
+        }
         const amberUserItems = state.userAppurtenances.filter((item) => !isUserAppComplete(item));
         if (amberUserItems.length) {
           setStatus('error', `Complete and confirm placement for user appurtenance(s) before continuing: ${amberUserItems.map((i) => i.designator).join(', ')}.`);
@@ -6659,9 +6754,9 @@
         if (_edgePending.length) {
           renderEdgeAssemblyPanel(state.lastEdgeScope);
           // FRAME MB-01b Q2-VALLEY r1 (QA-Q4-r1a-U1): each engine reason already ends with the panel instruction; it is said ONCE here
-          setStatus('error', 'The edge assembly needs your answer before continuing: '
-            + _edgePending.map((p) => String(p.reason || p.kind).replace(/\s*Use the “Edge assembly” panel\.\s*$/, '')
-              .replace(/\.\s*$/, '')).join('; ') + '. Use the "Edge assembly" panel.');
+          setStatus('error', 'The edges need your answer before continuing: '
+            + _edgePending.map((p) => String(p.reason || p.kind).replace(/\s*Use “Edges” on page 2\.\s*$/, '')
+              .replace(/\.\s*$/, '')).join('; ') + '. Use the "Edges" card.');
           return;
         }
         // FRAME MB-01b Q2-VALLEY r1 — A VALLEY RUN IS NEVER CARRIED FORWARD UNANSWERED OR STALE. Every valley-assembly answer the
@@ -6672,8 +6767,8 @@
         if (_valleyPending.length) {
           renderValleyAssemblyPanel(state.lastValleyScope);
           setStatus('error', 'The valley assembly needs your answer before continuing: '
-            + _valleyPending.map((p) => String(p.reason || p.kind).replace(/\s*Use the “(Valley|Edge) assembly” panel\.\s*$/, '')
-              .replace(/\.\s*$/, '')).join('; ') + '. Use the "Valley assembly" panel (application methods: the "Edge assembly" panel).');
+            + _valleyPending.map((p) => String(p.reason || p.kind).replace(/\s*Use (“Valley work” on page 2|“Edges” on page 2)\.\s*$/, '')
+              .replace(/\.\s*$/, '')).join('; ') + '. Use the "Valley work" card.');
           return;
         }
         // FRAME MB-01b Q5-LAYERS r1 — A REPLACED FACET IS NEVER CARRIED FORWARD WITHOUT ITS CONFIRMED LAYER STACK. Every layer-stack answer
@@ -6683,9 +6778,8 @@
           ? state.lastLayerScope.pending_confirmations : []).filter((p) => String(p.kind || '').startsWith('LAYER_STACK_'));
         if (_layerPending.length) {
           renderLayerStackPanel(state.lastLayerScope);
-          setStatus('error', 'The layer stack needs your answer before continuing: '
-            + _layerPending.map((p) => String(p.reason || p.kind).replace(/\s*Use the “Layer stack” panel[^.]*\.\s*$/, '')
-              .replace(/\.\s*$/, '')).join('; ') + '. Use the "Layer stack" panel.');
+          setStatus('error', 'Under the roof covering needs your answer before continuing: '
+            + _layerPending.map((p) => String(p.reason || p.kind).replace(/\.\s*$/, '')).join('; ') + '.');
           return;
         }
         const _patchOpen = patchClustersAwaitingConfirmation();
@@ -6843,9 +6937,9 @@
       return list.find((t) => String(t.edge_id) === String(edgeId)) || null;
     }
 
-    // ---- v91: WHAT IS AT THIS TRANSITION — one fact, five answers (Joseph 2026-10-17 / 2026-10-25) ----
-    // The values are the engine's own vocabulary (module2_scope_expansion.TRANSITION_METAL_VALUES); the
-    // engine re-validates every row (transition_events), so this page is not the enforcement point.
+
+
+
     const TRANSITION_METAL = ['EXPOSED', 'CONCEALED', 'NONE', 'MEMBRANE', 'UNKNOWN'];
     const TRANSITION_METAL_LABEL = {
       EXPOSED: 'Metal flashing — exposed',
@@ -8603,6 +8697,8 @@
     // one building, which does not; FRAME IMPFIX30: told apart by the engine's `cause`). Shown verbatim from the scope result; the page decides
     // nothing. Page 4 refuses to export while either list is non-empty (workbench_seam.scope_export_gate).
     function renderUnresolvedRoofSystemNotice(scope) {
+      state.lastReviewScope = scope || null;                         // FRAME IMPLAYER1: every place that shows or clears a result passes here
+      reviewChanged();
       const box = document.getElementById('unresolvedRoofSystemNotice');
       if (!box) return;
       const uo = (scope && Array.isArray(scope.unsupported_operations)) ? scope.unsupported_operations : [];
@@ -8612,15 +8708,15 @@
       box.style.display = 'block';
       box.setAttribute('data-count', String(uo.length + ho.length));
       const head = document.createElement('div');
-      head.textContent = 'Not computed — this claim cannot be exported until these are resolved:';
+      head.textContent = 'Not calculated. A report cannot be made until this work is changed or removed:';
       box.appendChild(head);
       const ul = document.createElement('ul');
       for (const u of uo) {
         const li = document.createElement('li');
         li.setAttribute('data-unsupported-facet', String(u.face_id || ''));
         li.setAttribute('data-unsupported-system', String(u.system_id || ''));
-        li.textContent = (u.kind === 'PACKAGE_REFUSED' ? 'Not supported by ' + (u.system_id || '') + ': ' : 'Spans two roof systems: ')
-          + (u.designator || u.face_id || '') + ' — ' + (u.event || '') + '. ' + String(u.reason || '');
+        li.textContent = (u.kind === 'PACKAGE_REFUSED' ? '' : 'Spans two roof systems. ') + (u.designator || u.face_id || '') + ': '
+          + String(u.reason || '').replace(/^FRAME: /, '');           // FRAME IMPLAYER1: the place and the reason; the engine's codes stay in the attributes
         ul.appendChild(li);
       }
       for (const h of ho) {
@@ -8630,7 +8726,7 @@
         li.setAttribute('data-held-cause', String(h.cause || ''));
         const edges = (Array.isArray(h.edge_ids) ? h.edge_ids : []).map(String);
         const unplaced = h.cause === 'NO_UNIQUE_BUILDING';                                          // FRAME IMPFIX30
-        li.textContent = (unplaced ? 'Held, the measurement does not place this on one building' : 'Held for an owner decision')
+        li.textContent = (unplaced ? 'Held, the measurement does not place this on one building' : 'This version has no rule for this work')
           + (edges.length ? ' (' + (edges.length === 1 ? 'edge ' : 'edges ') + edges.join(', ') + ')' : '') + ': '
           + String(h.reason || h.operation || '')
           + (unplaced ? ' Check the roof measurement, then correct it or change the selections that call for this work.' : '');
@@ -9110,12 +9206,37 @@
     const LAYER_ASSIGNMENT_KINDS = ['GROUP', 'OVERRIDE'];
     const LAYER_KINDS = ['ASSEMBLY', 'PLY', 'COVERING', 'BOARD'];
     const LAYER_BOARD_TYPES = ['ISO', 'COVER'];
-    const LAYER_STATUS_VALUES = ['KNOWN', 'UNKNOWN'];
+    const LAYER_STATUS_VALUES = ['KNOWN', 'UNKNOWN'];                       // each board type
+    // FRAME IMPLAYER2: the list of existing layers: all known, known in part (the listed layers are facts, the rest is not known), or not known. An
+    // entry saved before PARTIAL reads as before.
+    const LAYER_STACK_STATUS_VALUES = ['KNOWN', 'PARTIAL', 'UNKNOWN'];
+    // FRAME IMPLAYER2: areas are stored to four decimals. Entered work is never above the section's own stored figure, and there is no tolerance.
+    const layerStoredArea = (v) => Math.round(Number(v) * 10000) / 10000;
     const LAYER_DECK_VALUES = ['CONTINUOUS_WOOD', 'SPACED_WOOD', 'CONCRETE', 'STEEL', 'UNKNOWN'];
     const LAYER_SUITABILITY_VALUES = ['SUITABLE', 'UNSUITABLE', 'UNKNOWN'];
     const LAYER_MEMBRANE_OPERATIONS = ['REMOVE', 'RETAIN'];
     const LAYER_BOARD_OPERATIONS = ['RETAIN', 'REMOVE_ONLY', 'R_AND_R'];
     const LAYER_STACK_ENTRY_KEYS = ['kind', 'facets', 'stackStatus', 'layers', 'boardStatus', 'deck', 'substrateSuitable'];
+    // FRAME IMPLAYER1 (Owner UAT 2026-12-27): ONE optional key, `surfaceWork`: what the estimator chose for a surface marked UNSUITABLE. Absent = no
+    // choice is recorded (every entry saved before this reads so; it is asked, never turned into a remedy). { choice: 'DEFER', areas: [] } = decide
+    // after tear-off. Any other choice is the covering's own id with ONE entered area for every facet of the answer. The engine checks it again.
+    const LAYER_SURFACE_DEFER = 'DEFER';
+    function readLayerSurfaceWork(o, facets) {
+      const keys = (x) => Object.keys(x).sort().join(',');
+      if (!o || typeof o !== 'object' || Array.isArray(o) || keys(o) !== 'areas,choice' || !Array.isArray(o.areas)) return null;
+      if (typeof o.choice !== 'string' || !o.choice || o.choice !== o.choice.trim() || o.choice.length > 40) return null;
+      if (o.choice === LAYER_SURFACE_DEFER) return o.areas.length ? null : { choice: o.choice, areas: [] };
+      const extent = new Map(facets.map((f) => [f.faceId, f.areaSF]));
+      const areas = [];
+      for (const a of o.areas) {
+        if (!a || typeof a !== 'object' || Array.isArray(a) || keys(a) !== 'areaSF,faceId' || !extent.has(a.faceId)
+            || areas.some((x) => x.faceId === a.faceId)) return null;
+        if (typeof a.areaSF !== 'number' || !Number.isFinite(a.areaSF) || !(a.areaSF > 0) || a.areaSF !== layerStoredArea(a.areaSF)
+            || a.areaSF > layerStoredArea(extent.get(a.faceId))) return null;                  // the engine checks it again, against the roof as it is now
+        areas.push({ faceId: a.faceId, areaSF: a.areaSF });
+      }
+      return areas.length === extent.size ? { choice: o.choice, areas } : null;
+    }
     // each facet also carries its application methods AS RECORDED WHEN THE STACK WAS CONFIRMED (existingMethod / proposedMethod; both
     // null = no method was recorded then) — Director DIR-Q5-B-03 / BLD-Q5-B-14: the engine holds a facet whose methods now differ
     const LAYER_STACK_FACET_KEYS = ['faceId', 'structureId', 'areaSF', 'existingMethod', 'proposedMethod'];
@@ -9140,7 +9261,8 @@
     }
     function readLayerStackEntry(o) {
       const keys = (x) => Object.keys(x).sort().join(',');
-      if (!o || typeof o !== 'object' || Array.isArray(o) || keys(o) !== LAYER_STACK_ENTRY_KEYS.slice().sort().join(',')) return null;
+      const recorded = LAYER_STACK_ENTRY_KEYS.concat(o && typeof o === 'object' && 'surfaceWork' in o ? ['surfaceWork'] : []);
+      if (!o || typeof o !== 'object' || Array.isArray(o) || keys(o) !== recorded.sort().join(',')) return null;
       if (!LAYER_ASSIGNMENT_KINDS.includes(o.kind) || !Array.isArray(o.facets) || !o.facets.length) return null;
       if (o.kind === 'OVERRIDE' && o.facets.length !== 1) return null;
       const facets = [];
@@ -9157,18 +9279,23 @@
         facets.push({ faceId: f.faceId, structureId: f.structureId, areaSF: f.areaSF, existingMethod: f.existingMethod,
           proposedMethod: f.proposedMethod });
       }
-      if (!LAYER_STATUS_VALUES.includes(o.stackStatus) || !Array.isArray(o.layers)) return null;
+      if (!LAYER_STACK_STATUS_VALUES.includes(o.stackStatus) || !Array.isArray(o.layers)) return null;
       const seenL = new Set();
       const layers = o.layers.map((l) => readLayerEntry(l, seenL));
       if (layers.some((l) => l === null)) return null;
-      if (o.stackStatus === 'UNKNOWN' ? layers.length !== 0 : !layers.some((l) => l.kind !== 'BOARD')) return null;
+      if (o.stackStatus === 'UNKNOWN' ? layers.length !== 0 : o.stackStatus === 'PARTIAL' ? !layers.length : !layers.some((l) => l.kind !== 'BOARD')) return null;
       const bs = o.boardStatus;
       if (!bs || typeof bs !== 'object' || Array.isArray(bs) || keys(bs) !== LAYER_BOARD_TYPES.slice().sort().join(',')
           || !LAYER_BOARD_TYPES.every((t) => LAYER_STATUS_VALUES.includes(bs[t]))) return null;
-      if (layers.some((l) => l.kind === 'BOARD' && bs[l.boardType] !== 'KNOWN')) return null;
+      if (o.stackStatus !== 'PARTIAL' && layers.some((l) => l.kind === 'BOARD' && bs[l.boardType] !== 'KNOWN')) return null;      // in part: others may be there
       if (!LAYER_DECK_VALUES.includes(o.deck) || !LAYER_SUITABILITY_VALUES.includes(o.substrateSuitable)) return null;
-      return { kind: o.kind, facets, stackStatus: o.stackStatus, layers, boardStatus: { ISO: bs.ISO, COVER: bs.COVER },
+      const out = { kind: o.kind, facets, stackStatus: o.stackStatus, layers, boardStatus: { ISO: bs.ISO, COVER: bs.COVER },
         deck: o.deck, substrateSuitable: o.substrateSuitable };
+      if ('surfaceWork' in o) {
+        out.surfaceWork = o.substrateSuitable === 'UNSUITABLE' ? readLayerSurfaceWork(o.surfaceWork, facets) : null;
+        if (!out.surfaceWork) return null;
+      }
+      return out;
     }
     function layerStackRowsFromWorkbench(entries) {
       const rows = [];
@@ -9182,7 +9309,10 @@
           layers: r.layers.map((l) => ({ layer_id: l.layerId, kind: l.kind, board_type: l.boardType, material: l.material,
             thickness_in: l.thicknessIn, operation: l.operation, suitable: l.suitable, like_kind: l.likeKind })),
           board_status: { ISO: r.boardStatus.ISO, COVER: r.boardStatus.COVER }, deck: r.deck,
-          substrate_suitable: r.substrateSuitable, confirmed: true });
+          substrate_suitable: r.substrateSuitable,
+          ...(r.surfaceWork ? { surface_work: { choice: r.surfaceWork.choice,
+            areas: r.surfaceWork.areas.map((a) => ({ face_id: a.faceId, area_SF: a.areaSF })) } } : {}),
+          confirmed: true });
       }
       return rows;
     }
@@ -9663,7 +9793,7 @@
     function closeFieldRepairPopup() {
       state.activeFieldRepairId = null;
       const popup = document.getElementById('fieldRepairPopup');
-      if (popup) { popup.className = 'penetration-popup field-repair-popup'; popup.innerHTML = ''; }
+      if (popup) { popup.className = 'penetration-popup field-repair-popup'; popup.innerHTML = ''; popup.removeAttribute('data-local-transition-id'); }
     }
     function editFieldRepair(id, patch, keepConfirmed) {
       const r = state.fieldRepairs.get(id);
@@ -10284,16 +10414,26 @@
     // FRAME MB-01b Q4-EDGE r1 — THE EDGE-ASSEMBLY PANEL (Owner field ruling MB-01 Q4 / Q5). The facets and runs are the ENGINE's
     // (scope.application_methods / scope.edge_assemblies): this page holds no edge rule, only the estimator's CONFIRMED answers.
     // A method chosen for several checked facets at once is written as one answer per facet (one effective assignment per host;
-    // confirming one facet alone is its override). A run's choices are a draft until confirmed; the suggested method is the
+    // confirming one facet alone changes only that one). A run's choices are a draft until confirmed; the suggested method is the
     // engine's, never saved unconfirmed. Every outstanding answer refuses Continue by name; a held run is named and page 4 exports
     // nothing while it stands.
-    const EDGE_APP_LABEL = { TORCH: 'Torch-down', COLD_ADHESIVE: 'Cold-applied', HOT_MOPPED: 'Hot-mopped',
-      SELF_ADHERING: 'Self-adhered', UNKNOWN: 'Unknown' };
-    const EDGE_METHOD_LABEL = { METHOD_1: 'Method 1 — metal sandwiched in the plies + mastic',
-      METHOD_2: 'Method 2 — adds a cap-sheet stripping ply over the flange + mastic' };
-    const EDGE_METAL_LABEL = { DRIP_EDGE: 'Drip edge', GUTTER_APRON: 'Gutter apron' };
-    const EDGE_OP_LABEL = { R_AND_R: 'Replace the existing metal', INSTALL_ONLY: 'None exists — install only' };
-    function edgeAppLabel(v) { return EDGE_APP_LABEL[v] || String(v); }
+    // FRAME IMPLAYER1: every word for these choices is the covering's own, sent by the engine with each facet and edge (options). An id with no words is
+    // shown in plain letters. The page keeps no list of methods, metals or installations.
+    function plainId(v) { const t = String(v === null || v === undefined ? '' : v).replace(/_/g, ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); }
+    function edgeOptionLists() {
+      const sc = state.lastEdgeScope || {};
+      return (Array.isArray(sc.edge_assemblies) ? sc.edge_assemblies : []).concat(Array.isArray(sc.application_methods) ? sc.application_methods : [])
+        .map((x) => x && x.options).filter(Boolean);
+    }
+    function edgeOption(list, id, e) {
+      const from = (e && e.options ? [e.options] : []).concat(edgeOptionLists());
+      for (const o of from) { const hit = (o[list] || []).find((x) => String(x.id) === String(id)); if (hit) return hit; }
+      return { id, label: plainId(id) };
+    }
+    function edgeAppLabel(v) {
+      for (const o of edgeOptionLists()) if (o.installations && o.installations[v]) return String(o.installations[v]);
+      return plainId(v);
+    }
     function applicationMethodRowsForEngine() { return applicationMethodRowsFromWorkbench(state.applicationMethods.entries()); }
     function edgeAssemblyRowsForEngine() { return edgeAssemblyRowsFromWorkbench(state.edgeAssemblies.entries()); }
     function confirmApplicationMethods(fids, existing, proposed) {
@@ -10317,11 +10457,11 @@
         // The answer is compared with the methods it RECORDED at confirmation (the same binding the engine checks), so an answer
         // confirmed before any method was recorded is cleared too when the facet's first method is confirmed.
         const bound = layerStackMethodBindings(f);
-        if (bound.some((b) => b.existing !== e.existing || b.proposed !== e.proposed) && removeFacetFromLayerStacks(f)) {
-          state.layerStackClearedNote = `The confirmed layer-stack answer for ${faceLabel(String(f))} was cleared because that `
-            + (bound.some((b) => b.existing === null)
-              ? 'facet’s application method was confirmed after it; confirm it again on the current method.'
-              : 'facet’s application method changed; confirm it again on the current method.');
+        if (bound.some((b) => b.existing !== e.existing || b.proposed !== e.proposed)) {
+          carryLayerAnswer(f);                       // FRAME IMPLAYER1: kept as an unsaved draft; nothing has to be typed again
+          if (removeFacetFromLayerStacks(f)) {
+            state.layerStackClearedNote = 'How the covering is installed was answered or changed, so check what you entered here and save it again.';
+          }
         }
         state.applicationMethods.set(String(f), e);
         state.edgeHostFacts.set(String(f), edgeHostFactsNow(f));   // FRAME MB-01b Q4-EDGE r1a: bound to the facts it was confirmed on
@@ -10337,22 +10477,27 @@
         if (r && String(r.hostFacetId) === String(fid)) { state.edgeAssemblies.delete(lid); state.edgeAssemblyDrafts.delete(lid); }
       }
       clearValleyAnswersForHost(fid);                // FRAME MB-01b Q2-VALLEY r1
+      carryLayerAnswer(fid);
       if (removeFacetFromLayerStacks(fid)) {         // FRAME MB-01b Q5-LAYERS r1 (DIR-Q5-B-03): its layer stack was confirmed on it
-        state.layerStackClearedNote = `The confirmed layer-stack answer for ${faceLabel(String(fid))} was cleared because that `
-          + 'facet’s application method was removed; confirm it again once the method is confirmed.';
+        state.layerStackClearedNote = 'How the covering is installed was cleared, so check what you entered here and save it again.';
       }
       savePage2RestoreSnapshot();
       handleSelectionChanged();
     }
     function confirmEdgeAssembly(e, draft) {
       if (state.busy) return;
-      const entry = readEdgeAssemblyEntry({ hostFacetId: String(e.host_face_id), structureId: String(e.structure_id || ''),
-        edgeType: String(e.edge_type), runLF: Math.round(Number(e.run_LF) * 100) / 100, proposedMethod: String(e.proposed_method || ''),
-        method: draft.method, metal: draft.metal, metalOperation: draft.metalOperation,
-        stripWidthIn: draft.method === 'METHOD_2' ? draft.stripWidthIn : null });
+      const wait = resultProblem();                                  // FRAME IMPLAYER2: never on a result that is on its way out
+      if (wait) { setStatus('error', wait); return; }
+      const now = ((state.lastEdgeScope || {}).edge_assemblies || []).find((x) => x && String(x.run_id) === String(e.run_id));
+      if (!now || !state.edgeAssemblies.has(String(e.run_id)) || !draft.seen || draft.seen !== edgeFacts(now)) {
+        state.edgeAssemblyDrafts.set(String(e.run_id), { ...draft, seen: now ? edgeFacts(now) : '' });
+        setStatus('error', `${edgeRunWords(e)} changed after you opened it, so nothing was saved. Check the choices, then save again.`);
+        return;
+      }
+      e = now;
+      const entry = edgeEntryFor(e, draft);                          // FRAME IMPLAYER1: the same check as the grouped answer
       if (!entry) {
-        setStatus('error', `Edge run ${e.run_id}: choose the method, the metal, whether existing metal is replaced or none exists`
-          + (draft.method === 'METHOD_2' ? ', and the 6 in or 8 in stripping ply' : '') + ' before confirming.');
+        setStatus('error', `${edgeRunWords(e)}: choose ${andWords(edgeMissingWords(e, draft))} first. Nothing was changed.`);
         return;
       }
       state.edgeAssemblies.set(String(e.run_id), entry);
@@ -10381,10 +10526,202 @@
       sel.addEventListener('change', () => onChange(sel.value === '' ? null : sel.value));
       return sel;
     }
+    // FRAME IMPLAYER1 (Owner Page 2 direction): matching edges are answered together. Edges match when they are in one building, on one covering, on
+    // facets with the same confirmed way of installing it, and have no answer yet. The choice is still written as one checked answer for each edge,
+    // bound to its own facet, building, type, length and method; the engine still checks each for fit, corners and lengths.
+    function edgeRunName(e) { return `${plainId(e.edge_type)} on ${e.designator || e.host_face_id}`; }
+    function edgeRunWords(e) {
+      return `${edgeRunName(e)}${e.run_LF === null || e.run_LF === undefined ? '' : `, ${Number(e.run_LF).toFixed(2)} LF`} (${e.run_id})`;
+    }
+    function groupBy(list, keyOf) {
+      const m = new Map();
+      for (const x of list) { const k = keyOf(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); }
+      return Array.from(m.entries());
+    }
+    function edgeFacetGroups() {
+      const all = ((state.lastEdgeScope || {}).application_methods || []).filter((f) => f && f.status === 'PENDING' && !state.applicationMethods.has(String(f.face_id))
+        && state.replacedFacets.has(String(f.face_id)) && !isFacetExcluded(String(f.face_id)));
+      return groupBy(all, (f) => [f.structure_id || '', f.system_id || '', facetCovering(String(f.face_id)) || '', (f.choices || []).join(',')].join('|'))
+        .map(([key, facets]) => ({ key, sid: String(facets[0].structure_id || ''), facets }));
+    }
+    function edgeRunGroups() {
+      const all = ((state.lastEdgeScope || {}).edge_assemblies || []).filter((e) => e && e.status === 'PENDING' && e.proposed_method && !state.edgeAssemblies.has(String(e.run_id))
+        && state.replacedFacets.has(String(e.host_face_id)) && !isFacetExcluded(String(e.host_face_id))
+        && state.applicationMethods.has(String(e.host_face_id)) && state.applicationMethods.get(String(e.host_face_id)).proposed === e.proposed_method);
+      return groupBy(all, (e) => [e.structure_id || '', e.system_id || '', e.proposed_method].join('|'))
+        .map(([key, runs]) => ({ key, sid: String(runs[0].structure_id || ''), runs }));
+    }
+    // How page 1 says the covering on this facet is installed now. FRAME IMPLAYER2: read only from the setting the covering's own package names for it
+    // (options.installed_setting), and only on facets page 1 or an exception maps to that covering. sure: that page 1 answer is about this building alone;
+    // the same answer standing for several buildings is shown, never filled in. A suggestion for what is there NOW either way: nothing is recorded until
+    // the person applies it, and it says nothing about the new covering.
+    function declaredInstallation(f) {
+      if (!isProjectMode()) return null;
+      const name = f.options && f.options.installed_setting;
+      const pid = facetCovering(String(f.face_id));
+      const prof = pid ? ((state.projectConfig.materials || {}).profiles || {})[pid] : null;
+      const value = name && prof && prof.settings ? prof.settings[name] : null;
+      if (value === null || value === undefined || !(f.choices || []).map(String).includes(String(value))) return null;
+      const where = new Set((state.roofData.facets || []).filter((x) => facetCovering(String(x.facet_id)) === pid).map((x) => String(x.structure_id || '')));
+      return { value: String(value), sure: where.size === 1 };
+    }
+    function groupDeclared(g) {                                                  // one suggestion for the group only when every facet in it says the same
+      const all = g.facets.map(declaredInstallation);
+      return all[0] && all.every((x) => x && x.value === all[0].value) ? { value: all[0].value, sure: all.every((x) => x.sure) } : null;
+    }
+    // FRAME IMPLAYER2: the facts a choice is made on. A draft remembers them for every member it was shown with, so a member that arrives, leaves or changes
+    // is noticed: it is taken out of the selection, said, and the person looks again before anything can be saved.
+    function edgeFacts(e) {
+      return JSON.stringify([e.host_face_id, e.structure_id || '', e.edge_type, Math.round(Number(e.run_LF) * 100) / 100, e.system_id || '', e.proposed_method || '',
+        edgeHostFactsNow(e.host_face_id)]);
+    }
+    function installFacts(f) {
+      return JSON.stringify([f.structure_id || '', f.system_id || '', edgeHostFactsNow(f.face_id), (f.choices || []).join(','), (declaredInstallation(f) || {}).value || '']);
+    }
+    function layerFacts(e) {
+      const m = state.applicationMethods.get(String(e.face_id)) || {};
+      return JSON.stringify([e.structure_id || '', e.system_id || '', e.area_limit_SF, edgeHostFactsNow(e.face_id), m.existing || '', m.proposed || '']);
+    }
+    function bindDraft(d, members, started, one, nameOf) {                       // members: [[id, facts]] as they are now
+      const now = Object.fromEntries(members);
+      const seen = d.seen && typeof d.seen === 'object' ? d.seen : null;
+      for (const id of Array.from(d.skip)) if (!(id in now)) d.skip.delete(id);
+      if (!seen || !started) { d.seen = now; d.changed = ''; return; }
+      const added = Object.keys(now).filter((id) => !(id in seen)), altered = Object.keys(now).filter((id) => id in seen && seen[id] !== now[id]);
+      const gone = Object.keys(seen).filter((id) => !(id in now));
+      if (!added.length && !altered.length && !gone.length) return;
+      for (const id of added.concat(altered)) d.skip.add(id);
+      d.seen = now;
+      d.changed = [added.length ? `${andWords(added.map(nameOf))} ${added.length === 1 ? 'is' : 'are'} new here and not selected.` : '',
+        altered.length ? `${andWords(altered.map(nameOf))} changed and ${altered.length === 1 ? 'is' : 'are'} no longer selected.` : '',
+        gone.length ? `${countWords(gone.length, one)} no longer ${gone.length === 1 ? 'belongs' : 'belong'} here.` : ''].filter(Boolean).join(' ');
+    }
+    function changedNotice(d, redraw) {
+      const box = document.createElement('div'); box.className = 'edge-reason error'; box.setAttribute('data-draft-changed', '1');
+      box.append(document.createTextNode(`This changed after you started. ${d.changed} Check the selection. `),
+        actionButton('I checked it', 'draft-checked', () => { d.changed = ''; redraw(); }));
+      return box;
+    }
+    // '' when the figures on the page are for the selection as it is now
+    function resultProblem() {
+      if (engineWork.pending) return 'The roof is still being updated. Press it again in a moment. Your choices are kept.';
+      return state.computeMode === 'manual' && state.selectionChangedSinceLastCompute ? 'Press Compute first, so this goes on the roof as it is now. Your choices are kept.' : '';
+    }
+    function edgeMethodDraftFor(g) {
+      if (!state.edgeMethodDrafts.has(g.key)) {
+        const said = groupDeclared(g);
+        state.edgeMethodDrafts.set(g.key, { existing: said && said.sure ? said.value : null, proposed: null, started: false, skip: new Set(), seen: null, changed: '' });
+      }
+      const d = state.edgeMethodDrafts.get(g.key);
+      bindDraft(d, g.facets.map((f) => [String(f.face_id), installFacts(f)]), d.started, 'section', (id) => faceLabel(id));
+      return d;
+    }
+    function edgeGroupDraftFor(g) {
+      if (!state.edgeGroupDrafts.has(g.key)) {                                   // nothing is chosen for the person: the package's usual detail is only marked as a suggestion
+        state.edgeGroupDrafts.set(g.key, { method: null, metal: null, metalOperation: null, stripWidthIn: null, started: false, skip: new Set(), seen: null, changed: '' });
+      }
+      const d = state.edgeGroupDrafts.get(g.key);
+      const by = new Map(g.runs.map((e) => [String(e.run_id), e]));
+      bindDraft(d, g.runs.map((e) => [String(e.run_id), edgeFacts(e)]), d.started, 'edge', (id) => edgeRunName(by.get(id)) + ` (${id})`);
+      return d;
+    }
+    function edgeEntryFor(e, d) {
+      const method = edgeOption('methods', d.method, e);
+      return readEdgeAssemblyEntry({ hostFacetId: String(e.host_face_id), structureId: String(e.structure_id || ''),
+        edgeType: String(e.edge_type), runLF: Math.round(Number(e.run_LF) * 100) / 100, proposedMethod: String(e.proposed_method || ''),
+        method: d.method, metal: d.metal, metalOperation: d.metalOperation,
+        stripWidthIn: (method.strip_widths_in || []).length ? d.stripWidthIn : null });
+    }
+    function edgeWords(list, id, e, fallback) {                                  // the covering's own question or missing-answer words
+      const o = [e && e.options].concat(edgeOptionLists()).find((x) => x && x[list] && x[list][id]);
+      return o ? String(o[list][id]) : fallback;
+    }
+    function edgeMissingWords(e, d) {
+      const strip = (edgeOption('methods', d.method, e).strip_widths_in || []).length;
+      return [d.metalOperation ? '' : edgeWords('missing', 'operations', e, 'the work'), d.metal ? '' : edgeWords('missing', 'metals', e, 'the item'),
+        d.method ? '' : edgeWords('missing', 'methods', e, 'how it goes in'), strip && !d.stripWidthIn ? edgeWords('missing', 'strip', e, 'the width') : ''].filter(Boolean);
+    }
+    function edgeWorkWords(e, d) {                                              // the operation and the item in the covering's words, or '' until both are chosen
+      if (!d.metalOperation || !d.metal) return '';
+      const op = edgeOption('operations', d.metalOperation, e), metal = edgeOption('metals', d.metal, e);
+      return `${op.phrase || op.label} ${String(metal.label).toLowerCase()}`;
+    }
+    function edgeChoices(key, e, d, redraw) {
+      const o = e.options || {};
+      const usual = (o.methods || []).map((m) => (m.id === e.suggested_method ? { ...m, tag: `usual with ${edgeAppLabel(e.proposed_method).toLowerCase()}, a suggestion` } : m));
+      const out = [
+        choiceGroup(key, edgeWords('questions', 'operations', e, 'What work is wanted here?'), o.operations || [], d.metalOperation, (v) => { d.metalOperation = v; redraw(); }, 'metalOperation'),
+        choiceGroup(key, edgeWords('questions', 'metals', e, 'Which item?'), o.metals || [], d.metal, (v) => { d.metal = v; redraw(); }, 'metal'),
+        choiceGroup(key, edgeWords('questions', 'methods', e, 'How does it go in?'), usual, d.method,
+          (v) => { d.method = v; if (!(edgeOption('methods', v, e).strip_widths_in || []).length) d.stripWidthIn = null; redraw(); }, 'method'),
+      ];
+      const widths = edgeOption('methods', d.method, e).strip_widths_in || [];
+      if (widths.length) out.push(choiceGroup(key, edgeWords('questions', 'strip', e, 'How wide?'), widths.map((w) => ({ id: w, label: `${w} in` })), d.stripWidthIn, (v) => { d.stripWidthIn = Number(v); redraw(); }, 'stripWidthIn'));
+      return out;
+    }
+    // FRAME IMPLAYER2: exactly what the person had in front of them: the chosen members with their facts, and the choices. Taken when the button is drawn
+    // and again when it is pressed; if the two differ, nothing is saved.
+    function reviewedEdges(g, d) {
+      return JSON.stringify([g.runs.filter((e) => !d.skip.has(String(e.run_id))).map((e) => [String(e.run_id), edgeFacts(e)]), d.metalOperation, d.metal, d.method, d.stripWidthIn]);
+    }
+    function reviewedSections(g, d) {
+      return JSON.stringify([g.facets.filter((f) => !d.skip.has(String(f.face_id))).map((f) => [String(f.face_id), installFacts(f)]), d.existing, d.proposed]);
+    }
+    const CHANGED_SINCE_REVIEW = 'Something changed since you made these choices, so nothing was saved. They are kept. Check the selection and press it again.';
+    // One press: every chosen edge is checked again as it stands now, all of them pass or nothing is saved, then one save and one recompute.
+    function applyEdgeGroup(key, reviewed) {
+      if (state.busy) return;
+      const wait = resultProblem();
+      if (wait) { setStatus('error', wait); return; }
+      const g = edgeRunGroups().find((x) => x.key === key);
+      const d = g ? edgeGroupDraftFor(g) : null;
+      if (!g || d.changed || reviewedEdges(g, d) !== reviewed) { renderEdgeAssemblyPanel(); setStatus('error', CHANGED_SINCE_REVIEW); return; }
+      const picked = g.runs.filter((e) => !d.skip.has(String(e.run_id)));
+      if (!picked.length) { setStatus('error', 'Select at least one edge.'); return; }
+      const entries = picked.map((e) => [e, edgeEntryFor(e, d)]);
+      if (entries.some(([, x]) => !x)) {
+        const missing = edgeMissingWords(picked[0], d);
+        setStatus('error', missing.length ? `Choose ${andWords(missing)} first. Nothing was saved.` : 'These choices do not fit every selected edge, so nothing was saved.');
+        return;
+      }
+      for (const [e, entry] of entries) {
+        state.edgeAssemblies.set(String(e.run_id), entry);
+        state.edgeAssemblyDrafts.delete(String(e.run_id));
+        if (!state.edgeHostFacts.has(String(e.host_face_id))) state.edgeHostFacts.set(String(e.host_face_id), edgeHostFactsNow(e.host_face_id));
+      }
+      state.edgeGroupDrafts.delete(key);
+      state.edgeClearedNote = '';
+      savePage2RestoreSnapshot();
+      handleSelectionChanged();
+      renderEdgeAssemblyPanel();
+    }
+    function applyEdgeMethodGroup(key, reviewed) {
+      if (state.busy) return;
+      const wait = resultProblem();
+      if (wait) { setStatus('error', wait); return; }
+      const g = edgeFacetGroups().find((x) => x.key === key);
+      const d = g ? edgeMethodDraftFor(g) : null;
+      if (!g || d.changed || reviewedSections(g, d) !== reviewed) { renderEdgeAssemblyPanel(); setStatus('error', CHANGED_SINCE_REVIEW); return; }
+      const fids = g.facets.map((f) => String(f.face_id)).filter((f) => !d.skip.has(f));
+      if (!fids.length || !readApplicationMethodEntry({ existing: d.existing, proposed: d.proposed })) {
+        setStatus('error', 'Say how the covering is installed now, how the new one will be, and which sections it is for. Nothing was saved.'); return;
+      }
+      confirmApplicationMethods(fids, d.existing, d.proposed);
+      state.edgeMethodDrafts.delete(key);
+      renderEdgeAssemblyPanel();
+    }
+    function edgeSummaryWords() {
+      const groups = groupBy(Array.from(state.edgeAssemblies.entries()), ([, r]) => [r.structureId, r.metalOperation, r.metal].join('|'));
+      const several = severalMeasuredBuildings();
+      return groups.map(([, rows]) => `${several ? buildingWords(rows[0][1].structureId) + ': ' : ''}${edgeWorkWords(null, rows[0][1])}, ${countWords(rows.length, 'edge')}`).join('; ');
+    }
     function renderEdgeAssemblyPanel(scope) {
       if (scope !== undefined) state.lastEdgeScope = scope || null;
       const box = document.getElementById('edgeAssemblyPanel');
       if (!box) return;
+      keepPlace(() => drawEdgePanel(box));
+    }
+    function drawEdgePanel(box) {
       const sc = state.lastEdgeScope || {};
       const facets = Array.isArray(sc.application_methods) ? sc.application_methods : [];
       const runs = Array.isArray(sc.edge_assemblies) ? sc.edge_assemblies : [];
@@ -10392,154 +10729,136 @@
       const seenR = new Set(runs.map((r) => String(r.run_id)));
       const orphanF = Array.from(state.applicationMethods.keys()).filter((k) => !seenF.has(k)).sort(naturalCompare);
       const orphanR = Array.from(state.edgeAssemblies.keys()).filter((k) => !seenR.has(k)).sort(naturalCompare);
+      const redraw = () => renderEdgeAssemblyPanel();
+      const el = (cls, text) => { const x = document.createElement('div'); x.className = cls; if (text) x.textContent = text; return x; };
       box.innerHTML = '';
       const n = facets.length + runs.length + orphanF.length + orphanR.length;
       if (!n) { box.style.display = 'none'; box.removeAttribute('data-count'); return; }
       box.style.display = 'block';
       box.setAttribute('data-count', String(n));
-      const head = document.createElement('div');
-      head.innerHTML = '<strong>Edge assembly</strong> — each eave and rake of a replaced modified-bitumen facet takes one confirmed '
-        + 'edge assembly: one metal (drip edge or gutter apron), roofing mastic along the run, and for Method 2 a 6 in or 8 in '
-        + 'cap-sheet stripping ply. Confirm each facet’s existing and proposed application method first (several facets at once, '
-        + 'or one alone to override). Nothing is assumed for an unanswered facet or run.';
-      box.appendChild(head);
       if (state.edgeClearedNote) {                  // FRAME MB-01b Q4-EDGE r1a: what was invalidated, and why
-        const note = document.createElement('div'); note.className = 'edge-reason error'; note.setAttribute('data-edge-cleared', '1');
-        note.textContent = state.edgeClearedNote; box.appendChild(note);
+        const note = el('edge-reason error', state.edgeClearedNote); note.setAttribute('data-edge-cleared', '1'); box.appendChild(note);
       }
-      // ---- the facets: grouped application-method assignment
-      if (facets.length) {
-        const grp = document.createElement('div');
-        grp.className = 'edge-method-group';
-        grp.setAttribute('data-edge-group', '1');
-        const checks = [];
-        for (const f of facets) {
-          const fid = String(f.face_id);
-          const row = document.createElement('div');
-          row.className = 'edge-facet-row';
-          row.setAttribute('data-edge-facet-id', fid);
-          row.setAttribute('data-edge-facet-status', String(f.status));
-          const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('data-edge-facet-check', fid);
-          cb.checked = state.edgeFacetChecks.has(fid);
-          cb.addEventListener('change', () => { if (cb.checked) state.edgeFacetChecks.add(fid); else state.edgeFacetChecks.delete(fid); });
-          checks.push([fid, cb]);
-          row.appendChild(cb);
-          const cur = state.applicationMethods.get(fid);
-          const txt = ` Facet ${escapeHtml(String(f.designator || fid))} (${escapeHtml(fid)})`
-            + (cur ? ` — existing ${edgeAppLabel(cur.existing)}, proposed ${edgeAppLabel(cur.proposed)} (confirmed)`
-              : (f.status === 'STALE' ? ' — saved answer no longer applies' : ' — not confirmed'))
-            + (Array.isArray(f.runs) && f.runs.length ? `; runs ${f.runs.join(', ')}` : '');
-          row.appendChild(document.createTextNode(txt));
-          for (const why of (f.reasons || [])) {
-            const d = document.createElement('div'); d.className = 'edge-reason error'; d.textContent = String(why); row.appendChild(d);
-          }
-          if (cur) {
-            const b = document.createElement('button'); b.type = 'button'; b.className = 'btn';
-            b.setAttribute('data-action', 'edge-method-remove'); b.textContent = 'Remove';
-            b.addEventListener('click', () => removeApplicationMethod(fid));
-            row.appendChild(b);
-          }
-          grp.appendChild(row);
-        }
-        const choices = Array.from(new Set(facets.flatMap((f) => (Array.isArray(f.choices) ? f.choices : []).map(String))));
-        const ctl = document.createElement('div'); ctl.className = 'edge-method-controls';
-        const draft = state.edgeMethodDraft;
-        ctl.appendChild(document.createTextNode('Existing method: '));
-        ctl.appendChild(edgeSelect('existing', choices.concat(['UNKNOWN']).map((c) => [c, edgeAppLabel(c)]), draft.existing,
-          (v) => { draft.existing = v; if (v && v !== 'UNKNOWN' && !draft.proposedTouched) { draft.proposed = v; } renderEdgeAssemblyPanel(); }));
-        ctl.appendChild(document.createTextNode(' Proposed method: '));
-        ctl.appendChild(edgeSelect('proposed', choices.map((c) => [c, edgeAppLabel(c)]), draft.proposed,
-          (v) => { draft.proposed = v; draft.proposedTouched = true; }));
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn';
-        b.setAttribute('data-action', 'edge-method-confirm'); b.textContent = 'Confirm for the checked facets';
-        b.addEventListener('click', () => confirmApplicationMethods(checks.filter(([, c]) => c.checked).map(([f]) => f),
-          draft.existing, draft.proposed));
-        ctl.appendChild(b);
-        const hint = document.createElement('div'); hint.className = 'edge-hint';
-        hint.textContent = 'The proposed method is prefilled from a known existing method only as a suggestion; it is saved only when you confirm.';
-        ctl.appendChild(hint);
-        grp.appendChild(ctl);
+      // ---- 1. how the covering is installed: one answer for the sections of one building that match
+      for (const g of edgeFacetGroups()) {
+        const d = edgeMethodDraftFor(g);
+        const act = () => { d.started = true; redraw(); };
+        const fids = g.facets.map((f) => String(f.face_id));
+        const grp = markPlace(el('edge-method-group review-block'), fids.filter((f) => !d.skip.has(f)), []);
+        grp.setAttribute('data-edge-group', g.key);
+        const h = document.createElement('h3'); h.textContent = `${buildingWords(g.sid)} · ${g.facets.map((f) => sectionWithArea(f.face_id)).join(', ')}`; grp.appendChild(h);
+        if (d.changed) grp.appendChild(changedNotice(d, redraw));
+        const said = groupDeclared(g);
+        const choices = (g.facets[0].choices || []).map((c) => ({ id: String(c), label: edgeAppLabel(c) }));
+        const tagged = (id, tag) => choices.map((c) => (c.id === id ? { ...c, tag } : c));
+        grp.appendChild(choiceGroup('m:' + g.key, edgeWords('questions', 'existing', g.facets[0], 'How is it installed now?'),
+          tagged(said ? said.value : '', said && said.sure ? 'from page 1, a suggestion' : 'page 1, for more than one building').concat([{ id: 'UNKNOWN', label: edgeAppLabel('UNKNOWN') }]), d.existing,
+          (v) => { d.existing = v; act(); }, 'existing', said && !said.sure ? 'Page 1 gives one answer for more than one building. Choose it here only if it is true for this one.' : ''));
+        const same = d.existing && d.existing !== 'UNKNOWN' ? d.existing : '';                 // follows the answer above; no suggestion while that is unknown
+        grp.appendChild(choiceGroup('m:' + g.key, edgeWords('questions', 'proposed', g.facets[0], 'How will the new one be installed?'), tagged(same, 'same as now, a suggestion'), d.proposed,
+          (v) => { d.proposed = v; act(); }, 'proposed', d.proposed ? '' : 'Choose this one yourself. It is never taken from page 1.'));
+        if (fids.length > 1) grp.appendChild(pickList('m:' + g.key, g.facets.map((f) => [String(f.face_id), `Section ${f.designator || f.face_id}`, 'data-edge-facet-check']), d.skip, act));
+        const picked = fids.filter((f) => !d.skip.has(f));
+        grp.appendChild(el('effect', d.existing && d.proposed && picked.length ? `Now ${edgeAppLabel(d.existing).toLowerCase()}, new ${edgeAppLabel(d.proposed).toLowerCase()}, on ${sectionWords(picked)}.` : 'Choose both, then apply.'));
+        const reviewed = reviewedSections(g, d);
+        const b = actionButton(picked.length ? `Apply to ${sectionWords(picked)}` : 'Apply', 'edge-method-confirm', () => applyEdgeMethodGroup(g.key, reviewed), true);
+        b.disabled = !(d.existing && d.proposed && picked.length) || Boolean(d.changed); b.setAttribute('data-keep', 'b:m:' + g.key);
+        grp.appendChild(b);
         box.appendChild(grp);
       }
-      // ---- the runs
-      for (const e of runs) {
+      // ---- 2. the edge work: one choice for matching edges
+      for (const g of edgeRunGroups()) {
+        const d = edgeGroupDraftFor(g);
+        const act = () => { d.started = true; redraw(); };
+        const picked = g.runs.filter((e) => !d.skip.has(String(e.run_id)));
+        const grp = markPlace(el('edge-run-group review-block'), picked.flatMap((e) => facesInText(e.host_face_id)), picked.map((e) => String(e.run_id)));
+        grp.setAttribute('data-edge-run-group', g.key);
+        const h = document.createElement('h3'); h.textContent = `${buildingWords(g.sid)} · ${countWords(g.runs.length, 'matching edge')}`; grp.appendChild(h);
+        if (d.changed) grp.appendChild(changedNotice(d, redraw));
+        edgeChoices('r:' + g.key, g.runs[0], d, act).forEach((x) => grp.appendChild(x));
+        const which = document.createElement('details'); which.className = 'pick-details'; which.open = reviewUi.cards.get('pick:' + g.key) === true || d.skip.size > 0;
+        const s = document.createElement('summary'); s.textContent = `Edges selected: ${picked.length} of ${g.runs.length}`; s.setAttribute('data-keep', 's:' + g.key);
+        s.addEventListener('click', () => reviewUi.cards.set('pick:' + g.key, !which.open));
+        which.append(s, pickList('r:' + g.key, g.runs.map((e) => [String(e.run_id), edgeRunWords(e), 'data-edge-pick']), d.skip, act));
+        grp.appendChild(which);
+        const missing = edgeMissingWords(g.runs[0], d);
+        const left = g.runs.length - picked.length;
+        grp.appendChild(el('effect', !picked.length ? 'Select at least one edge.' : missing.length ? `Still to choose: ${andWords(missing)}.`
+          : `${edgeWorkWords(g.runs[0], d)} on ${countWords(picked.length, 'selected edge')}.${left ? ` ${countWords(left, 'edge')} left to answer separately.` : ''}`));
+        const reviewed = reviewedEdges(g, d);
+        const b = actionButton(`Apply to ${countWords(picked.length, 'edge')}`, 'edge-confirm', () => applyEdgeGroup(g.key, reviewed), true);
+        b.disabled = !picked.length || missing.length > 0 || Boolean(d.changed); b.setAttribute('data-keep', 'b:r:' + g.key);
+        grp.appendChild(b);
+        box.appendChild(grp);
+      }
+      // ---- 3. what is decided, and each edge that needs its own look
+      const editing = (e) => state.edgeAssemblies.has(String(e.run_id)) && state.edgeAssemblyDrafts.has(String(e.run_id));
+      const quiet = runs.filter((e) => state.edgeAssemblies.has(String(e.run_id)) && e.status !== 'HELD' && !editing(e));
+      const rowFor = (e) => {
         const lid = String(e.run_id);
-        const div = document.createElement('div');
-        div.className = 'edge-run-row';
-        div.setAttribute('data-edge-run-id', lid);
-        div.setAttribute('data-edge-run-status', String(e.status));
         const cur = state.edgeAssemblies.get(lid) || null;
-        const lf = e.run_LF === null || e.run_LF === undefined ? '' : `, ${Number(e.run_LF).toFixed(2)} LF`;
-        div.innerHTML = `<strong>Edge run ${escapeHtml(lid)}</strong> — ${escapeHtml(String(e.edge_type || '').toLowerCase())}`
-          + `${lf}, facet ${escapeHtml(String(e.designator || e.host_face_id))}`
-          + (e.structure_id ? ` (${escapeHtml(String(e.structure_id))})` : '')
-          + ` — <span class="edge-status">${escapeHtml(String(e.status))}</span>`;
-        for (const why of (e.reasons || [])) {
-          const d = document.createElement('div'); d.className = 'edge-reason error'; d.textContent = String(why); div.appendChild(d);
+        const div = markPlace(el('edge-run-row'), facesInText(e.host_face_id), [lid]);
+        div.setAttribute('data-edge-run-id', lid); div.setAttribute('data-edge-run-status', String(e.status));
+        const name = document.createElement('strong'); name.textContent = edgeRunWords(e); div.appendChild(name);
+        if (cur) {
+          const m = edgeOption('methods', cur.method, e);
+          div.appendChild(el('edge-answer', `${edgeWorkWords(e, cur)}. ${m.label}${cur.stripWidthIn ? `, ${cur.stripWidthIn} in strip` : ''}.`));
         }
-        if (Array.isArray(e.lines) && e.lines.length) {
-          const d = document.createElement('div'); d.className = 'edge-lines';
-          d.textContent = e.lines.map((l) => `${l[1]}: ${l[2]} ${l[3]}`).join('; ');
-          div.appendChild(d);
-        }
-        const answerable = e.status !== 'HELD' && e.proposed_method;
-        if (answerable && (e.status !== 'BILLED' || state.edgeAssemblyDrafts.has(lid))) {
-          const prior = cur || (e.answers ? { method: e.answers.method, metal: e.answers.metal,
-            metalOperation: e.answers.metal_operation, stripWidthIn: e.answers.strip_width_in } : null);
-          if (!state.edgeAssemblyDrafts.has(lid)) {
-            state.edgeAssemblyDrafts.set(lid, prior && e.status !== 'STALE'
-              ? { method: prior.method, metal: prior.metal, metalOperation: prior.metalOperation, stripWidthIn: prior.stripWidthIn }
-              : { method: e.suggested_method || null, metal: null, metalOperation: null, stripWidthIn: null });
-          }
+        if (!(cur && e.status === 'PENDING')) for (const why of (e.reasons || [])) div.appendChild(el('edge-reason error', String(why)));      // just answered: the next result replaces the old question
+        if (Array.isArray(e.lines) && e.lines.length) div.appendChild(el('edge-lines', e.lines.map((l) => `${l[1]}: ${l[2]} ${l[3]}`).join('; ')));
+        if (editing(e)) {
           const d = state.edgeAssemblyDrafts.get(lid);
-          const q = document.createElement('div'); q.className = 'edge-q';
-          q.appendChild(edgeSelect('method', Object.entries(EDGE_METHOD_LABEL), d.method,
-            (v) => { d.method = v; if (v !== 'METHOD_2') d.stripWidthIn = null; renderEdgeAssemblyPanel(); }));
-          if (e.suggested_method) q.appendChild(document.createTextNode(` (suggested: ${EDGE_METHOD_LABEL[e.suggested_method].split(' —')[0]}) `));
-          q.appendChild(edgeSelect('metal', Object.entries(EDGE_METAL_LABEL), d.metal, (v) => { d.metal = v; }));
-          q.appendChild(edgeSelect('metalOperation', Object.entries(EDGE_OP_LABEL), d.metalOperation, (v) => { d.metalOperation = v; }));
-          if (d.method === 'METHOD_2') {
-            q.appendChild(edgeSelect('stripWidthIn', [[6, '6 in stripping ply'], [8, '8 in stripping ply']], d.stripWidthIn,
-              (v) => { d.stripWidthIn = v === null ? null : Number(v); }));
-          }
-          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn';
-          b.setAttribute('data-action', 'edge-confirm'); b.textContent = 'Confirm this run';
-          b.addEventListener('click', () => confirmEdgeAssembly(e, d));
-          q.appendChild(b);
-          div.appendChild(q);
-        } else if (e.status === 'BILLED' && cur) {
-          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn';
-          b.setAttribute('data-action', 'edge-edit'); b.textContent = 'Change';
-          b.addEventListener('click', () => { state.edgeAssemblyDrafts.set(lid, { method: cur.method, metal: cur.metal,
-            metalOperation: cur.metalOperation, stripWidthIn: cur.stripWidthIn }); renderEdgeAssemblyPanel(); });
-          div.appendChild(b);
+          edgeChoices('e:' + lid, e, d, redraw).forEach((x) => div.appendChild(x));
+          if (d.seen !== edgeFacts(e)) div.appendChild(el('edge-reason error', 'This edge changed after you opened it. Check the choices before you save.'));
+          const b = actionButton('Save this edge', 'edge-confirm', () => { confirmEdgeAssembly(e, d); redraw(); }, true); b.disabled = edgeMissingWords(e, d).length > 0; div.appendChild(b);
+          div.appendChild(actionButton('Keep it as it was', 'edge-cancel', () => { state.edgeAssemblyDrafts.delete(lid); redraw(); }));
+        } else if (cur) {
+          const b = actionButton('Change this edge', 'edge-edit', () => { state.edgeAssemblyDrafts.set(lid, { method: cur.method, metal: cur.metal,
+            metalOperation: cur.metalOperation, stripWidthIn: cur.stripWidthIn, seen: edgeFacts(e) }); redraw(); });
+          b.setAttribute('data-keep', 'b:e:' + lid); div.appendChild(b);
         }
-        if (cur || e.status === 'STALE') {
-          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn';
-          b.setAttribute('data-action', 'edge-remove'); b.textContent = 'Remove this answer';
-          b.addEventListener('click', () => removeEdgeAssembly(lid));
-          div.appendChild(b);
+        if (cur || e.status === 'STALE') div.appendChild(actionButton('Clear', 'edge-remove', () => { removeEdgeAssembly(lid); redraw(); }));
+        return div;
+      };
+      for (const e of runs) if (e.status === 'STALE' || e.status === 'HELD' || editing(e)) box.appendChild(rowFor(e));
+      for (const [, rows] of groupBy(quiet, (e) => { const r = state.edgeAssemblies.get(String(e.run_id)); return [r.structureId, r.metalOperation, r.metal, r.method, r.stripWidthIn].join('|'); })) {
+        const r = state.edgeAssemblies.get(String(rows[0].run_id));
+        const key = 'done:' + rows.map((e) => e.run_id).join('+');
+        const more = document.createElement('details'); more.className = 'done-group'; more.open = reviewUi.cards.get(key) === true;
+        const s = document.createElement('summary');
+        s.textContent = `✓ ${buildingWords(r.structureId)}: ${edgeWorkWords(rows[0], r)}, ${countWords(rows.length, 'edge')}`; s.setAttribute('data-keep', 's:' + key);
+        s.addEventListener('click', () => reviewUi.cards.set(key, !more.open));
+        markPlace(more, rows.flatMap((e) => facesInText(e.host_face_id)), rows.map((e) => String(e.run_id)));
+        more.append(s, ...rows.map(rowFor));
+        box.appendChild(more);
+      }
+      const answered = facets.filter((f) => state.applicationMethods.has(String(f.face_id)) || f.status === 'STALE');
+      if (answered.length || orphanF.length || orphanR.length) {
+        const more = document.createElement('details'); more.className = 'done-group'; more.open = reviewUi.cards.get('installed') === true || answered.some((f) => (f.reasons || []).length);
+        const s = document.createElement('summary'); s.textContent = '✓ How the covering is installed'; s.setAttribute('data-keep', 's:installed');
+        s.addEventListener('click', () => reviewUi.cards.set('installed', !more.open));
+        more.appendChild(s);
+        for (const f of answered) {
+          const fid = String(f.face_id);
+          const cur = state.applicationMethods.get(fid);
+          const row = markPlace(el('edge-facet-row'), [fid], []);
+          row.setAttribute('data-edge-facet-id', fid); row.setAttribute('data-edge-facet-status', String(f.status));
+          row.appendChild(document.createTextNode(`Section ${f.designator || fid}: ` + (cur ? `now ${edgeAppLabel(cur.existing).toLowerCase()}, new ${edgeAppLabel(cur.proposed).toLowerCase()} ` : 'the saved answer no longer applies ')));
+          for (const why of (f.reasons || [])) row.appendChild(el('edge-reason error', String(why)));
+          if (cur) row.appendChild(actionButton('Change', 'edge-method-remove', () => { removeApplicationMethod(fid); redraw(); }));
+          more.appendChild(row);
         }
-        box.appendChild(div);
-      }
-      for (const fid of orphanF) {
-        const div = document.createElement('div'); div.className = 'edge-facet-row';
-        div.setAttribute('data-edge-facet-id', fid); div.setAttribute('data-edge-facet-status', 'NOT_COMPUTED');
-        div.textContent = `Facet ${fid}: a saved application method that no current facet with an edge assembly matches yet. `;
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn';
-        b.setAttribute('data-action', 'edge-method-remove'); b.textContent = 'Remove this answer';
-        b.addEventListener('click', () => removeApplicationMethod(fid));
-        div.appendChild(b); box.appendChild(div);
-      }
-      for (const lid of orphanR) {
-        const div = document.createElement('div'); div.className = 'edge-run-row';
-        div.setAttribute('data-edge-run-id', lid); div.setAttribute('data-edge-run-status', 'NOT_COMPUTED');
-        div.textContent = `Edge run ${lid}: a saved answer on facet ${String(state.edgeAssemblies.get(lid).hostFacetId)} that no `
-          + 'current edge run matches yet. Remove it if the run is no longer part of this scope. ';
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn';
-        b.setAttribute('data-action', 'edge-remove'); b.textContent = 'Remove this answer';
-        b.addEventListener('click', () => removeEdgeAssembly(lid));
-        div.appendChild(b); box.appendChild(div);
+        for (const fid of orphanF) {
+          const div = el('edge-facet-row', `Section ${faceLabel(fid)}: a saved way of installing the covering that nothing here uses now. `);
+          div.setAttribute('data-edge-facet-id', fid); div.setAttribute('data-edge-facet-status', 'NOT_COMPUTED');
+          div.appendChild(actionButton('Remove it', 'edge-method-remove', () => { removeApplicationMethod(fid); redraw(); })); more.appendChild(div);
+        }
+        for (const lid of orphanR) {
+          const div = el('edge-run-row', `Edge ${lid} on ${faceLabel(state.edgeAssemblies.get(lid).hostFacetId)}: a saved answer that matches no edge in this work now. `);
+          div.setAttribute('data-edge-run-id', lid); div.setAttribute('data-edge-run-status', 'NOT_COMPUTED');
+          div.appendChild(actionButton('Remove it', 'edge-remove', () => { removeEdgeAssembly(lid); redraw(); })); more.appendChild(div);
+        }
+        box.appendChild(more);
       }
     }
 
@@ -10736,22 +11055,25 @@
     // facet the engine reports STALE (geometry or structure changed) is cleared too. Every outstanding answer refuses Continue by
     // name; a held facet is named and page 4 exports nothing. The material words below are the modified-bitumen package's own
     // layer vocabulary (its layer_stack_vocabulary table): the engine refuses anything outside them by name.
-    const LAYER_VOCAB = {
-      ASSEMBLY: { MODBIT_BASE_CAP: 'Modified-bitumen roof system (base ply + cap ply)' },
-      PLY: { MODBIT_CAP_PLY: 'Additional modified-bitumen cap ply', MODBIT_BASE_PLY: 'Additional modified-bitumen base ply' },
-      COVERING: { BUILT_UP: 'Built-up roofing', ASPHALT_SHINGLE: 'Asphalt shingles', WOOD_SHAKE: 'Wood shakes' },
-      BOARD_ISO: { POLYISO: 'Polyisocyanurate (ISO) insulation board' },
-      BOARD_COVER: { GYPSUM: 'Gypsum cover board', HD_POLYISO: 'High-density polyiso cover board', WOOD_FIBER: 'Wood-fiber cover board',
-        PERLITE: 'Perlite cover board' },
-    };
-    const LAYER_KIND_LABEL = { ASSEMBLY: 'Complete roof system', PLY: 'Additional ply', COVERING: 'Other covering',
-      BOARD_ISO: 'ISO insulation board', BOARD_COVER: 'Cover board' };
-    const LAYER_OP_LABEL = { REMOVE: 'Remove', RETAIN: 'Keep in place (recover — not supported, held)', REMOVE_ONLY: 'Remove only',
+    // FRAME IMPLAYER2: the layers, boards and decks are named by the covering's own package (each section's entry_words). The page keeps only the plain
+    // actions, which are the same for any covering. An id with no words is shown in plain letters.
+    const LAYER_OP_LABEL = { REMOVE: 'Remove', RETAIN: 'Keep in place', REMOVE_ONLY: 'Remove only',
       R_AND_R: 'Remove & replace', };
-    const LAYER_DECK_LABEL = { CONTINUOUS_WOOD: 'Continuous wood deck', SPACED_WOOD: 'Spaced wood decking', CONCRETE: 'Concrete deck',
-      STEEL: 'Steel deck', UNKNOWN: 'Unknown (verification required)' };
-    const LAYER_SUIT_LABEL = { SUITABLE: 'Suitable for the new system', UNSUITABLE: 'Not suitable', UNKNOWN: 'Unknown (verification required)' };
-    const LAYER_STATUS_LABEL = { KNOWN: 'Known', UNKNOWN: 'Unknown (verification required)' };
+    function layerWords() {
+      const e = ((state.lastLayerScope || {}).layer_stacks || []).find((x) => x && x.entry_words);
+      return e ? e.entry_words : { layers: {}, boards: {}, decks: {} };
+    }
+    const capFirst = (t) => { const s = String(t || ''); return s.charAt(0).toUpperCase() + s.slice(1); };
+    const boardTypeOf = (kind) => (String(kind || '').startsWith('BOARD_') ? String(kind).slice(6) : null);      // the draft's own spelling: BOARD_<type>
+    function layerKindWords(kind) {
+      const w = layerWords(), t = boardTypeOf(kind);
+      return ((t ? w.boards[t] : w.layers[kind]) || {});
+    }
+    function layerKindOptions() {
+      const w = layerWords();
+      return Object.entries(w.layers).map(([k, v]) => [k, v.label]).concat(Object.entries(w.boards).map(([t, v]) => ['BOARD_' + t, v.label]));
+    }
+    function layerDeckWords(id) { return layerWords().decks[id] || plainId(id); }
     function layerStackRowsForEngine() { return layerStackRowsFromWorkbench(state.layerStacks.entries()); }
     function layerStackAssignmentsOf(fid) {
       const out = { group: null, override: null };
@@ -10769,6 +11091,25 @@
       }
       return out;
     }
+    // FRAME IMPLAYER3 (F1): an answer's id is given out again once the answer is gone, so an open or waiting draft stops pointing at it. What was entered in it
+    // stays, as an answer of its own; one that only showed the saved answer goes with it.
+    function forgetLayerAnswerId(aid) {
+      for (const [key, d] of Array.from(state.layerDrafts.entries())) {
+        if (d.editing !== String(aid)) continue;
+        if (d.touched) d.editing = null; else state.layerDrafts.delete(key);
+      }
+    }
+    // FRAME IMPLAYER3 (F2, joint review answer 2): when a section's own answer goes, a shared answer under it that holds work (an entered area, or a layer
+    // that comes off or is replaced) is not taken up by itself: the section is taken out of it and is unanswered. Its other sections keep it as it is.
+    function layerAnswerHoldsWork(r) {
+      return Boolean(r) && (Boolean(r.surfaceWork && r.surfaceWork.areas.length) || (r.layers || []).some((l) => l.operation !== 'RETAIN'));
+    }
+    function dropSharedWorkUnder(fid) {
+      const aid = layerStackAssignmentsOf(fid).group;
+      if (!aid || !layerAnswerHoldsWork(state.layerStacks.get(aid))) return false;
+      removeFacetFromLayerStacks(fid, aid);
+      return true;
+    }
     function removeFacetFromLayerStacks(fid, onlyAid) {
       const h = String(fid);
       let n = 0;
@@ -10776,7 +11117,9 @@
         if (onlyAid && aid !== onlyAid) continue;
         if (!r || !(r.facets || []).some((f) => String(f.faceId) === h)) continue;
         const rest = r.facets.filter((f) => String(f.faceId) !== h);
-        if (!rest.length) state.layerStacks.delete(aid); else state.layerStacks.set(aid, { ...r, facets: rest });
+        const left = { ...r, facets: rest };
+        if (r.surfaceWork) left.surfaceWork = { choice: r.surfaceWork.choice, areas: r.surfaceWork.areas.filter((a) => a.faceId !== h) };   // FRAME IMPLAYER1
+        if (!rest.length) { state.layerStacks.delete(aid); forgetLayerAnswerId(aid); } else state.layerStacks.set(aid, left);
         n += 1;
       }
       if (!layerStackAssignmentsOf(h).group && !layerStackAssignmentsOf(h).override) state.layerStackHostFacts.delete(h);
@@ -10790,14 +11133,14 @@
         const now = edgeHostFactsNow(h);
         const was = state.layerStackHostFacts.get(h);
         if (!now.startsWith('R|-|') || (was !== undefined && was !== now)) {
+          if (now.startsWith('R|-|')) carryLayerAnswer(h);          // FRAME IMPLAYER1: still being replaced: the answer comes back to be checked
           if (removeFacetFromLayerStacks(h)) cleared.push(h);
         } else if (was === undefined) {
           state.layerStackHostFacts.set(h, now);
         }
       }
       if (cleared.length) {
-        state.layerStackClearedNote = `The confirmed layer-stack answers for ${cleared.map((h) => faceLabel(h)).join(', ')} were `
-          + 'cleared because that facet’s replacement, scope or covering changed; confirm them again on the current facts.';
+        state.layerStackClearedNote = `What was saved here for ${sectionWords(cleared)} was cleared because its replacement, scope or covering changed.`;
         savePage2RestoreSnapshot();
       }
       return cleared;
@@ -10807,23 +11150,109 @@
       const cleared = [];
       for (const e of (Array.isArray(sc.layer_stacks) ? sc.layer_stacks : [])) {
         if (e && e.status === 'STALE' && e.assignment_id && state.layerStacks.has(String(e.assignment_id))) {
-          if (removeFacetFromLayerStacks(String(e.face_id), String(e.assignment_id))) cleared.push(`facet ${faceLabel(String(e.face_id))}`);
+          const speaks = layerStackAssignmentsOf(String(e.face_id));               // FRAME IMPLAYER2: a shared answer lying under this section's own is not its answer
+          if ((speaks.override || speaks.group) === String(e.assignment_id)) carryLayerAnswer(String(e.face_id));
+          if (removeFacetFromLayerStacks(String(e.face_id), String(e.assignment_id))) {
+            cleared.push(String(e.face_id));
+            if (speaks.override === String(e.assignment_id)) dropSharedWorkUnder(String(e.face_id));      // FRAME IMPLAYER3 (F2)
+          }
         }
       }
       if (cleared.length) {
-        state.layerStackClearedNote = `The saved layer-stack answers for ${cleared.join(', ')} no longer applied (recorded on other `
-          + 'facts) and were cleared; confirm them again on the current facts.';
+        state.layerStackClearedNote = `What was saved here for ${sectionWords(cleared)} was for other facts. Check it and save it again.`;
         savePage2RestoreSnapshot();
       }
       return cleared.length > 0;
     }
+    // FRAME IMPLAYER1 (Owner UAT 2026-12-27): the building and its sections first, then what was seen, then (only for a surface that is not suitable) what to
+    // do about it. Hidden layers, boards and the deck are optional and closed. Anything left out is "not known": it adds nothing, claims nothing and
+    // stops nothing. One draft for each building; it is not part of the scope until it is saved.
     function freshLayerDraft() {
-      return { editing: null, stackStatus: null, layers: [], boardStatus: { ISO: null, COVER: null }, deck: null,
-        substrateSuitable: null };
+      return { editing: null, touched: false, carried: false, skip: new Set(), stackStatus: null, layers: [], boardStatus: { ISO: null, COVER: null }, deck: null,
+        substrateSuitable: null, choice: null, areas: {}, seen: null, changed: '' };
     }
-    function layerDraft() {
-      if (!state.layerStackDraft) state.layerStackDraft = freshLayerDraft();
-      return state.layerStackDraft;
+    function layerDraftFor(sid) {
+      if (!state.layerDrafts.has(sid)) state.layerDrafts.set(sid, freshLayerDraft());
+      return state.layerDrafts.get(sid);
+    }
+    function liveLayerFacets(sid) {
+      return ((state.lastLayerScope || {}).layer_stacks || []).filter((e) => e && e.status !== 'STALE' && e.area_SF !== undefined && String(e.structure_id || '') === sid);
+    }
+    function layerHasAnswer(fid) { const a = layerStackAssignmentsOf(fid); return Boolean(a.group || a.override); }
+    // FRAME IMPLAYER2: the sections an answer actually speaks for. A section with its own answer keeps its place in the shared record, as before, but the
+    // shared answer is not its answer: it is left out of every summary, edit and area of the shared one.
+    function effectiveFaces(r) {
+      return ((r && r.facets) || []).map((f) => String(f.faceId)).filter((f) => r.kind === 'OVERRIDE' || !layerStackAssignmentsOf(f).override);
+    }
+    function sectionWithArea(fid) {
+      const f = facetById(fid);
+      return `${faceLabel(fid)}${f && Number(f.area_SF) > 0 ? ` (${Number(f.area_SF).toFixed(2)} SF)` : ''}`;
+    }
+    function layerPool(sid) {                                                    // the sections the open questions are about
+      const d = state.layerDrafts.get(sid);
+      const live = liveLayerFacets(sid).map((e) => String(e.face_id));
+      const own = d && d.editing ? state.layerStacks.get(d.editing) : null;
+      if (!own) return live.filter((f) => !layerHasAnswer(f));
+      const mine = effectiveFaces(own);
+      return live.filter((f) => mine.includes(f));
+    }
+    function layerPicked(sid) { const d = state.layerDrafts.get(sid); return layerPool(sid).filter((f) => !(d && d.skip.has(f))); }
+    function draftFromLayerAnswer(r) {
+      const board = (t) => (r.stackStatus === 'KNOWN' && r.layers.some((l) => l.kind === 'BOARD' && l.boardType === t) ? null : r.boardStatus[t]);      // listed: the list says it
+      return { ...freshLayerDraft(), stackStatus: r.stackStatus, layers: r.layers.map(entryLayerToDraft), boardStatus: { ISO: board('ISO'), COVER: board('COVER') },
+        deck: r.deck, substrateSuitable: r.substrateSuitable, choice: r.surfaceWork ? r.surfaceWork.choice : null };
+    }
+    // An answer about to be cleared because a fact under it changed comes back as an unsaved draft, so nothing has to be typed again. Entered areas do not:
+    // they were for the old facts. The person checks it and saves it, or discards it. FRAME IMPLAYER2: when that building's questions are in use for
+    // something else, the earlier answer waits beside them (parked); it is never dropped and never written over what is being entered.
+    function carryLayerAnswer(fid) {
+      const a = layerStackAssignmentsOf(fid);
+      const aid = a.override || a.group || '';
+      const r = state.layerStacks.get(aid);
+      if (!r) return;
+      const sid = String((r.facets.find((f) => String(f.faceId) === String(fid)) || {}).structureId || '');
+      const mine = effectiveFaces(r).filter((f) => String((r.facets.find((x) => String(x.faceId) === f) || {}).structureId || '') === sid);
+      const now = state.layerDrafts.get(sid);
+      const d = draftFromLayerAnswer(r);
+      d.touched = true; d.carried = true; d.from = aid;
+      // FRAME IMPLAYER3 (F1): two sections share one draft only when it is still exactly the answer both had. An id alone does not say so: it may have been
+      // given to another answer since, and the draft may have been changed for the first section.
+      const same = (x) => Boolean(x) && x.from === aid && !Object.keys(x.areas).length && layerDraftContent(x) === layerDraftContent(d);
+      if (same(now)) { now.skip.delete(String(fid)); return; }
+      if (now && now.touched) {                                                   // an untouched one only shows what is saved; it holds nothing of its own
+        const held = Array.from(state.layerDrafts.values()).find((x) => x.parked && x.sid === sid && same(x));
+        if (!held) state.layerDrafts.set(waitingLayerKey(sid), { ...d, parked: true, sid, faces: [String(fid)] });
+        else if (!held.faces.includes(String(fid))) held.faces = held.faces.concat(String(fid));
+        return;
+      }
+      d.skip = new Set(liveLayerFacets(sid).map((e) => String(e.face_id)).filter((f) => !mine.includes(f)));
+      state.layerDrafts.set(sid, d);
+    }
+    function layerDraftContent(d) { return JSON.stringify([d.stackStatus, d.layers, d.boardStatus.ISO, d.boardStatus.COVER, d.deck, d.substrateSuitable, d.choice]); }
+    function waitingLayerKey(sid) { let n = 1; while (state.layerDrafts.has(`${sid}|${n}`)) n += 1; return `${sid}|${n}`; }
+    const waitingLayerWords = (p) => (p.carried ? 'Something it was based on changed.' : 'It is not part of the scope until you save it.');
+    function layerEditorInUse(sid) { const d = state.layerDrafts.get(sid); return Boolean(d && d.touched); }
+    function openParkedLayerAnswer(key) {
+      const p = state.layerDrafts.get(key);
+      if (!p || !p.parked) return;
+      const own = p.editing ? state.layerStacks.get(p.editing) : null;
+      const reach = own ? effectiveFaces(own) : null;                             // a change to a saved answer goes back to that answer's own sections
+      const free = liveLayerFacets(p.sid).map((e) => String(e.face_id)).filter((f) => (reach ? reach.includes(f) : !layerHasAnswer(f)));
+      const mine = p.faces.filter((f) => free.includes(f));
+      if (!mine.length) { setStatus('error', `${sectionWords(p.faces)} ${p.faces.length === 1 ? 'has' : 'have'} another answer now. Clear that first, or discard this one.`); return; }
+      const { parked, sid, faces, ...d } = p;
+      // FRAME IMPLAYER3 (F1): either one can be settled first. What is open now waits in its turn, with everything entered in it.
+      const now = state.layerDrafts.get(sid);
+      if (now && now.touched) {
+        const picked = layerPicked(sid), of = picked.length ? picked : layerPool(sid);
+        if (of.length) state.layerDrafts.set(waitingLayerKey(sid), { ...now, parked: true, sid, faces: of });
+      }
+      state.layerDrafts.delete(key);
+      const facts = new Map(liveLayerFacets(sid).map((e) => [String(e.face_id), layerFacts(e)]));
+      const seen = p.seen ? Object.fromEntries(free.map((f) => [f, mine.includes(f) && f in p.seen ? p.seen[f] : facts.get(f)])) : null;
+      state.layerDrafts.set(sid, { ...d, skip: new Set(free.filter((f) => !mine.includes(f))), seen });
+      savePage2RestoreSnapshot();
+      renderLayerStackPanel();
     }
     function draftLayerToEntry(l) {
       const kind = l.kind === 'BOARD_ISO' || l.kind === 'BOARD_COVER' ? 'BOARD' : l.kind;
@@ -10844,84 +11273,145 @@
       return (Array.isArray(sc.layer_stacks) ? sc.layer_stacks : []).find((e) => e && String(e.face_id) === String(fid)
         && e.status !== 'STALE' && e.area_SF !== undefined) || null;
     }
-    function confirmLayerStack(kind) {
-      if (state.busy) return;
-      const d = layerDraft();
-      const picked = Array.from(state.layerStackSelection).sort(naturalCompare);
-      if (kind === 'OVERRIDE' && picked.length !== 1) {
-        setStatus('error', 'An override is one facet’s own layer stack: select exactly one facet, then confirm it as an override.');
-        return;
+    // The entered areas for the chosen work: { areas, problem }. Each is this section's own. FRAME IMPLAYER2: above 0 and no more than the section's stored
+    // measured figure, before and after it is brought to the stored precision. Nothing is clipped and nothing is allowed for rounding.
+    function layerAreas(d, picked) {
+      const areas = [];
+      for (const fid of picked) {
+        const e = layerFacetEcho(fid);
+        const most = e && Number.isFinite(e.area_limit_SF) ? e.area_limit_SF : 0;
+        const text = String(d.areas[fid] === undefined ? '' : d.areas[fid]).trim();
+        const v = text === '' ? NaN : Number(text);
+        const stored = Number.isFinite(v) ? layerStoredArea(v) : NaN;
+        const unit = (((e && e.surface_choices) || []).find((c) => c.id === d.choice) || {}).unit || '';
+        if (!(Number.isFinite(v) && v > 0 && v <= most && stored > 0 && stored <= most)) return { areas: [], problem: `Enter the area for ${faceLabel(fid)}: more than 0 and no more than its measured ${most.toFixed(4)} ${unit}.` };
+        areas.push({ faceId: fid, areaSF: stored });
       }
-      if (!picked.length) { setStatus('error', 'Select the facets this layer stack is confirmed for, then confirm.'); return; }
+      return { areas, problem: '' };
+    }
+    function layerDraftProblem(d, picked) {
+      if (!picked.length) return 'Select at least one section.';
+      if (d.substrateSuitable === 'UNSUITABLE' && !d.choice) return 'Choose what work to add, or choose Decide after tear-off.';
+      if (d.substrateSuitable === 'UNSUITABLE' && d.choice !== LAYER_SURFACE_DEFER) {
+        const offered = picked.every((f) => ((layerFacetEcho(f) || {}).surface_choices || []).some((c) => c.id === d.choice));
+        const problem = offered ? layerAreas(d, picked).problem : 'That work is not offered for this covering. Choose again.';
+        if (problem) return problem;
+      }
+      const listing = d.stackStatus === 'KNOWN' || d.stackStatus === 'PARTIAL';                   // FRAME IMPLAYER2: a listed layer is never dropped by a status
+      if (d.layers.length && !listing) return `You listed ${countWords(d.layers.length, 'roof layer')}. Say whether that is all of them or some of them, or take them out.`;
+      return listing && !d.layers.length ? 'List at least one roof layer, or choose Not known.' : '';
+    }
+    // What is on screen: the sections with their facts, and the answers that decide what is asked. Typed figures and listed layers are read, and checked, at Save.
+    function reviewedLayers(sid, d) {
+      const by = new Map(liveLayerFacets(sid).map((e) => [String(e.face_id), e]));
+      return JSON.stringify([layerPicked(sid).sort(naturalCompare).map((f) => [f, layerFacts(by.get(f))]), d.editing, d.substrateSuitable, d.choice]);
+    }
+    function saveLayerAnswer(sid, reviewed) {
+      if (state.busy) return;
+      const wait = resultProblem();                                              // FRAME IMPLAYER2: never on a result that is on its way out
+      if (wait) { setStatus('error', wait); return; }
+      const d = layerDraftFor(sid);
+      bindLayerDraft(sid, d);
+      if (d.changed || reviewedLayers(sid, d) !== reviewed) { renderLayerStackPanel(); setStatus('error', CHANGED_SINCE_REVIEW); return; }
+      const picked = layerPicked(sid).sort(naturalCompare);
+      const problem = layerDraftProblem(d, picked);
+      if (problem) { setStatus('error', problem + ' Nothing was saved.'); return; }
+      const own = d.editing ? state.layerStacks.get(d.editing) : null;
+      const spoke = own ? effectiveFaces(own) : [];
+      const whole = Boolean(own) && picked.length === spoke.length;
+      // one section taken out of a shared answer gets its own; the shared answer stays as it is for the others
+      const kind = whole ? own.kind : (picked.length === 1 && layerStackAssignmentsOf(picked[0]).group ? 'OVERRIDE' : 'GROUP');
       const facets = [];
       for (const fid of picked) {
         const e = layerFacetEcho(fid);
-        if (!e) { setStatus('error', `Facet ${faceLabel(fid)} is not a replaced facet that takes a layer stack now; deselect it.`); return; }
+        if (!e) { setStatus('error', `Section ${faceLabel(fid)} is not being replaced now, so nothing was saved.`); return; }
         // bound to the facet's application methods as they stand NOW (DIR-Q5-B-03 / BLD-Q5-B-14; null = none recorded yet)
         const m = state.applicationMethods.get(String(fid)) || null;
-        facets.push({ faceId: String(fid), structureId: String(e.structure_id || ''), areaSF: Math.round(Number(e.area_SF) * 10000) / 10000,
+        facets.push({ faceId: String(fid), structureId: String(e.structure_id || ''), areaSF: e.area_limit_SF,
           existingMethod: m ? m.existing : null, proposedMethod: m ? m.proposed : null });
       }
-      const entry = readLayerStackEntry({ kind, facets, stackStatus: d.stackStatus,
-        layers: d.stackStatus === 'UNKNOWN' ? [] : d.layers.map(draftLayerToEntry),
-        boardStatus: { ISO: d.boardStatus.ISO, COVER: d.boardStatus.COVER }, deck: d.deck, substrateSuitable: d.substrateSuitable });
+      // FRAME IMPLAYER2: known facts beside an unknown rest. "Some of them" saves each listed layer and says the rest is not known; it never reads as all.
+      const all = d.stackStatus === 'KNOWN', some = d.stackStatus === 'PARTIAL';
+      const board = (t) => (all && d.layers.some((l) => l.kind === 'BOARD_' + t) ? 'KNOWN' : (d.boardStatus[t] || 'UNKNOWN'));
+      const record = { kind, facets, stackStatus: d.stackStatus || 'UNKNOWN', layers: all || some ? d.layers.map(draftLayerToEntry) : [],
+        boardStatus: { ISO: board('ISO'), COVER: board('COVER') }, deck: d.deck || 'UNKNOWN', substrateSuitable: d.substrateSuitable || 'UNKNOWN' };
+      if (record.substrateSuitable === 'UNSUITABLE') {
+        record.surfaceWork = { choice: d.choice, areas: d.choice === LAYER_SURFACE_DEFER ? [] : layerAreas(d, picked).areas };
+      }
+      // sections with their own answer keep their place under this one, unless it now carries an area, which is never guessed for them
+      if (whole && kind === 'GROUP' && !(record.surfaceWork && record.surfaceWork.areas.length)) {
+        for (const f of own.facets) if (!spoke.includes(String(f.faceId))) facets.push({ ...f });
+      }
+      const entry = readLayerStackEntry(record);
       if (!entry) {
-        setStatus('error', 'Layer stack: say whether the existing layers are known (and list at least one roof system, ply or covering '
-          + 'top to bottom — each with its material and operation; each board with its thickness, and for a kept board whether it is '
-          + 'sound and suitable, for a replaced board whether the replacement is like kind), each board type’s status, the deck and '
-          + 'whether the resulting support suits the new system — or mark what is not known as Unknown — before confirming.');
+        setStatus('error', 'Finish the roof layers you listed: each needs its kind, material and what happens to it, and a board also its thickness. '
+          + 'Take out a line you cannot finish. Nothing was saved, and everything you entered is still here.');
         return;
       }
-      let aid = d.editing && state.layerStacks.has(d.editing) && state.layerStacks.get(d.editing).kind === kind ? d.editing : null;
+      let aid = whole ? d.editing : null;
       if (!aid) {
         let n = 1;
         const prefix = kind === 'OVERRIDE' ? 'O' : 'G';
         while (state.layerStacks.has(prefix + n)) n += 1;
         aid = prefix + n;
       }
-      const kept = [];
-      for (const f of facets) {
-        const cur = layerStackAssignmentsOf(f.faceId);
+      for (const f of picked) {
+        const cur = layerStackAssignmentsOf(f);
         if (kind === 'GROUP') {
-          if (cur.group && cur.group !== aid) removeFacetFromLayerStacks(f.faceId, cur.group);   // a facet moves to the new group
-          if (cur.override) kept.push(f.faceId);                                                  // its override is never rewritten
+          if (cur.group && cur.group !== aid) removeFacetFromLayerStacks(f, cur.group);   // a facet moves to the new group
         } else if (cur.override && cur.override !== aid) {
-          removeFacetFromLayerStacks(f.faceId, cur.override);
+          removeFacetFromLayerStacks(f, cur.override);
         }
       }
       state.layerStacks.set(aid, entry);
-      for (const f of facets) state.layerStackHostFacts.set(f.faceId, edgeHostFactsNow(f.faceId));
-      state.layerStackClearedNote = kept.length
-        ? `Facet${kept.length > 1 ? 's' : ''} ${kept.map((h) => faceLabel(h)).join(', ')} keep${kept.length > 1 ? '' : 's'} its own `
-          + 'override; the group answer does not replace it. Remove the override to use the group answer.' : '';
-      state.layerStackDraft = freshLayerDraft();
-      state.layerStackSelection.clear();
+      for (const f of picked) state.layerStackHostFacts.set(f, edgeHostFactsNow(f));
+      state.layerStackClearedNote = '';
+      state.layerDrafts.delete(sid);
       savePage2RestoreSnapshot();
       handleSelectionChanged();
+      renderLayerStackPanel();
     }
     function removeLayerStack(aid) {
       if (state.busy) return;
       const r = state.layerStacks.get(String(aid));
       state.layerStacks.delete(String(aid));
+      state.layerStackClearedNote = '';
       for (const f of ((r && r.facets) || [])) {
-        const cur = layerStackAssignmentsOf(f.faceId);
-        if (!cur.group && !cur.override) state.layerStackHostFacts.delete(String(f.faceId));
+        const fid = String(f.faceId);
+        const under = r.kind === 'OVERRIDE' ? state.layerStacks.get(layerStackAssignmentsOf(fid).group || '') : null;
+        // FRAME IMPLAYER2 / IMPLAYER3 (F2): work in the shared answer never comes back by itself; a shared answer without work is named with what it says
+        if (under && dropSharedWorkUnder(fid)) {
+          state.layerStackClearedNote = `${faceLabel(fid)} has no answer now. The shared answer adds or removes work, so it was not used here. Answer for this section if it needs work.`;
+        } else if (under) state.layerStackClearedNote = `${faceLabel(fid)} follows the shared answer again. ${layerAnswerWords(under, [fid])}`;
+        const cur = layerStackAssignmentsOf(fid);
+        if (!cur.group && !cur.override) state.layerStackHostFacts.delete(fid);
       }
-      if (state.layerStackDraft && state.layerStackDraft.editing === String(aid)) state.layerStackDraft = freshLayerDraft();
+      forgetLayerAnswerId(aid);
       savePage2RestoreSnapshot();
       handleSelectionChanged();
-    }
-    function editLayerStack(aid) {
-      const r = state.layerStacks.get(String(aid));
-      if (!r) return;
-      state.layerStackDraft = { editing: String(aid), stackStatus: r.stackStatus, layers: r.layers.map(entryLayerToDraft),
-        boardStatus: { ISO: r.boardStatus.ISO, COVER: r.boardStatus.COVER }, deck: r.deck, substrateSuitable: r.substrateSuitable };
-      state.layerStackSelection = new Set(r.facets.map((f) => String(f.faceId)));
       renderLayerStackPanel();
     }
-    function layerSelect(attr, pairs, value, onChange, blank) {
+    function editLayerStack(aid, sid) {
+      const r = state.layerStacks.get(String(aid));
+      if (!r) return;
+      const now = state.layerDrafts.get(sid);
+      if (now && now.editing === String(aid)) { renderLayerStackPanel(); return; }                  // already open: nothing on screen is written over
+      if (layerEditorInUse(sid)) { setStatus('error', 'Save or discard what you are entering for this building first. Nothing was changed.'); return; }
+      const d = draftFromLayerAnswer(r);
+      d.editing = String(aid);
+      const mine = effectiveFaces(r);
+      for (const a of ((r.surfaceWork && r.surfaceWork.areas) || [])) if (mine.includes(a.faceId)) d.areas[a.faceId] = String(a.areaSF);
+      state.layerDrafts.set(sid, d);
+      renderLayerStackPanel();
+    }
+    function bindLayerDraft(sid, d) {
+      const pool = layerPool(sid);
+      bindDraft(d, liveLayerFacets(sid).filter((e) => pool.includes(String(e.face_id))).map((e) => [String(e.face_id), layerFacts(e)]), d.touched, 'section', (id) => faceLabel(id));
+    }
+    function layerSelect(attr, pairs, value, onChange, blank, keep) {
       const s = document.createElement('select');
       s.setAttribute('data-layer-field', attr);
+      if (keep) s.setAttribute('data-keep', keep);
       const o0 = document.createElement('option'); o0.value = ''; o0.textContent = blank || '— choose —'; s.appendChild(o0);
       for (const [v, t] of pairs) {
         const o = document.createElement('option'); o.value = v; o.textContent = t;
@@ -10941,171 +11431,222 @@
       return `${parts[0]}.${(parts[1] || '').padEnd(2, '0')}`;
     }
     function layerFactWords(f) {
-      return `${f.words}${f.thickness_in !== null && f.thickness_in !== undefined ? `, ${layerThicknessWords(f.thickness_in)} in` : ''}`;
+      return `${f.words}${f.thickness_in !== null && f.thickness_in !== undefined ? `, ${layerThicknessWords(f.thickness_in)} in` : ''}`
+        + (f.kind === 'SURFACE' ? `, ${Number(f.SF).toFixed(2)} SF` : '');
+    }
+    const LAYER_SURFACE_WORDS = { SUITABLE: 'Suitable for the new roof', UNSUITABLE: 'Not suitable', UNKNOWN: 'Condition not known until tear-off' };
+    function surfaceChoiceWords(work, faces) {
+      if (!work) return '';
+      if (work.choice === LAYER_SURFACE_DEFER) return 'Decide after tear-off. Nothing is added; the report says so';
+      const own = faces.map((f) => layerFacetEcho(f)).filter(Boolean).flatMap((e) => e.surface_choices || []).find((c) => c.id === work.choice);
+      return `${own ? own.label : plainId(work.choice)}: ${work.areas.filter((a) => faces.includes(String(a.faceId))).map((a) => `${faceLabel(a.faceId)} ${Number(a.areaSF).toFixed(2)} ${own ? own.unit : ''}`.trim()).join(', ')}`;
+    }
+    function layerAnswerWords(r, faces) {                                        // faces: the sections this answer speaks for (effectiveFaces)
+      return [LAYER_SURFACE_WORDS[r.substrateSuitable], surfaceChoiceWords(r.surfaceWork, faces),
+        r.stackStatus === 'UNKNOWN' ? '' : (r.stackStatus === 'PARTIAL' ? 'Some roof layers listed, the rest not known: ' : 'Roof layers listed: ') + r.layers.map((l) => {
+          const k = l.kind === 'BOARD' ? 'BOARD_' + l.boardType : l.kind;
+          return `${capFirst((layerKindWords(k).materials || {})[l.material] || plainId(l.material))}${l.thicknessIn !== null ? ` ${layerThicknessWords(l.thicknessIn)} in` : ''} (${String(LAYER_OP_LABEL[l.operation] || l.operation).toLowerCase()})`;
+        }).join(', '), r.deck === 'UNKNOWN' ? '' : `Deck: ${layerDeckWords(r.deck).toLowerCase()}`].filter(Boolean).join('. ') + '.';
+    }
+    function layerSummaryWords() {
+      const several = severalMeasuredBuildings();
+      return Array.from(state.layerStacks.values()).map((r) => [r, effectiveFaces(r)]).filter(([, f]) => f.length)
+        .map(([r, f]) => `${several ? buildingWords(structureOfFace(f[0])) + ' · ' : ''}${sectionWords(f)}: ${LAYER_SURFACE_WORDS[r.substrateSuitable].toLowerCase()}`
+          + (r.surfaceWork ? (r.surfaceWork.choice === LAYER_SURFACE_DEFER ? ', decide after tear-off' : ', work added') : '')).join('; ');
     }
     function renderLayerStackPanel(scope) {
       if (scope !== undefined) state.lastLayerScope = scope || null;
       const box = document.getElementById('layerStackPanel');
       if (!box) return;
-      const sc = state.lastLayerScope || {};
-      const echo = Array.isArray(sc.layer_stacks) ? sc.layer_stacks : [];
+      keepPlace(() => drawLayerPanel(box));
+    }
+    function drawLayerPanel(box) {
+      const echo = Array.isArray((state.lastLayerScope || {}).layer_stacks) ? state.lastLayerScope.layer_stacks : [];
       const live = echo.filter((e) => e && e.status !== 'STALE' && e.area_SF !== undefined);
       const stale = echo.filter((e) => e && (e.status === 'STALE' || e.area_SF === undefined));
       const liveIds = new Set(live.map((e) => String(e.face_id)));
-      for (const fid of Array.from(state.layerStackSelection)) if (!liveIds.has(fid)) state.layerStackSelection.delete(fid);
+      const el = (cls, text) => { const x = document.createElement('div'); x.className = cls; if (text) x.textContent = text; return x; };
       box.innerHTML = '';
       if (!live.length && !stale.length && !state.layerStacks.size && !state.layerStackClearedNote) {
         box.style.display = 'none'; box.removeAttribute('data-count'); return;
       }
       box.style.display = 'block';
       box.setAttribute('data-count', String(live.length));
-      const head = document.createElement('div');
-      head.innerHTML = '<strong>Layer stack</strong> — for each replaced facet, confirm what is actually on the roof now, top to bottom: '
-        + 'the existing roof system(s), any additional ply or other covering, any ISO insulation or cover board (material, thickness, '
-        + 'keep / remove only / remove &amp; replace like kind), the deck, and whether what remains suits the new system. Nothing '
-        + 'concealed is assumed; mark what is not verified as Unknown (the facet stays held). Confirm ONE answer for a group of '
-        + 'facets; give a facet its own override only where it differs. Removed layers are physical facts and are not priced.';
-      box.appendChild(head);
       if (state.layerStackClearedNote) {
-        const note = document.createElement('div'); note.className = 'edge-reason error'; note.setAttribute('data-layer-cleared', '1');
-        note.textContent = state.layerStackClearedNote; box.appendChild(note);
+        const note = el('edge-reason error', state.layerStackClearedNote); note.setAttribute('data-layer-cleared', '1'); box.appendChild(note);
       }
-      const tools = document.createElement('div'); tools.className = 'layer-tools';
-      for (const [act, text, fn] of [
-        ['layer-select-unanswered', 'Select facets without an answer', () => {
-          for (const e of live) if (!e.assignment_id) state.layerStackSelection.add(String(e.face_id));
-          renderLayerStackPanel(); }],
-        ['layer-select-none', 'Clear selection', () => { state.layerStackSelection.clear(); renderLayerStackPanel(); }]]) {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.setAttribute('data-action', act);
-        b.textContent = text; b.addEventListener('click', fn); tools.appendChild(b);
-      }
-      box.appendChild(tools);
-      for (const e of live) {
-        const fid = String(e.face_id);
-        const div = document.createElement('div');
-        div.className = 'layer-facet-row';
-        div.setAttribute('data-layer-facet-id', fid);
-        div.setAttribute('data-layer-status', String(e.status));
-        if (e.assignment_id) div.setAttribute('data-layer-assignment', String(e.assignment_id));
-        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('data-layer-pick', fid);
-        cb.checked = state.layerStackSelection.has(fid);
-        cb.addEventListener('change', () => { if (cb.checked) state.layerStackSelection.add(fid); else state.layerStackSelection.delete(fid);
-          renderLayerStackPanel(); });
-        div.appendChild(cb);
-        const t = document.createElement('span');
-        t.innerHTML = ` <strong>Facet ${escapeHtml(String(e.designator || fid))}</strong>`
-          + (e.structure_id ? ` (${escapeHtml(String(e.structure_id))})` : '') + `, ${Number(e.area_SF).toFixed(2)} SF — `
-          + `<span class="layer-status">${escapeHtml(String(e.status))}</span>`
-          + (e.assignment_id ? ` · ${escapeHtml(e.assignment_kind === 'OVERRIDE' ? 'override' : 'group')} ${escapeHtml(String(e.assignment_id))}` : '');
-        div.appendChild(t);
-        for (const why of (e.reasons || [])) {
-          const d = document.createElement('div'); d.className = 'edge-reason error'; d.textContent = String(why); div.appendChild(d);
+      for (const [sid, facets] of groupBy(live, (e) => String(e.structure_id || ''))) {
+        const ids = facets.map((e) => String(e.face_id));
+        const block = markPlace(el('review-block'), ids, []);
+        block.setAttribute('data-layer-building', sid);
+        const h = document.createElement('h3');
+        h.textContent = `${buildingWords(sid)} · ${facets.map((e) => `${e.designator || e.face_id} (${Number(e.area_SF).toFixed(2)} SF)`).join(', ')}`;
+        block.appendChild(h);
+        const d = state.layerDrafts.get(sid);
+        // ---- what is saved for this building
+        for (const [aid, r] of Array.from(state.layerStacks.entries()).sort((a, b) => naturalCompare(a[0], b[0]))) {
+          const own = effectiveFaces(r).filter((f) => ids.includes(f));          // FRAME IMPLAYER2: a section with its own answer is never shown under the shared one
+          if (!own.length || (d && d.editing === aid)) continue;
+          const div = markPlace(el('layer-answer'), own, []);
+          div.setAttribute('data-layer-answer', aid); div.setAttribute('data-layer-answer-kind', r.kind); div.setAttribute('data-layer-sections', own.join('+'));
+          const t = document.createElement('strong'); t.textContent = sectionWords(own); div.append(t, document.createTextNode(': ' + layerAnswerWords(r, own)));
+          for (const why of new Set(own.map((f) => layerFacetEcho(f)).filter(Boolean).filter((e) => String(e.assignment_id || '') === aid).flatMap((e) => e.reasons || []))) div.appendChild(el('edge-reason error', String(why)));
+          for (const f of own) {
+            const e = layerFacetEcho(f);
+            if (!e || e.status !== 'RELEASED' || !((e.removal_facts || []).length + (e.installed || []).length + (e.retained || []).length)) continue;
+            const facts = el('layer-facts', `${e.designator || f}: ` + [(e.removal_facts || []).length ? 'comes off (not priced): ' + e.removal_facts.map(layerFactWords).join('; ') : '',
+              (e.retained || []).length ? 'stays: ' + e.retained.map(layerFactWords).join('; ') : '', (e.installed || []).length ? 'added: ' + e.installed.map(layerFactWords).join('; ') : ''].filter(Boolean).join('. '));
+            facts.setAttribute('data-layer-facet-id', f); facts.setAttribute('data-layer-status', String(e.status)); div.appendChild(facts);
+          }
+          const change = actionButton('Change', 'layer-edit', () => editLayerStack(aid, sid)); change.setAttribute('data-keep', 'b:l:' + aid);
+          div.append(change, actionButton('Clear', 'layer-remove', () => removeLayerStack(aid)));
+          block.appendChild(div);
         }
-        if (e.status === 'RELEASED') {
-          const d = document.createElement('div'); d.className = 'layer-facts';
-          d.textContent = 'Removed (facts, not priced): ' + ((e.removal_facts || []).map(layerFactWords).join('; ') || 'none')
-            + (e.retained && e.retained.length ? ' · kept: ' + e.retained.map(layerFactWords).join('; ') : '')
-            + (e.installed && e.installed.length ? ' · new board: ' + e.installed.map(layerFactWords).join('; ') : '');
-          div.appendChild(d);
+        for (const [key, p] of Array.from(state.layerDrafts.entries())) {          // FRAME IMPLAYER2: earlier answers waiting for their turn
+          if (!p.parked || p.sid !== sid) continue;
+          const row = markPlace(el('edge-reason error', `${sectionWords(p.faces)}: ${p.carried ? 'your earlier answer' : 'what you were entering'} is kept here. ${waitingLayerWords(p)}`), p.faces, []);
+          row.setAttribute('data-layer-parked', key);
+          row.append(actionButton('Check it now', 'layer-parked-open', () => openParkedLayerAnswer(key)),
+            actionButton('Discard', 'layer-discard', () => { state.layerDrafts.delete(key); savePage2RestoreSnapshot(); renderLayerStackPanel(); }));
+          block.appendChild(row);
         }
-        box.appendChild(div);
+        const pool = layerPool(sid);
+        if (pool.length) block.appendChild(layerQuestions(sid, pool, facets));
+        box.appendChild(block);
       }
       for (const e of stale) {
-        const div = document.createElement('div'); div.className = 'layer-facet-row';
-        div.setAttribute('data-layer-facet-id', String(e.face_id)); div.setAttribute('data-layer-status', String(e.status));
-        for (const why of (e.reasons || [])) {
-          const d = document.createElement('div'); d.className = 'edge-reason error'; d.textContent = String(why); div.appendChild(d);
-        }
+        const div = el('layer-facet-row'); div.setAttribute('data-layer-facet-id', String(e.face_id)); div.setAttribute('data-layer-status', String(e.status));
+        for (const why of (e.reasons || [])) div.appendChild(el('edge-reason error', String(why)));
         box.appendChild(div);
       }
-      // ---- the editor: ONE answer for the selected facet(s)
-      const d = layerDraft();
-      const ed = document.createElement('div'); ed.className = 'layer-editor'; ed.setAttribute('data-layer-editor', d.editing || 'new');
-      const n = state.layerStackSelection.size;
-      ed.appendChild(document.createTextNode(d.editing ? `Editing answer ${d.editing}. ` : ''));
-      ed.appendChild(document.createTextNode(`${n} facet${n === 1 ? '' : 's'} selected. Existing layers: `));
-      ed.appendChild(layerSelect('stackStatus', Object.entries(LAYER_STATUS_LABEL), d.stackStatus, (v) => { d.stackStatus = v; renderLayerStackPanel(); }));
-      if (d.stackStatus === 'KNOWN') {
+      for (const [aid, r] of Array.from(state.layerStacks.entries()).sort((a, b) => naturalCompare(a[0], b[0]))) {      // saved, but no section here uses it now
+        if (r.facets.some((f) => liveIds.has(String(f.faceId)))) continue;
+        const all = r.facets.map((f) => String(f.faceId));
+        const div = el('layer-answer', `${sectionWords(all)}: ${layerAnswerWords(r, all)} `); div.setAttribute('data-layer-answer', aid);
+        div.appendChild(actionButton('Clear', 'layer-remove', () => removeLayerStack(aid))); box.appendChild(div);
+      }
+    }
+    function layerQuestions(sid, pool, facets) {
+      const d = layerDraftFor(sid);
+      const key = 'l:' + sid;
+      const redraw = () => renderLayerStackPanel();
+      const set = (change) => (v) => { d.touched = true; change(v); redraw(); };
+      bindLayerDraft(sid, d);
+      const picked = pool.filter((f) => !d.skip.has(f));
+      const ed = document.createElement('div'); ed.className = 'layer-editor'; ed.setAttribute('data-layer-editor', sid);
+      markPlace(ed, picked, []);
+      const el = (cls, text) => { const x = document.createElement('div'); x.className = cls; if (text) x.textContent = text; return x; };
+      if (d.carried) ed.appendChild(el('edge-reason error', 'This is your earlier answer. Something it was based on changed, so check it and save it again.'));
+      if (d.changed) ed.appendChild(changedNotice(d, redraw));
+      ed.appendChild(el('note', 'Answer only what you know. What you leave out is reported as not known until tear-off. It adds no work and does not stop you.'));
+      if (pool.length > 1) ed.appendChild(pickList(key, pool.map((f) => [f, `Section ${faceLabel(f)}`, 'data-layer-pick']), d.skip, () => { d.touched = true; redraw(); }));
+      ed.appendChild(choiceGroup(key, 'What did you see of the surface under the roof covering?', [
+        { id: 'UNKNOWN', label: 'Not seen yet', help: 'The report says it is not known until tear-off. No work is added.' },
+        { id: 'SUITABLE', label: 'It looked fine for the new roof', help: 'Records what you saw. No work is added, and it does not say anything about what is still hidden.' },
+        { id: 'UNSUITABLE', label: 'Not suitable', help: 'You then choose what work to add, or leave that for after tear-off.' },
+      ], d.substrateSuitable, set((v) => { d.substrateSuitable = v; }), 'substrateSuitable'));
+      if (d.choice && d.substrateSuitable !== 'UNSUITABLE') {                      // FRAME IMPLAYER2: said, and kept here until it is saved
+        ed.appendChild(el('note', 'What you chose for a surface that is not suitable is kept here, and is not used unless you choose Not suitable again.'));
+      }
+      if (d.substrateSuitable === 'UNSUITABLE') {
+        const offered = (facets.find((e) => (e.surface_choices || []).length) || {}).surface_choices || [];
+        ed.appendChild(choiceGroup(key, 'What work do you want to add?', offered.map((c) => ({ id: c.id, label: c.label, help: c.help })).concat([
+          { id: LAYER_SURFACE_DEFER, label: 'Decide after tear-off', help: 'Adds nothing now. The report says this surface is marked unsuitable and that the preparation is decided after tear-off.' }]),
+          d.choice, set((v) => { d.choice = v; if (v === LAYER_SURFACE_DEFER) d.areas = {}; }), 'surfaceWork'));
+        const work = offered.find((c) => c.id === d.choice);
+        if (work) {
+          const areas = el('area-list');
+          for (const f of picked) {
+            const e = layerFacetEcho(f);
+            const row = document.createElement('label'); row.className = 'area-row';
+            const inp = document.createElement('input'); inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal';
+            inp.value = d.areas[f] === undefined ? '' : String(d.areas[f]); inp.setAttribute('data-layer-area', f); inp.setAttribute('data-keep', `${key}|area|${f}`);
+            inp.addEventListener('input', () => { d.areas[f] = inp.value; d.touched = true; });
+            inp.addEventListener('change', redraw);
+            row.append(document.createTextNode(`Area on ${faceLabel(f)} (${work.unit}) `), inp);
+            const use = actionButton(`Use the whole measured section, ${Number(e.area_limit_SF).toFixed(4)} ${work.unit}`, 'layer-area-measured', () => {
+              d.areas[f] = String(e.area_limit_SF); d.touched = true; redraw(); });
+            use.setAttribute('data-keep', `${key}|use|${f}`);
+            areas.append(row, use);
+          }
+          ed.appendChild(areas);
+        }
+      }
+      const hid = document.createElement('details'); hid.className = 'pick-details'; hid.open = reviewUi.cards.has('hidden:' + sid) ? reviewUi.cards.get('hidden:' + sid) : false;
+      const hs = document.createElement('summary'); hs.setAttribute('data-keep', key + '|hidden');
+      const some = d.layers.length || d.deck || d.boardStatus.ISO || d.boardStatus.COVER;
+      hs.textContent = `Hidden layers, boards and deck (optional)${d.layers.length ? ` · ${countWords(d.layers.length, 'layer')} listed` : some ? ' · something entered' : ''}`;
+      hs.addEventListener('click', () => reviewUi.cards.set('hidden:' + sid, !hid.open));
+      hid.append(hs, layerHiddenFacts(d, key, set, redraw)); ed.appendChild(hid);
+      const problem = d.touched || d.editing ? layerDraftProblem(d, picked) : '';
+      if (problem) ed.appendChild(el('effect', problem));
+      const reviewed = reviewedLayers(sid, d);
+      const save = actionButton(picked.length ? `Save for ${sectionWords(picked)}` : 'Save', 'layer-save', () => saveLayerAnswer(sid, reviewed), true);
+      save.disabled = !(d.touched || d.editing) || !picked.length || Boolean(d.changed); save.setAttribute('data-keep', key + '|save');
+      ed.appendChild(save);
+      if (d.touched || d.editing) {
+        ed.appendChild(actionButton(d.editing ? 'Keep it as it was' : 'Discard', 'layer-discard', () => { state.layerDrafts.delete(sid); savePage2RestoreSnapshot(); redraw(); }));
+      }
+      return ed;
+    }
+    function layerHiddenFacts(d, key, set, redraw) {
+      const wrap = document.createElement('div'); wrap.className = 'layer-rest';
+      const line = (text, control) => { const l = document.createElement('label'); l.className = 'area-row'; l.append(document.createTextNode(text + ' '), control); return l; };
+      const known = [['KNOWN', 'I can list all of them'], ['PARTIAL', 'I can list some of them'], ['UNKNOWN', 'Not known']];      // FRAME IMPLAYER2
+      const listing = d.stackStatus === 'KNOWN' || d.stackStatus === 'PARTIAL';
+      wrap.appendChild(line('Layers on the roof now', layerSelect('stackStatus', known, d.stackStatus, set((v) => { d.stackStatus = v; if ((v === 'KNOWN' || v === 'PARTIAL') && !d.layers.length) addLayer(); }), 'Not answered', key + '|stack')));
+      function addLayer() {
+        let k = 1;
+        while (d.layers.some((l) => l.layerId === 'L' + k)) k += 1;
+        d.layers.push({ layerId: 'L' + k, kind: null, material: null, thicknessIn: null, operation: null, suitable: null, likeKind: null });
+      }
+      if (d.stackStatus === 'PARTIAL') { const n = document.createElement('p'); n.className = 'note'; n.textContent = 'List only what you saw, top to bottom. The report gives these and says the rest is not known until tear-off.'; wrap.appendChild(n); }
+      if (d.layers.length && !listing) {                                          // still here after the answer changed: never dropped without being asked
+        const box = document.createElement('div'); box.className = 'edge-reason error'; box.setAttribute('data-layer-kept', '1');
+        box.append(document.createTextNode(`You listed ${countWords(d.layers.length, 'roof layer')}. Choose “all” or “some of them” above to keep them. `),
+          actionButton('Take them all out', 'layer-discard-list', set(() => { d.layers = []; })));
+        wrap.appendChild(box);
+      }
+      if (listing || d.layers.length) {
         const tbl = document.createElement('div'); tbl.className = 'layer-list';
         d.layers.forEach((l, i) => {
           const row = document.createElement('div'); row.className = 'layer-row'; row.setAttribute('data-layer-row', l.layerId);
-          row.appendChild(document.createTextNode(`${i + 1}. `));
-          row.appendChild(layerSelect('kind', Object.entries(LAYER_KIND_LABEL), l.kind, (v) => { l.kind = v; l.material = null;
-            l.operation = null; l.thicknessIn = null; l.suitable = null; l.likeKind = null; renderLayerStackPanel(); }));
-          if (l.kind) row.appendChild(layerSelect('material', Object.entries(LAYER_VOCAB[l.kind] || {}), l.material, (v) => { l.material = v; }));
-          const board = l.kind === 'BOARD_ISO' || l.kind === 'BOARD_COVER';
+          const k = `${key}|${l.layerId}`;
+          row.appendChild(document.createTextNode(`${i + 1}. ${i ? '' : '(top) '}`));
+          row.appendChild(layerSelect('kind', layerKindOptions(), l.kind, set((v) => { l.kind = v; l.material = null;
+            l.operation = null; l.thicknessIn = null; l.suitable = null; l.likeKind = null; }), 'What is it?', k + '|kind'));
+          if (l.kind) row.appendChild(layerSelect('material', Object.entries(layerKindWords(l.kind).materials || {}).map(([m, w]) => [m, capFirst(w)]), l.material, set((v) => { l.material = v; }), 'Material?', k + '|material'));
+          const board = boardTypeOf(l.kind) !== null;
           if (board) {
-            row.appendChild(document.createTextNode(' thickness (in): '));
-            const inp = document.createElement('input'); inp.type = 'number'; inp.step = '0.25'; inp.min = '0';
+            const inp = document.createElement('input'); inp.type = 'number'; inp.step = '0.25'; inp.min = '0'; inp.setAttribute('data-keep', k + '|thick');
             inp.setAttribute('data-layer-field', 'thicknessIn'); inp.value = l.thicknessIn === null || l.thicknessIn === undefined ? '' : String(l.thicknessIn);
-            inp.addEventListener('input', () => { l.thicknessIn = inp.value; }); row.appendChild(inp);
+            inp.addEventListener('input', () => { l.thicknessIn = inp.value; d.touched = true; }); row.appendChild(line('Thickness (in)', inp));
           }
           if (l.kind) {
             const ops = board ? ['RETAIN', 'REMOVE_ONLY', 'R_AND_R'] : ['REMOVE', 'RETAIN'];
-            row.appendChild(layerSelect('operation', ops.map((o) => [o, o === 'RETAIN' && board ? 'Keep (retain existing)' : LAYER_OP_LABEL[o]]),
-              l.operation, (v) => { l.operation = v; renderLayerStackPanel(); }));
+            row.appendChild(layerSelect('operation', ops.map((o) => [o, LAYER_OP_LABEL[o]]), l.operation, set((v) => { l.operation = v; }), 'What happens to it?', k + '|op'));
           }
+          if (!board && l.operation === 'RETAIN') { const w = document.createElement('div'); w.className = 'edge-reason error'; w.textContent = 'Roofing over an old layer is not calculated in this version. You can save it, but a report cannot be made until this changes.'; row.appendChild(w); }
           if (board && l.operation === 'RETAIN') {
-            row.appendChild(layerSelect('suitable', [['true', 'Sound and suitable (confirmed)'], ['false', 'Not suitable']], l.suitable,
-              (v) => { l.suitable = v; }));
+            row.appendChild(layerSelect('suitable', [['true', 'It is sound and can stay'], ['false', 'It is not suitable']], l.suitable, set((v) => { l.suitable = v; }), 'Can it stay?', k + '|suit'));
           }
           if (board && l.operation === 'R_AND_R') {
-            row.appendChild(layerSelect('likeKind', [['true', 'Replacement is like kind (same material and thickness)'],
-              ['false', 'Replacement is different (held)']], l.likeKind, (v) => { l.likeKind = v; }));
+            row.appendChild(layerSelect('likeKind', [['true', 'Like kind (same material and thickness)'], ['false', 'Something different']], l.likeKind, set((v) => { l.likeKind = v; }), 'What goes back?', k + '|like'));
           }
           for (const [act, text, fn] of [
-            ['layer-up', '↑', () => { if (i > 0) { const t2 = d.layers[i - 1]; d.layers[i - 1] = l; d.layers[i] = t2; } renderLayerStackPanel(); }],
-            ['layer-delete', 'Remove layer', () => { d.layers.splice(i, 1); renderLayerStackPanel(); }]]) {
-            const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.setAttribute('data-action', act);
-            b.textContent = text; b.addEventListener('click', fn); row.appendChild(b);
-          }
+            ['layer-up', 'Move up', () => { if (i > 0) { const t2 = d.layers[i - 1]; d.layers[i - 1] = l; d.layers[i] = t2; } }],
+            ['layer-delete', 'Take out', () => { d.layers.splice(i, 1); }]]) row.appendChild(actionButton(text, act, set(fn)));
           tbl.appendChild(row);
         });
-        ed.appendChild(tbl);
-        const add = document.createElement('button'); add.type = 'button'; add.className = 'btn'; add.setAttribute('data-action', 'layer-add');
-        add.textContent = 'Add the next layer down';
-        add.addEventListener('click', () => {
-          let k = 1;
-          while (d.layers.some((l) => l.layerId === 'L' + k)) k += 1;
-          d.layers.push({ layerId: 'L' + k, kind: null, material: null, thicknessIn: null, operation: null, suitable: null, likeKind: null });
-          renderLayerStackPanel(); });
-        ed.appendChild(add);
+        wrap.appendChild(tbl);
+        wrap.appendChild(actionButton('Add the next layer down', 'layer-add', set(addLayer)));
       }
-      const rest = document.createElement('div'); rest.className = 'layer-rest';
-      rest.appendChild(document.createTextNode(' ISO insulation board: '));
-      rest.appendChild(layerSelect('boardISO', Object.entries(LAYER_STATUS_LABEL), d.boardStatus.ISO, (v) => { d.boardStatus.ISO = v; }));
-      rest.appendChild(document.createTextNode(' Cover board: '));
-      rest.appendChild(layerSelect('boardCOVER', Object.entries(LAYER_STATUS_LABEL), d.boardStatus.COVER, (v) => { d.boardStatus.COVER = v; }));
-      rest.appendChild(document.createTextNode(' Deck: '));
-      rest.appendChild(layerSelect('deck', Object.entries(LAYER_DECK_LABEL), d.deck, (v) => { d.deck = v; }));
-      rest.appendChild(document.createTextNode(' What remains after the removal: '));
-      rest.appendChild(layerSelect('substrateSuitable', Object.entries(LAYER_SUIT_LABEL), d.substrateSuitable, (v) => { d.substrateSuitable = v; }));
-      const hint = document.createElement('div'); hint.className = 'note';
-      hint.textContent = 'Board status “Known” with no board of that type listed means confirmed absent; “Unknown” is never read as absent.';
-      rest.appendChild(hint);
-      ed.appendChild(rest);
-      for (const [act, text, kind] of [['layer-confirm-group', `Confirm for the ${n} selected facet${n === 1 ? '' : 's'} (group)`, 'GROUP'],
-                                       ['layer-confirm-override', 'Confirm as this one facet’s override', 'OVERRIDE']]) {
-        const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.setAttribute('data-action', act);
-        b.textContent = text; b.addEventListener('click', () => confirmLayerStack(kind)); ed.appendChild(b);
+      for (const [t, text] of Object.keys(d.boardStatus).map((x) => [x, layerKindWords('BOARD_' + x).label || plainId(x)])) {
+        if (listing && d.layers.some((l) => l.kind === 'BOARD_' + t)) continue;          // it is in the list above
+        wrap.appendChild(line(text, layerSelect('board' + t, [['KNOWN', 'I checked, there is none'], ['UNKNOWN', 'Not known']], d.boardStatus[t], set((v) => { d.boardStatus[t] = v; }), 'Not answered', key + '|board' + t)));
       }
-      box.appendChild(ed);
-      // ---- the confirmed answers
-      for (const [aid, r] of Array.from(state.layerStacks.entries()).sort((a, b) => naturalCompare(a[0], b[0]))) {
-        const div = document.createElement('div'); div.className = 'layer-answer'; div.setAttribute('data-layer-answer', aid);
-        div.setAttribute('data-layer-answer-kind', r.kind);
-        div.textContent = `${r.kind === 'OVERRIDE' ? 'Override' : 'Group'} ${aid}: facets ${r.facets.map((f) => faceLabel(f.faceId)).join(', ')} — `
-          + (r.stackStatus === 'UNKNOWN' ? 'layers Unknown' : r.layers.map((l) => {
-            const k = l.kind === 'BOARD' ? (l.boardType === 'ISO' ? 'BOARD_ISO' : 'BOARD_COVER') : l.kind;
-            return `${(LAYER_VOCAB[k] || {})[l.material] || l.material}${l.thicknessIn !== null ? ` ${layerThicknessWords(l.thicknessIn)} in` : ''} (${LAYER_OP_LABEL[l.operation] || l.operation})`;
-          }).join(' / ')) + ` · ISO ${r.boardStatus.ISO.toLowerCase()}, cover ${r.boardStatus.COVER.toLowerCase()}, deck `
-          + `${(LAYER_DECK_LABEL[r.deck] || r.deck).toLowerCase()}, ${(LAYER_SUIT_LABEL[r.substrateSuitable] || r.substrateSuitable).toLowerCase()} `;
-        for (const [act, text, fn] of [['layer-edit', 'Edit', () => editLayerStack(aid)], ['layer-remove', 'Remove this answer', () => removeLayerStack(aid)]]) {
-          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.setAttribute('data-action', act);
-          b.textContent = text; b.addEventListener('click', fn); div.appendChild(b);
-        }
-        box.appendChild(div);
-      }
+      wrap.appendChild(line('Deck', layerSelect('deck', Object.entries(layerWords().decks).concat([['UNKNOWN', 'Not known']]), d.deck, set((v) => { d.deck = v; }), 'Not answered', key + '|deck')));
+      return wrap;
     }
 
     // ===================== FRAME MB-01b OS-LOCAL r1 — A LOCALIZED REPAIR ACROSS A CONCAVE PITCH BREAK (Owner Q2 / Q3, OD-R3-1L,
@@ -11166,7 +11707,9 @@
       const draft = {};
       for (const [k] of LOCAL_TRANSITION_FIELDS) draft[k] = cur ? cur[k] : null;
       popup.className = 'penetration-popup field-repair-popup visible';
+      state.activeFieldRepairId = null;                              // FRAME IMPLAYER2: one form at a time in this box; its break is kept with it
       popup.setAttribute('data-local-transition-id', id || 'new');
+      popup.setAttribute('data-local-transition-edge', edge);
       popup.innerHTML = '';
       const title = document.createElement('div');
       title.className = 'penetration-popup-title';
@@ -11322,7 +11865,7 @@
       box.setAttribute('data-count', String(state.fieldRepairs.size));
       const head = document.createElement('div');
       head.innerHTML = '<strong>Field repairs</strong> — each damage rectangle you confirmed, with the removal, new base and new '
-        + 'cap the engine derives (Owner rules). Field-repair layers are listed separately; they are not part of the affected-area tile.';
+        + 'cap the engine derives. Field-repair layers are listed separately; they are not part of the affected-area tile.';
       box.appendChild(head);
       for (const [id, r] of Array.from(state.fieldRepairs.entries()).sort((a, b) => naturalCompare(a[0], b[0]))) {
         const e = isFieldRepairComplete(r) ? echo.get(id) : null;
@@ -11508,6 +12051,7 @@
     }
 
     function updateComputeUi() {
+      reviewChanged();                             // FRAME IMPLAYER1: every selection, result and mode change passes here
       const manual = state.computeMode === 'manual';
       if (liveModeButton) liveModeButton.classList.toggle('on', !manual);
       if (manualModeButton) manualModeButton.classList.toggle('on', manual);
@@ -11810,7 +12354,7 @@
       if (!isCurrent()) { computeWasOvertaken(options); return; }
       // From here to the end nothing waits: the whole result is applied, or the whole refusal.
       if (!failure) {
-        try { showComputedResult(result, states, uiSelection, key); } catch (error) { failure = error || new Error(''); }
+        try { keepPlace(() => showComputedResult(result, states, uiSelection, key)); } catch (error) { failure = error || new Error(''); }
       }
       if (failure) showRefusedCompute(failure);
       setBusy(state.busy);                         // the buttons and the mode note, from the state as it now is
@@ -11846,6 +12390,11 @@
       document.body.setAttribute('data-compute-state', 'computed');
       resetTotals();
       computePenetrationZoneStatus({ events: [] });
+      renderUnresolvedRoofSystemNotice(null);      // FRAME IMPLAYER1: nothing is selected, so nothing of the last result stays on a card
+      renderRepairPatchPanel(null);
+      renderEdgeAssemblyPanel(null);
+      renderValleyAssemblyPanel(null);
+      renderLayerStackPanel(null);
       renderFieldRepairPanel(null);          // FRAME MB-01b R4b r1: unconfirmed repairs stay listed (nothing is sent)
       renderWallRunPanel(null);              // FRAME MB-01b R5a r1: saved answers stay listed (no replaced facet: stale)
       renderTransitionReinforcementPanel(null);   // FRAME MB-01b R3a r1: saved width answers stay listed (not matched)
@@ -11962,7 +12511,6 @@
       for (const [lid, r] of Array.from(state.edgeAssemblies.entries())) {
         if (r && String(r.hostFacetId) === h) { state.edgeAssemblies.delete(lid); state.edgeAssemblyDrafts.delete(lid); n += 1; }
       }
-      state.edgeFacetChecks.delete(h);
       state.edgeHostFacts.delete(h);
       return n;
     }
@@ -13450,6 +13998,580 @@
       handleSelectionChanged();
     }
 
+    // ===================== FRAME IMPLAYER1 (Owner UAT 2026-12-27, Owner Page 2 direction) — DECISIONS LEFT, CARDS AND THE DIAGRAM =====================
+    // One short live list of what still needs the estimator before page 3, one flag under the diagram that jumps to the next one, and the same places
+    // shown on the diagram. Nothing here answers, confirms, clears or calculates anything: it reads what the panels, the item checks and the engine's
+    // last result already say. Continue asks the same list, so the page never says one thing and refuses for another.
+    const reviewUi = { cards: new Map(), left: new Map(), openHelp: new Set(), returnTo: null, shown: { faces: [], lines: [] }, due: false, atDecision: '' };
+    // panel, card title, the engine's outstanding-answer kinds it holds, the held-work types it holds
+    const REVIEW_CARDS = [
+      ['repairPatchPanel', 'Overlapping repairs', ['REPAIR_PATCH_'], ['penetration_appurtenance', 'user_appurtenance']],
+      ['fieldRepairPanel', 'Field repairs', ['FIELD_REPAIR_'], ['field_repair']],
+      ['wallRunPanel', 'Walls', ['WALL_'], ['wall_run', 'native_parapet']],
+      ['edgeAssemblyPanel', 'Edges', ['EDGE_ASSEMBLY_'], ['edge_assembly']],
+      ['valleyAssemblyPanel', 'Valley work', ['VALLEY_ASSEMBLY_'], ['valley_assembly']],
+      ['layerStackPanel', 'Under the roof covering', ['LAYER_STACK_'], ['layer_stack']],
+      ['lowSlopePanel', 'Shared roof items', ['LOW_SLOPE_'], ['low_slope']],
+      ['transitionReinforcementPanel', 'Pitch breaks', ['TRANSITION_', 'MIXED_TRANSITION_'], []],
+    ];
+    const reviewCardTitle = (panel) => (REVIEW_CARDS.find((c) => c[0] === panel) || [panel, 'Roof scope'])[1];
+    const reviewPanelForKind = (kind) => (REVIEW_CARDS.find((c) => c[2].some((k) => String(kind || '').startsWith(k))) || ['repairPatchPanel'])[0];
+    const reviewPanelForType = (type) => (REVIEW_CARDS.find((c) => c[3].includes(String(type || ''))) || [null])[0];
+
+    // A building is told by the engine's own words when it sends them, else by the id the measurement gives it; never by a name made up here.
+    function buildingWords(sid) {
+      const id = String(sid || '');
+      // FRAME IMPLAYER3 (joint review, answer 1): the report's own words for every measured building, with or without work, beside the measurement's id
+      const own = ((state.lastReviewScope || {}).building_names || {})[id];
+      // FRAME IMPLAYER2: always with its measured area, so a building with no name of its own can be told from the others in every heading and summary
+      const area = ((state.roofData && state.roofData.facets) || []).filter((f) => String(f.structure_id || '') === id).reduce((n, f) => n + Number(f.area_SF || 0), 0);
+      return (own ? String(own) : id ? `Building ${id}` : (severalMeasuredBuildings() ? 'Building not named in the measurement' : 'This building'))
+        + (area > 0 ? `, ${area.toFixed(2)} SF` : '');
+    }
+    function structureOfFace(fid) { const f = facetById(fid); return String((f && f.structure_id) || ''); }
+    function andWords(list) {
+      const l = list.map(String);
+      return l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
+    }
+    function sectionWords(fids) { return andWords(Array.from(new Set(fids.map(String))).sort(naturalCompare).map((f) => faceLabel(f))); }
+    function countWords(n, one, many) { return `${n} ${n === 1 ? one : (many || one + 's')}`; }
+    function facesInText(id) { return String(id || '').split('+').filter((f) => f && facetById(f)); }
+
+    // What still needs an answer before page 3. One entry is one decision: a set of matching edges answered together counts once.
+    function openDecisions() {
+      const out = [];
+      if (!state.roofData) return out;
+      const add = (d) => out.push({ id: `${out.length}`, building: '', task: '', what: '', why: '', faces: [], lines: [], panel: null, target: null, open: null, ...d });
+      if (coveringChoiceRequired()) {
+        add({ id: 'covering', task: 'Roof covering', what: 'Choose which covering is most of this roof', why: 'Nothing can be calculated until it is known.',
+          target: () => predominantCoveringSelect });
+        return out;
+      }
+      const items = () => { state.penetrationPanelExpanded = true; renderPenetrationList(); };
+      const item = (id, task, what, why, faces, open, target) => add({ id, task, what, why, faces, building: faces.length ? buildingWords(structureOfFace(faces[0])) : '',
+        open: open || items, target: target || (() => document.getElementById('penetrationPanelHeader')) });
+      if (state.computeMode === 'manual' && state.selectionChangedSinceLastCompute) {
+        add({ id: 'compute', task: 'Calculation', what: 'Press Compute', why: 'Your latest changes are not calculated yet, so this list may be incomplete.', target: () => manualComputeButton });
+      }
+      for (const penetration of state.roofData.penetrations || []) {
+        const id = String(penetration.penetration_id || '');
+        if (!state.penetrationZoneStatus[id] || isPenetrationDefined(id)) continue;
+        const point = penetrationPoint(penetration);
+        item('pen:' + id, 'Roof items', `Say what item ${id} is`, 'It sits inside a repair area.', facesInText(penetration.host_facet_id),
+          () => { items(); if (point) { roofWrap.scrollIntoView({ block: 'center' }); openPenetrationPopup(id, viewportPoint(point)); } }, () => null);
+      }
+      for (const it of state.userAppurtenances) {
+        if (!isUserAppComplete(it)) item('app:' + it.designator, 'Roof items', `Finish item ${it.designator}`, 'Its details or its place are not confirmed.', facesInText(it.hostFacetId));
+        else if (it.confirmed && userAppPlaceProblem(it)) item('place:' + it.designator, 'Roof items', `Move or delete item ${it.designator}`, 'It is exactly on top of another item.', facesInText(it.hostFacetId));
+      }
+      for (const t of chimneyTopsAwaiting().concat(chimneyTopGroupProblems(chimneyTopRowsForEngine()))) item('top:' + t, 'Roof items', 'Check the chimney-top parts', String(t), []);
+      for (const t of rainCapsAwaitingRepairAnswer()) item('cap:' + t, 'Roof items', `Answer the repair question for ${t}`, 'A rain cap is chosen on it.', []);
+      if (selectionHasRepairEvents(buildUiSelection())) {
+        for (const r of pendingReviews()) item('review:' + r.item_id, 'Roof items', `Check the type of ${r.label || r.item_id}`, 'Its size and its type do not match.', []);
+        for (const g of groupsNeedingLinkReview()) item('link:' + g.members.join('+'), 'Roof items', `Check that ${g.members.join(' and ')} are one item`, 'They are farther apart than usual, or changed.', []);
+      }
+      const box = (panel, task, what, why, faces, more) => add({ id: `${panel}:${what}`, panel, task, what, why, faces: faces || [],
+        building: (faces || []).length ? buildingWords(structureOfFace(faces[0])) : '', ...(more || {}) });
+      for (const t of fieldRepairsAwaiting()) box('fieldRepairPanel', 'Field repairs', `Confirm ${t.replace(/ is not confirmed$/, '')}`, 'It is not calculated until you confirm it.');
+      for (const id of patchClustersAwaitingConfirmation()) box('repairPatchPanel', 'Overlapping repairs', `Confirm combined patch ${id}`, 'It is not calculated until you confirm it.');
+      for (const t of transitionWidthDraftProblems()) box('transitionReinforcementPanel', 'Pitch breaks', 'Correct a strip width', String(t));
+      for (const g of edgeFacetGroups()) {
+        box('edgeAssemblyPanel', 'Edges', `Say how the roof covering is installed on ${sectionWords(g.facets.map((f) => f.face_id))}`,
+          'The edge choices depend on it.', g.facets.map((f) => String(f.face_id)),
+          { id: 'edge-method:' + g.key, building: buildingWords(g.sid), target: () => box1(`[data-edge-group="${CSS.escape(g.key)}"]`) });
+      }
+      for (const g of edgeRunGroups()) {
+        box('edgeAssemblyPanel', 'Edges', `Choose the work for ${countWords(g.runs.length, 'edge')}`, 'Each edge of a replaced section needs an answer.',
+          g.runs.flatMap((e) => facesInText(e.host_face_id)),
+          { id: 'edge-work:' + g.key, building: buildingWords(g.sid), lines: g.runs.map((e) => String(e.run_id)), target: () => box1(`[data-edge-run-group="${CSS.escape(g.key)}"]`) });
+      }
+      for (const lid of state.edgeAssemblyDrafts.keys()) {
+        const e = ((state.lastEdgeScope || {}).edge_assemblies || []).find((x) => x && String(x.run_id) === lid);
+        if (!e || !state.edgeAssemblies.has(lid)) continue;
+        box('edgeAssemblyPanel', 'Edges', `Save or keep ${edgeRunName(e)} as it was`, 'You opened it to change it.', facesInText(e.host_face_id),
+          { id: 'edge-one:' + lid, lines: [lid], target: () => box1(`[data-edge-run-id="${CSS.escape(lid)}"]`) });
+      }
+      for (const [sid, d] of state.layerDrafts.entries()) {
+        if (d.parked) {
+          if (!liveLayerFacets(d.sid).length) continue;                          // nothing of that building is being replaced now: there is nothing to answer
+          box('layerStackPanel', 'Under the roof covering', `${d.carried ? 'Check your earlier answer' : 'Save or discard what you entered'} for ${sectionWords(d.faces)}`, waitingLayerWords(d), d.faces,
+            { id: 'layer-parked:' + sid, building: buildingWords(d.sid), target: () => box1(`[data-layer-parked="${CSS.escape(sid)}"]`) });
+          continue;
+        }
+        const faces = !d.touched ? [] : layerPicked(sid).length ? layerPicked(sid) : layerPool(sid);      // still unsaved when no section is ticked
+        if (faces.length) {
+          box('layerStackPanel', 'Under the roof covering', d.carried ? `Check your earlier answer for ${sectionWords(faces)} and save it` : `Save or discard what you entered for ${sectionWords(faces)}`,
+            d.carried ? 'Something it was based on changed.' : 'It is not part of the scope until you save it.', faces,
+            { id: 'layer-draft:' + sid, building: buildingWords(sid), target: () => box1(`[data-layer-editor="${CSS.escape(sid)}"]`) });
+        }
+      }
+      const pend = (state.lastReviewScope && Array.isArray(state.lastReviewScope.pending_confirmations)) ? state.lastReviewScope.pending_confirmations : [];
+      for (const p of pend) {
+        const kind = String(p.kind || '');
+        if (kind === 'EDGE_ASSEMBLY_APPLICATION_METHOD' || kind === 'EDGE_ASSEMBLY_ANSWER') continue;      // counted above, one for each matching set
+        const panel = reviewPanelForKind(kind);
+        const faces = facesInText(p.host_face_id).concat((p.members || []).map(String).filter((m) => facetById(m)));
+        const lines = panel === 'valleyAssemblyPanel' || panel === 'transitionReinforcementPanel' || panel === 'wallRunPanel' ? (p.members || []).flatMap((m) => String(m).split('+')) : [];
+        const surface = panel === 'layerStackPanel' && kind === 'LAYER_STACK_SURFACE_CHOICE';
+        const sid = faces.length ? structureOfFace(faces[0]) : '';
+        if (surface && (state.layerDrafts.get(sid) || {}).touched && layerPicked(sid).some((f) => faces.includes(f))) continue;      // being answered now: counted above
+        const aid = surface ? (layerStackAssignmentsOf(faces[0]).override || layerStackAssignmentsOf(faces[0]).group) : null;
+        box(panel, reviewCardTitle(panel), surface ? `Choose what to do about the surface on ${sectionWords(faces)}` : `Answer ${reviewCardTitle(panel).toLowerCase()}${faces.length ? ' on ' + sectionWords(faces) : ''}`,
+          surface ? 'It is marked not suitable.' : String(p.reason || ''), Array.from(new Set(faces)), { id: `pend:${kind}:${(p.members || []).join('+')}`, lines,
+            ...(aid ? { open: () => editLayerStack(aid, sid), target: () => box1(`[data-layer-editor="${CSS.escape(sid)}"]`) } : {}) });
+      }
+      if (hasAnySelection() && !highSlopeDecided()) {
+        add({ id: 'high', task: 'Slopes and height', what: 'Say which sections are 2 stories, or that none are', why: 'The measurement does not say how high the roof is.',
+          open: () => { state.slopePanelOpen = true; renderSlopePanel(); }, target: () => document.getElementById('noHighSlope') });
+      }
+      return out;
+    }
+    const box1 = (selector) => document.querySelector(selector);
+
+    // Work chosen here that a report cannot carry as it stands. It does not stop Continue; page 4 says the same and links back here.
+    function laterIssues() {
+      const sc = state.lastReviewScope || {};
+      const out = [];
+      for (const u of (Array.isArray(sc.unsupported_operations) ? sc.unsupported_operations : [])) {
+        const faces = facesInText(u.face_id);
+        const line = /(?:RUN|STACK) ([^:]+):/.exec(String(u.event || ''));
+        out.push({ id: `held:${u.component_type}:${u.face_id}:${u.event}`, panel: reviewPanelForType(u.component_type), faces, lines: line ? line[1].split('+') : [], item: line ? line[1].trim() : '',
+          target: () => heldPlace(u.component_type, line ? line[1].trim() : '', faces),
+          where: faces.length ? `${buildingWords(structureOfFace(faces[0]))} · ${sectionWords(faces)}` : '', reason: String(u.reason || '').replace(/^FRAME: /, '') || 'This work cannot be calculated as selected.',
+          record: u });
+      }
+      for (const h of (Array.isArray(sc.held_operations) ? sc.held_operations : [])) {
+        out.push({ id: `held:${h.operation}:${(h.edge_ids || []).join('+')}`, panel: null, faces: [], lines: (h.edge_ids || []).map(String),
+          where: h.building ? String(h.building) : '', reason: String(h.reason || 'This work has no rule in this version, so it is not calculated.')
+            + (h.cause === 'NO_UNIQUE_BUILDING' ? ' Check the roof measurement, then correct it or change the selections that call for this work.' : ''), record: h });
+      }
+      for (const h of (Array.isArray(sc.low_slope_holds) ? sc.low_slope_holds : [])) {       // FRAME IMPLAYER2: these stop a report too, and never Continue
+        const oid = String(h.object_id || ''), faces = (h.facet_ids || []).map(String).filter((f) => facetById(f));
+        out.push({ id: `held:low_slope:${oid}:${h.code || ''}:${h.part || ''}`, item: oid, panel: 'lowSlopePanel', faces, lines: [], where: `${oid}${faces.length ? ` on ${sectionWords(faces)}` : ''}`,
+          target: () => box1(`[data-low-slope-id="${CSS.escape(oid)}"]`), reason: String(h.reason || 'This item is not settled yet.'), record: { component_type: 'low_slope', face_id: faces.join('+') } });
+      }
+      return out;
+    }
+    // FRAME IMPLAYER2: the very row a held item is about: its edge, its answer for those sections, or its own entry; null = the card itself
+    function heldPlace(type, id, faces) {
+      const q = (attr, v) => box1(`[${attr}="${CSS.escape(v)}"]`);
+      const byFace = Array.from(document.querySelectorAll('[data-layer-sections]')).find((x) => faces.some((f) => x.getAttribute('data-layer-sections').split('+').includes(f)));
+      return type === 'layer_stack' ? byFace || q('data-layer-answer', id) : type === 'edge_assembly' ? q('data-edge-run-id', id)
+        : type === 'valley_assembly' ? q('data-valley-run-id', id) : type === 'wall_run' ? q('data-wall-run-id', id) : type === 'field_repair' ? q('data-field-repair-id', id) : null;
+    }
+
+    // ---- the diagram: the places a question is about
+    function reviewLineXY(id) {
+      const key = String(id);
+      const run = (((state.lastEdgeScope || {}).edge_assemblies) || []).find((e) => e && String(e.run_id) === key);
+      if (run && Array.isArray(run.line_xy) && run.line_xy.length > 1) return run.line_xy;
+      const rd = state.roofData || {};
+      const found = (rd.valleys || []).find((v) => String(v.valley_id) === key) || (rd.transitions || []).concat(rd.ridges || []).find((t) => String(t.edge_id) === key);
+      return found && Array.isArray(found.line) ? found.line : null;
+    }
+    function drawReviewLayer() {
+      const layer = document.getElementById('reviewLayer');
+      if (!layer || !state.transform) return;
+      while (layer.firstChild) layer.removeChild(layer.firstChild);
+      for (const fid of reviewUi.shown.faces) {
+        const f = facetById(fid);
+        if (f && Array.isArray(f.polygon) && f.polygon.length > 2) layer.appendChild(makeSvgEl('polygon', { class: 'review-face', points: pointsAttr(f.polygon) }));
+      }
+      const runs = (((state.lastEdgeScope || {}).edge_assemblies) || []).filter((e) => e && Array.isArray(e.line_xy) && e.line_xy.length > 1 && state.replacedFacets.has(String(e.host_face_id)));
+      for (const e of runs) {                                                  // the edges in scope: tap one to go to its question
+        const id = String(e.run_id);
+        const done = state.edgeAssemblies.has(id);
+        layer.appendChild(makeSvgEl('polyline', { class: 'review-edge' + (done ? ' done' : ''), points: pointsAttr(e.line_xy) }));
+        const hit = makeSvgEl('polyline', { class: 'review-edge-hit', points: pointsAttr(e.line_xy), role: 'button', tabindex: 0,
+          'aria-label': `${edgeRunWords(e)}: ${done ? 'decided' : 'not decided'}. Open its question.` });
+        const go = () => goToPlace({ panel: 'edgeAssemblyPanel', faces: facesInText(e.host_face_id), lines: [id], target: () => box1(`[data-edge-pick="${CSS.escape(id)}"]`) || box1(`[data-edge-run-id="${CSS.escape(id)}"]`) });
+        hit.addEventListener('click', (event) => {
+          if (state.tapToPlaceMode || state.assignSystemMode || state.fieldRepairPlaceMode || state.suppressNextClick) return;      // that tap belongs to the open mode
+          event.stopPropagation(); go();
+        });
+        hit.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); go(); } });
+        layer.appendChild(hit);
+      }
+      for (const id of reviewUi.shown.lines) {
+        const xy = reviewLineXY(id);
+        if (xy) layer.appendChild(makeSvgEl('polyline', { class: 'review-line', points: pointsAttr(xy) }));
+      }
+    }
+    function showOnDiagram(faces, lines) {
+      reviewUi.shown = { faces: Array.from(new Set((faces || []).map(String))), lines: Array.from(new Set((lines || []).map(String))) };
+      drawReviewLayer();
+    }
+    function markPlace(el, faces, lines) { el.setAttribute('data-place', JSON.stringify([faces || [], lines || []])); return el; }
+    for (const name of ['focusin', 'pointerover']) {                            // the card in hand is the place shown on the diagram
+      document.addEventListener(name, (event) => {
+        const el = event.target && event.target.closest ? event.target.closest('[data-place]') : null;
+        const place = el ? el.getAttribute('data-place') : null;
+        if (!place || place === JSON.stringify([reviewUi.shown.faces, reviewUi.shown.lines])) return;
+        try { const [f, l] = JSON.parse(place); showOnDiagram(f, l); } catch (_e) { /* nothing to show */ }
+      });
+    }
+
+    // ---- going to a question and back
+    function openCard(panel) {
+      const card = panel ? document.querySelector(`.work-card[data-card="${panel}"]`) : null;
+      if (card && !card.hidden) { card.open = true; reviewUi.cards.set(panel, true); }
+    }
+    function goToPlace(d) {
+      if (!d) return;
+      if (!reviewUi.returnTo) reviewUi.returnTo = { x: window.scrollX, y: window.scrollY, viewport: { ...state.viewport }, shown: reviewUi.shown };
+      if (d.open) d.open();
+      openCard(d.panel);
+      showOnDiagram(d.faces, d.lines);
+      reviewUi.atDecision = d.id || '';
+      const el = (d.target && d.target()) || (d.panel && document.getElementById(d.panel)) || null;
+      if (el) {
+        for (let up = el.parentElement; up; up = up.parentElement) if (up.tagName === 'DETAILS') up.open = true;
+        el.scrollIntoView({ block: 'center' });
+        const use = el.matches('button, input, select, summary, [tabindex]') ? el : el.querySelector('input, select, button, summary');
+        if (use) use.focus({ preventScroll: true });
+      }
+      document.getElementById('returnBar').hidden = false;
+    }
+    function returnToView() {
+      const back = reviewUi.returnTo;
+      reviewUi.returnTo = null;
+      document.getElementById('returnBar').hidden = true;
+      if (!back) return;
+      state.viewport = { ...back.viewport };
+      applyViewportTransform();
+      showOnDiagram(back.shown.faces, back.shown.lines);
+      window.scrollTo(back.x, back.y);
+      document.getElementById('nextDecision').focus({ preventScroll: true });
+    }
+    function goToNextDecision() {
+      const list = openDecisions();
+      if (!list.length) return;
+      goToPlace(list[(list.findIndex((d) => d.id === reviewUi.atDecision) + 1) % list.length]);
+    }
+
+    // ---- the list, the flag and the cards' own summaries
+    function reviewButton(d, extra) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'decision-item'; b.setAttribute('data-decision', d.id);
+      const what = document.createElement('strong'); what.textContent = d.what; b.appendChild(what);
+      if (d.why) { const why = document.createElement('span'); why.textContent = d.why; b.appendChild(why); }
+      markPlace(b, d.faces, d.lines);
+      b.addEventListener('click', () => goToPlace(d));
+      if (extra) b.classList.add(extra);
+      return b;
+    }
+    function refreshReview() {
+      reviewUi.due = false;
+      if (!state.roofData) return;
+      const list = openDecisions();
+      const later = laterIssues();
+      const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest('#decisionPanel [data-decision]') : null;
+      const focusId = focused ? focused.getAttribute('data-decision') : null;
+      const panel = document.getElementById('decisionPanel');
+        const working = hasAnySelection();
+      const updating = engineWork.pending;                                      // the list is from before the latest change until the result arrives
+      panel.hidden = !working && !list.length && !later.length;
+      panel.innerHTML = '';
+      const head = document.createElement('h2');
+      head.textContent = list.length ? `${countWords(list.length, 'decision')} left before page 3${updating ? ' (updating)' : ''}` : updating ? 'Updating what is left to decide' : 'No decisions left for page 3';
+      panel.appendChild(head);
+      const groups = new Map();
+      for (const d of list) { const k = [d.building, d.task].filter(Boolean).join(' · '); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(d); }
+      for (const [name, ds] of groups) {
+        const h = document.createElement('h3'); h.textContent = name; panel.appendChild(h);
+        for (const d of ds) panel.appendChild(reviewButton(d));
+      }
+      if (later.length) {
+        const more = document.createElement('details'); more.className = 'later-issues'; more.open = reviewUi.cards.get('later') !== false;
+        const s = document.createElement('summary'); s.textContent = `${countWords(later.length, 'item')} to change before a report can be made`;
+        s.addEventListener('click', () => reviewUi.cards.set('later', !more.open));
+        more.appendChild(s);
+        const note = document.createElement('p'); note.className = 'note'; note.textContent = 'You can go on to page 3 now. Page 4 will send you back here for these.'; more.appendChild(note);
+        for (const l of later) more.appendChild(reviewButton({ ...l, what: l.where ? `${reviewCardTitle(l.panel)}: ${l.where}` : reviewCardTitle(l.panel), why: l.reason }, 'later'));
+        panel.appendChild(more);
+      }
+      if (focusId) { const again = panel.querySelector(`[data-decision="${CSS.escape(focusId)}"]`); if (again) again.focus({ preventScroll: true }); }
+      const flag = document.getElementById('nextDecision');
+      flag.hidden = panel.hidden;
+      flag.disabled = !list.length;
+      flag.classList.toggle('done', !list.length && !updating);
+      const first = list[0];
+      flag.textContent = first ? `${countWords(list.length, 'decision')} left · ${[first.building, first.task].filter(Boolean).join(', ')} · Go to next` : updating ? 'Updating what is left to decide' : 'All page 2 decisions are made';
+      for (const [id] of REVIEW_CARDS) {
+        const card = document.querySelector(`.work-card[data-card="${id}"]`);
+        const body = document.getElementById(id);
+        if (!card || !body) continue;
+        const shown = body.style.display !== 'none';
+        const open = list.filter((d) => d.panel === id).length;
+        const held = later.filter((l) => l.panel === id).length;
+        const before = reviewUi.left.get(id);
+        card.hidden = !shown;
+        if (!shown) { reviewUi.left.delete(id); continue; }
+        if (before === undefined) card.open = reviewUi.cards.has(id) ? reviewUi.cards.get(id) : open + held > 0;       // first seen: open when it needs something
+        else if (updating) { /* wait for the result before opening or closing a card */ }
+        else if (before > 0 && open + held === 0) { card.open = false; reviewUi.cards.delete(id); }          // just finished: closes itself; the summary stays
+        else if (before === 0 && open + held > 0 && reviewUi.cards.get(id) !== false) card.open = true;
+        if (!updating || before === undefined) reviewUi.left.set(id, open + held);
+        const note = card.querySelector('.card-note');
+        note.textContent = [open ? `${countWords(open, 'decision')} left` : '', held ? `${countWords(held, 'item')} to change before a report` : '', cardSummary(id)].filter(Boolean).join(' · ') || 'Nothing left to decide';
+        card.classList.toggle('needs', open + held > 0);
+      }
+      drawReviewLayer();
+    }
+    function cardSummary(id) {
+      if (id === 'edgeAssemblyPanel') return edgeSummaryWords();
+      if (id === 'layerStackPanel') return layerSummaryWords();
+      return '';
+    }
+    function reviewChanged() {                                                  // many renders in one step: one refresh
+      if (reviewUi.due) return;
+      reviewUi.due = true;
+      queueMicrotask(() => keepPlace(refreshReview));
+    }
+    {
+      const watch = new MutationObserver(reviewChanged);
+      for (const [id] of REVIEW_CARDS) {
+        const body = document.getElementById(id);
+        if (body) watch.observe(body, { childList: true, attributes: true, attributeFilter: ['style'] });
+        const card = document.querySelector(`.work-card[data-card="${id}"]`);
+        if (card) card.querySelector('summary').addEventListener('click', () => reviewUi.cards.set(id, !card.open));      // the person's own choice is kept
+      }
+      document.getElementById('nextDecision').addEventListener('click', goToNextDecision);
+      document.getElementById('returnButton').addEventListener('click', returnToView);
+      document.getElementById('returnNext').addEventListener('click', goToNextDecision);
+    }
+
+    // The page redraws its cards when a result arrives. What the person is looking at stays where it is, and the control in hand keeps the focus.
+    function keepPlace(draw) {
+      const active = document.activeElement;
+      const key = active && active.getAttribute ? active.getAttribute('data-keep') : null;
+      const anchor = (active && active.closest && active.closest('.work-card, .penetration-list, .canvas-panel'))
+        || Array.from(document.querySelectorAll('.canvas-panel, .work-card:not([hidden]), .penetration-list, .metric-grid')).find((el) => el.getBoundingClientRect().bottom > 0);
+      const inner = key ? active : null;
+      const top = (inner || anchor) ? (inner || anchor).getBoundingClientRect().top : 0;
+      try { return draw(); } finally {
+        const now = key ? document.querySelector(`[data-keep="${CSS.escape(key)}"]`) : null;
+        if (now && document.activeElement !== now) now.focus({ preventScroll: true });
+        const at = now || (inner ? null : anchor);
+        if (at && at.isConnected) { const by = at.getBoundingClientRect().top - top; if (Math.abs(by) > 1) window.scrollBy(0, by); }
+      }
+    }
+
+    // ---- shared controls: a choice with its own short help. Opening help never picks, changes or recalculates anything.
+    // FRAME IMPLAYER2: the package's own drawing, shown as it gives it: outlines with a role each. The page knows no material and draws nothing of its own;
+    // anything that is not a plain outline is left out, and the words beside it always say the same.
+    const PICTURE_ROLES = ['support', 'covering', 'removed', 'added', 'added_strip'];
+    function helpPicture(p) {
+      const view = p && p.alt && Array.isArray(p.view) && p.view.length === 2 && p.view.every((n) => Number.isFinite(n) && n > 0) ? p.view : null;
+      const shapes = view && Array.isArray(p.shapes) ? p.shapes.filter((x) => x && PICTURE_ROLES.includes(x.role) && typeof x.d === 'string' && /^[MLHVZ0-9 .,-]+$/.test(x.d)) : [];
+      if (!shapes.length) return null;
+      const svgEl = makeSvgEl('svg', { viewBox: `0 0 ${view[0]} ${view[1]}`, role: 'img', 'aria-label': p.alt, class: 'help-picture' });
+      for (const x of shapes) svgEl.append(makeSvgEl('path', { d: x.d, class: x.role }));
+      return svgEl;
+    }
+    function helpFor(key, title, text, picture) {
+      const id = 'help-' + key.replace(/[^\w-]/g, '_');
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'help-button'; button.textContent = '?';
+      button.setAttribute('aria-label', `What “${title}” means`); button.setAttribute('aria-controls', id); button.setAttribute('data-keep', 'h:' + key);
+      const aside = document.createElement('div');
+      aside.id = id; aside.className = 'help-text'; aside.textContent = text;
+      const art = helpPicture(picture);
+      if (art) { const cap = document.createElement('small'); cap.textContent = picture.alt + ' Drawing only, not to scale.'; aside.append(art, cap); }
+      const show = (on) => { aside.hidden = !on; button.setAttribute('aria-expanded', String(on)); };
+      show(reviewUi.openHelp.has(key));
+      button.addEventListener('click', () => {
+        const on = !reviewUi.openHelp.has(key);
+        if (on) reviewUi.openHelp.add(key); else reviewUi.openHelp.delete(key);
+        show(on);
+      });
+      return [button, aside];
+    }
+    // options: [{id, label, help, picture}]; pick(id) is called when the person chooses one
+    function choiceGroup(key, question, options, current, pick, field, note) {
+      const set = document.createElement('fieldset'); set.className = 'choice-group'; set.setAttribute('data-choice-field', field);
+      const legend = document.createElement('legend'); legend.textContent = question; set.appendChild(legend);
+      if (note) { const n = document.createElement('p'); n.className = 'note'; n.textContent = note; set.appendChild(n); }
+      for (const o of options) {
+        const row = document.createElement('div'); row.className = 'choice-row';
+        const label = document.createElement('label');
+        const input = document.createElement('input');
+        input.type = 'radio'; input.name = key + '|' + field; input.value = String(o.id); input.checked = current !== null && current !== undefined && String(current) === String(o.id);
+        input.setAttribute('data-keep', `c:${key}|${field}|${o.id}`); input.setAttribute('data-choice-value', String(o.id));
+        input.addEventListener('change', () => { if (input.checked) pick(o.id); });
+        label.append(input, document.createTextNode(' ' + o.label));
+        if (o.tag) { const t = document.createElement('small'); t.className = 'choice-tag'; t.textContent = o.tag; label.appendChild(t); }      // FRAME IMPLAYER2: where a suggestion comes from
+        row.appendChild(label);
+        if (o.help) { const [b, a] = helpFor(`${key}|${field}|${o.id}`, o.label, o.help, o.picture); row.append(b, a); }
+        set.appendChild(row);
+      }
+      return set;
+    }
+    function pickList(key, rows, skip, redraw) {                                 // rows: [[id, words, attribute]]; everything is ticked until the person takes one out
+      const wrap = document.createElement('div'); wrap.className = 'pick-list';
+      for (const [id, words, attr] of rows) {
+        const label = document.createElement('label');
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !skip.has(id);
+        cb.setAttribute(attr, id); cb.setAttribute('data-keep', `p:${key}|${id}`);
+        cb.addEventListener('change', () => { if (cb.checked) skip.delete(id); else skip.add(id); redraw(); });
+        label.append(cb, document.createTextNode(' ' + words)); wrap.appendChild(label);
+      }
+      if (rows.length > 2) {
+        for (const [text, all] of [['Select all', true], ['Select none', false]]) {
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'btn secondary'; b.textContent = text; b.setAttribute('data-keep', `a:${key}|${all}`);
+          b.addEventListener('click', () => { skip.clear(); if (!all) rows.forEach((r) => skip.add(r[0])); redraw(); });
+          wrap.appendChild(b);
+        }
+      }
+      return wrap;
+    }
+    function actionButton(text, action, onClick, primary) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = primary ? 'primary' : 'btn secondary';
+      b.setAttribute('data-action', action); b.textContent = text; b.addEventListener('click', onClick);
+      return b;
+    }
+
+    // The typed or half-made answers that are not confirmed yet, the cards and the view. Kept apart from every confirmed answer, in this browser only,
+    // for this claim only (its session stamp). Read back as drafts: each still has to pass its own reader and be saved by the person.
+    const DRAFT_KEY = 'woodShakeWorkbench.page2Draft';
+    let storageProblem = '';
+    function page2DraftNow() {
+      const packed = (map) => Array.from(map.entries()).map(([k, d]) => [k, { ...d, skip: Array.from((d && d.skip) || []) }]);
+      return { v: 1, stamp: sessionStorage.getItem('woodShakeWorkbench.sessionStamp'), layers: packed(state.layerDrafts), edgeMethods: packed(state.edgeMethodDrafts),
+        edgeGroups: packed(state.edgeGroupDrafts), edgeRuns: Array.from(state.edgeAssemblyDrafts.entries()), valleys: Array.from(state.valleyAssemblyDrafts.entries()),
+        widths: Array.from(state.transitionWidthDrafts.entries()), cards: Array.from(reviewUi.cards.entries()), scroll: [window.scrollX, window.scrollY],
+        viewport: { scale: viewportScale(), x: Number(state.viewport.x || 0), y: Number(state.viewport.y || 0) },
+        itemTypes: Array.from(userAppTypeDrafts.entries()).map(([id, type]) => [id, type, ['width', 'height', 'name'].map((k) => {
+          const x = document.querySelector(`[data-edit-draft-${k}="${CSS.escape(id)}"]`); return x ? String(x.value) : ''; })]),
+        editor: openEditorNow(), lowSlope: state.lowSlopeDraft || null, lowSlopeOpen: Boolean(state.lowSlopeEntryOpen) };          // FRAME IMPLAYER2
+    }
+    function restorePage2Draft() {
+      let d = null;
+      try { d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch (_e) { d = null; }
+      if (!d || d.v !== 1 || !d.stamp || d.stamp !== sessionStorage.getItem('woodShakeWorkbench.sessionStamp')) return null;       // another claim's draft is never read
+      const pairs = (list) => (Array.isArray(list) ? list : []).filter((e) => Array.isArray(e) && typeof e[0] === 'string' && e[1] && typeof e[1] === 'object');
+      const unpack = (list) => new Map(pairs(list).map(([k, x]) => [k, { ...x, skip: new Set((Array.isArray(x.skip) ? x.skip : []).map(String)) }]));
+      if (d.lowSlope && typeof d.lowSlope === 'object') state.lowSlopeDraft = d.lowSlope;
+      state.lowSlopeEntryOpen = d.lowSlopeOpen === true;
+      state.layerDrafts = new Map(Array.from(unpack(d.layers).entries()).map(([k, x]) => [k, { ...freshLayerDraft(), ...x,
+        faces: (Array.isArray(x.faces) ? x.faces : []).map(String),
+        layers: Array.isArray(x.layers) ? x.layers.filter((l) => l && typeof l === 'object') : [], boardStatus: { ISO: null, COVER: null, ...(x.boardStatus || {}) }, areas: { ...(x.areas || {}) } }]));
+      state.edgeMethodDrafts = unpack(d.edgeMethods);
+      state.edgeGroupDrafts = unpack(d.edgeGroups);
+      state.edgeAssemblyDrafts = new Map(pairs(d.edgeRuns).filter(([k]) => state.edgeAssemblies.has(k)));
+      state.valleyAssemblyDrafts = new Map(pairs(d.valleys));
+      state.transitionWidthDrafts = new Map((Array.isArray(d.widths) ? d.widths : []).filter((e) => Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'string'));
+      reviewUi.cards = new Map((Array.isArray(d.cards) ? d.cards : []).filter((e) => Array.isArray(e) && typeof e[0] === 'string').map(([k, v]) => [k, v === true]));
+      const v = d.viewport || {};
+      if ([v.scale, v.x, v.y].every((n) => typeof n === 'number' && Number.isFinite(n))) { state.viewport = { scale: v.scale, x: v.x, y: v.y, initialized: true }; applyViewportTransform(); }
+      return d;
+    }
+    // ===================== FRAME IMPLAYER2 — AN OPEN EDITOR SURVIVES LEAVING THE PAGE =====================
+    // The small forms on the roof (a new item, a repair across a pitch break, a ridge vent, what is at a transition) hold what is typed until their own
+    // Save or Create. That text is kept with the other drafts, for this claim only, and the same form is opened again with it. Nothing in it counts, and
+    // nothing is saved for the person: the form's own button and its own checks still decide.
+    const EDITOR_WORDS = { create: 'a new item', form: 'a new item', local: 'a repair across a pitch break', ridge: 'a ridge vent', gate: 'a transition' };
+    const formFields = (box) => Array.from(box.querySelectorAll('input, select, textarea')).filter((x) => x.type !== 'radio' && x.type !== 'checkbox');
+    const repairPick = (box) => { const on = box.querySelector('.repair-toggle button.on'); return on ? on.textContent : ''; };
+    function openEditorNow() {
+      const box = (id) => { const x = document.getElementById(id); return x && x.isConnected && x.classList.contains('visible') ? x : null; };
+      const values = (x) => formFields(x).map((f) => String(f.value));
+      const c = box('userAppCreatePopup'), a = state.activeUserAppCreate;
+      if (c && a && !a.finalized) return { kind: 'create', face: a.hostFacetId, point: a.sharedPoint, item: a.pendingDesignator, values: values(c), repair: repairPick(c) };
+      if (state.userAppFormOpen && userAppForm && userAppForm.firstChild) return { kind: 'form', values: values(userAppForm), repair: repairPick(userAppForm) };
+      const l = box('fieldRepairPopup');
+      if (l && l.hasAttribute('data-local-transition-id') && !state.activeFieldRepairId) {
+        return { kind: 'local', id: l.getAttribute('data-local-transition-id'), edge: l.getAttribute('data-local-transition-edge') || '', values: values(l) };
+      }
+      const r = document.getElementById('ridgeForm');
+      if (r && state.activeRidgeForm) { const f = r.querySelector('.ridge-lf'); return { kind: 'ridge', form: { ...state.activeRidgeForm, ...(f && f.value !== '' ? { vented_LF: f.value } : {}) } }; }
+      if (document.getElementById('transitionGate') && state.activeTransitionGate) return { kind: 'gate', gate: { ...state.activeTransitionGate } };
+      return null;
+    }
+    function reopenItemTypes(list) {                                              // a type picked for a placed item and not applied yet, with its size and name
+      const live = (Array.isArray(list) ? list : []).filter((x) => Array.isArray(x) && userAppById(x[0]) && typeof x[1] === 'string' && x[1]);
+      if (!live.length) return;
+      for (const [id, type] of live) userAppTypeDrafts.set(String(id), type);
+      openUserAppPopup(live[0][0]);
+      renderPenetrationList();
+      for (const [id, , typed] of live) ['width', 'height', 'name'].forEach((k, i) => document.querySelectorAll(`[data-edit-draft-${k}="${CSS.escape(String(id))}"]`)
+        .forEach((x) => { x.value = Array.isArray(typed) ? String(typed[i] || '') : ''; }));
+      setStatus('success', `The type change you started for ${andWords(live.map((x) => x[0]))} is open again. It is not applied yet.`);
+    }
+    function reopenEditor(rec) {
+      if (!rec || typeof rec !== 'object' || !EDITOR_WORDS[rec.kind] || state.busy) return;
+      const fill = (box) => {                                                    // put back as typed; each field's own listener sees it
+        formFields(box).forEach((f, i) => {
+          if (!Array.isArray(rec.values) || typeof rec.values[i] !== 'string' || f.value === rec.values[i]) return;
+          f.value = rec.values[i];
+          f.dispatchEvent(new Event('input', { bubbles: true })); f.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        const pick = Array.from(box.querySelectorAll('.repair-toggle button')).find((b) => rec.repair && b.textContent === rec.repair);
+        if (pick) pick.click();
+      };
+      let shown = null;
+      if (rec.kind === 'create' && facetById(rec.face) && Array.isArray(rec.point) && !isFacetExcluded(rec.face)) {
+        state.userAppurtenances = state.userAppurtenances.filter((x) => !(x.designator === rec.item && !x.type && !x.confirmed));      // the empty marker the form made before
+        openUserAppCreatePopup(rec.face, rec.point.map(Number), viewportPoint(rec.point.map(Number)));
+        shown = document.getElementById('userAppCreatePopup');
+        if (shown) fill(shown);
+      } else if (rec.kind === 'form') {
+        state.userAppFormOpen = true; state.penetrationPanelExpanded = true;
+        renderUserAppForm(); renderPenetrationList();
+        shown = userAppForm; fill(userAppForm);
+      } else if (rec.kind === 'local' && transitionById(rec.edge) && (rec.id === 'new' || state.localTransitionRepairs.has(rec.id))) {
+        openLocalTransitionPopup(rec.id === 'new' ? null : rec.id, rec.edge);
+        shown = document.getElementById('fieldRepairPopup');
+        if (shown) fill(shown);
+      } else if (rec.kind === 'ridge' && rec.form && ridgeById(rec.form.edgeId)) {
+        renderRidgeForm({ ...rec.form }); shown = document.getElementById('ridgeForm');
+      } else if (rec.kind === 'gate' && rec.gate && transitionById(rec.gate.edgeId)) {
+        renderTransitionGate({ ...rec.gate }); shown = document.getElementById('transitionGate');
+      }
+      setStatus(shown ? 'success' : 'error', shown ? `What you were entering for ${EDITOR_WORDS[rec.kind]} is open again. It is not saved yet.`
+        : `What you were entering for ${EDITOR_WORDS[rec.kind]} could not be opened again, because its place on the roof is not there now.`);
+    }
+    // What leaving would lose, in the person's words; '' when everything is kept. The browser's own question is only the second line of defence.
+    function lostByLeaving() {
+      if (storageProblem) return 'This browser could not store your latest work on this page. If you leave now, that work is lost.';
+      const open = Array.from(document.querySelectorAll('[data-local-transition-question]')).some((x) => x.checked);
+      return open ? 'You answered some of the questions for a repair across a pitch break but did not confirm them. Those answers are not kept.' : '';
+    }
+    function leaveTo(address) {
+      const lost = lostByLeaving();
+      const go = () => { window.removeEventListener('beforeunload', askBeforeLeaving); window.location.href = address; };
+      if (!lost) { go(); return; }
+      const box = document.getElementById('leaveNotice');
+      document.getElementById('leaveText').textContent = lost;
+      document.getElementById('leaveStay').onclick = () => { box.hidden = true; document.getElementById('backButton').focus(); };
+      document.getElementById('leaveGo').onclick = go;
+      box.hidden = false;
+      box.scrollIntoView({ block: 'center' });
+      document.getElementById('leaveStay').focus();
+    }
+    function askBeforeLeaving(event) { if (pageSuperseded) return; savePage2RestoreSnapshot(); if (storageProblem) { event.preventDefault(); event.returnValue = ''; } }
+    function showStorageProblem(message) {                                       // the question on leaving stands only while something is not stored
+      if (message && !storageProblem) window.addEventListener('beforeunload', askBeforeLeaving);
+      if (!message && storageProblem) window.removeEventListener('beforeunload', askBeforeLeaving);
+      storageProblem = message || '';
+      const box = document.getElementById('storageNotice');
+      box.hidden = !storageProblem;
+      box.textContent = storageProblem;
+    }
+    // Page 4 links back to the place a report is waiting for: page2.html#fix=<held-work type>~<facet ids>
+    function openLinkedPlace() {
+      const m = /^#fix=([\w-]*)(?:~([^~]*))?(?:~(.*))?$/.exec(window.location.hash || '');
+      if (!m) return false;
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      const panel = reviewPanelForType(m[1]) || (REVIEW_CARDS.find((c) => m[1] && c[2].some((k) => m[1].startsWith(k))) || [null])[0];
+      const faces = decodeURIComponent(m[2] || '').split('+').filter((f) => facetById(f));
+      const all = openDecisions().concat(laterIssues());
+      const item = decodeURIComponent(m[3] || '');
+      const hit = (item ? all.find((d) => d.panel === panel && d.item === item && (!faces.length || faces.some((f) => d.faces.includes(f)))) : null) || all.find((d) => d.panel === panel && faces.length && faces.some((f) => d.faces.includes(f))) || all.find((d) => panel && d.panel === panel) || all[0];
+      if (hit) goToPlace(hit); else if (panel || faces.length) goToPlace({ panel, faces, lines: [] });
+      return true;
+    }
+
     // ===================== State restore (back-nav preserves choices) =====================
     // The forward save (page2Selection + claimState consumed by page 3) is an engine-input
     // projection: it omits compute mode and stores user appurtenances only in engine coords
@@ -13535,9 +14657,15 @@
         const raw = JSON.stringify(snapshot);
         sessionStorage.setItem(RESTORE_KEY, raw);
         pageRestoreRaw = raw;
-      } catch (_e) { /* sessionStorage full / unavailable — restore simply won't fire */ }
+        sessionStorage.setItem(DRAFT_KEY, JSON.stringify(page2DraftNow()));      // FRAME IMPLAYER1: unsaved answers, apart from the confirmed ones
+        showStorageProblem('');
+      } catch (_e) {                                                             // FRAME IMPLAYER1: said, never silent
+        showStorageProblem('This browser could not store your latest work on this page. Stay on this page: leaving or reloading it now would lose that work. '
+          + 'Close other tabs of this site or free some space, then make any change here to try again.');
+      }
     }
 
+    let restoredDraft = null;                      // FRAME IMPLAYER1
     async function restorePage2FromSnapshot() {
       if (!sessionIsCurrent()) { showSuperseded(); return; }                     // FRAME IMPFIX3: the claim changed while this page loaded
       let snapshot = null;
@@ -13627,7 +14755,6 @@
         .filter((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && readEdgeAssemblyEntry(e[1]))
         .map(([k, v]) => [String(k), readEdgeAssemblyEntry(v)]));
       state.edgeAssemblyDrafts.clear();
-      state.edgeFacetChecks.clear();
       state.edgeHostFacts.clear();                // FRAME MB-01b Q4-EDGE r1a: re-baselined on the restored facts
       // FRAME MB-01b Q2-VALLEY r1: READ what was saved; a pre-Q2 snapshot has no key, which reads as "no answer" (the engine then
       // names every affected run pending — an old claim never inherits a valley answer).
@@ -13641,8 +14768,6 @@
       state.layerStacks = new Map((Array.isArray(snapshot.layerStacks) ? snapshot.layerStacks : [])
         .filter((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === 'string' && readLayerStackEntry(e[1]))
         .map(([k, v]) => [String(k), readLayerStackEntry(v)]));
-      state.layerStackDraft = null;
-      state.layerStackSelection.clear();
       state.layerStackHostFacts.clear();
       state.appurtSizes = new Map(
         (snapshot.appurtSizes || []).map(([k, v]) => [String(k), String(v)]));
@@ -13693,6 +14818,7 @@
         updateEaveIwsWarning();
       }
       pruneEmptySelections();
+      restoredDraft = restorePage2Draft();           // FRAME IMPLAYER1: this claim's unsaved answers come back as drafts
 
       // Reflect restored inputs in the UI, then recompute through the SAME path the app uses,
       // so totals + red shading come from the engine (never written backward from stale totals).
@@ -13771,6 +14897,12 @@
         setBusy(false);                     // FRAME IMPFIX32: before the restore's compute: the page is usable during it, and nothing here may
                                             // clear a later lock (Continue pressed meanwhile) when that compute ends
         await restorePage2FromSnapshot();   // Build: rehydrate saved workbench (if any), then recompute
+        if (pageSuperseded) return;
+        refreshReview();                    // FRAME IMPLAYER1: a link from page 4, or back where the page was left (unless the person has moved on)
+        if (restoredDraft) { reopenItemTypes(restoredDraft.itemTypes); if (restoredDraft.editor) reopenEditor(restoredDraft.editor); }       // FRAME IMPLAYER2
+        if (!openLinkedPlace() && restoredDraft && Array.isArray(restoredDraft.scroll) && window.scrollY === 0) {
+          window.scrollTo(Number(restoredDraft.scroll[0]) || 0, Number(restoredDraft.scroll[1]) || 0);
+        }
       } catch (error) {
         roofSummary.textContent = 'Roof could not be loaded.';
         setStatus('error', error && error.message ? error.message : 'The engine failed to load in the browser. Refresh and try again.');
@@ -13782,12 +14914,12 @@
       if (!state.roofData || state.busy) return;
       state.selectedValleys = new Map();
       // FRAME v106.2 — AN EXCLUDED FACET'S SIDE IS SKIPPED, NOT REFUSED. A valley between an excluded facet
-      // and a scoped one still needs the SCOPED side's work: each side applies its own (Joseph, entry 104).
-      // Refusing the whole bulk action over one correctly-declared facet would punish the declaration, and
-      // including the excluded side would emit a selection the engine refuses. So the valley is selected
-      // with that facet left out, and the BAR says which, persistently (coveringExcludedNote) — a status
-      // message would be overwritten by the compute that follows, and a skip the user cannot see is an
-      // under-scope. (v106.3: this comment said "the status SAYS which" after that moved to the bar.)
+
+
+
+
+
+
       for (const valley of state.roofData.valleys || []) {
         const bordering = Array.isArray(valley.bordering_facet_ids) ? valley.bordering_facet_ids : [];
         const kept = bordering.filter((f) => !isFacetExcluded(f)
@@ -13837,7 +14969,9 @@
       state.applicationMethods.clear();                                       // FRAME MB-01b Q4-EDGE r1: an explicit clear
       state.edgeAssemblies.clear();
       state.edgeAssemblyDrafts.clear();
-      state.edgeFacetChecks.clear();
+      state.edgeMethodDrafts.clear();                                         // FRAME IMPLAYER1: drafts go with the answers
+      state.edgeGroupDrafts.clear();
+      state.layerDrafts.clear();
       state.edgeHostFacts.clear();                                            // FRAME MB-01b Q4-EDGE r1a
       state.edgeClearedNote = '';
       state.valleyAssemblies.clear();                                         // FRAME MB-01b Q2-VALLEY r1: an explicit clear
@@ -13845,8 +14979,6 @@
       state.valleyHostFacts.clear();
       state.valleyClearedNote = '';
       state.layerStacks.clear();                                              // FRAME MB-01b Q5-LAYERS r1: an explicit clear
-      state.layerStackDraft = null;
-      state.layerStackSelection.clear();
       state.layerStackHostFacts.clear();
       state.layerStackClearedNote = '';
       state.transitionWidths.clear();                                         // FRAME MB-01b R3a r1: an explicit clear
@@ -13966,7 +15098,9 @@
     addUserAppButton.addEventListener('click', toggleUserAppFormFromHeader);
 
     document.getElementById('backButton').addEventListener('click', function () {
-      window.location.href = './index.html';
+      savePage2RestoreSnapshot();                  // FRAME IMPLAYER1: stored before leaving
+      if (pageSuperseded) return;
+      leaveTo('./index.html');                     // FRAME IMPLAYER2: says here, with Stay, what would be lost; nothing is lost by itself
     });
 
     // FRAME IMPFIX4: the one reset, in the claim codec. The page is covered and stops storing before anything is cleared.
@@ -13984,9 +15118,7 @@
       } finally { if (result !== 'started') button.disabled = false; }
     });
 
-    document.getElementById('continueButton').addEventListener('click', function () {
-      handleContinue();
-    });
+    for (const id of ['continueButton', 'continueButtonEnd']) document.getElementById(id).addEventListener('click', function () { handleContinue(); });
 
 
     svg.addEventListener('click', function (event) {

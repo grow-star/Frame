@@ -1,12 +1,12 @@
-#!/usr/bin/env python3
-# CHANGELOG 2026-07-04: notch valley_ids threaded from UI; fallback preserves anchor 3691.
-"""Layer 2 candidate-display and selection-surfacing helpers.
 
-This module is input surfacing only. It does not compute affected area, scope,
-comparison states, or report prose. It packages detected Module 1 candidates into
-JSON-native display rows and converts user-confirmed display selections into the
-confirmed-candidate payloads consumed by build_confirmation_from_selections.
-"""
+
+""
+
+
+
+
+
+
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Sequence,
 
 from candidate_emitters import emit_face_candidates, emit_penetration_candidates, emit_valley_candidates
 from notch_candidate_emitter import emit_notch_candidates
-from notch_candidate_emitter import emit_merged_slope_candidates   # FRAME WS03j (WS-K-08): page 2's merged picks
-from confirmation_builder import ConfirmationValidationError, classify_valley_id, classify_valley_id_list, valley_id_text   # FRAME WS03j4 (A)
+from notch_candidate_emitter import emit_merged_slope_candidates   
+from confirmation_builder import ConfirmationValidationError, classify_valley_id, classify_valley_id_list, valley_id_text   
 
 
 TYPE_OPTIONS = ("PIPE", "CHIMNEY", "SKYLIGHT")
@@ -24,11 +24,11 @@ SIZE_OPTIONS = ("S", "A", "L")
 
 
 def build_display_model(geom: Any) -> dict[str, Any]:
-    """Return JSON-native display rows for the Workbench candidate layer."""
+    ""
     face_candidates = emit_face_candidates(geom)
     valley_candidates = emit_valley_candidates(geom)
     penetration_candidates = emit_penetration_candidates(geom)
-    notch_candidates = emit_merged_slope_candidates(geom)   # FRAME WS03j (WS-K-08)
+    notch_candidates = emit_merged_slope_candidates(geom)   
     face_by_id = {str(candidate.source_ids[0]): candidate for candidate in face_candidates}
 
     valley_rows: List[dict[str, Any]] = []
@@ -107,25 +107,25 @@ def build_display_model(geom: Any) -> dict[str, Any]:
 
 
 def confirmed_candidates_from_selection(geom: Any, selection_dict: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Convert confirmed UI/workbench selections into confirmed candidate payloads.
+    ""
 
-    This accepts either the five-collection confirmation selection used by the
-    existing proof gates, or the Layer-2 display-selection shape.
-    """
-    # FRAME WS03j7 (Director v2.440 B, I3-a / I3-c): this boundary takes the COMPLETE five-collection confirmed shape or the display
-    # shape. A partial confirmed payload used to fall into the display path here and confirm nothing (a silent empty success); it
-    # is refused by name - workbench_seam reads absent confirmed keys as empty and always hands over the complete shape. A
-    # confirmed payload beside page-shaped rows (two readings) is refused too. Layer rule: no import of the engine's shape reader.
-    # FRAME WS03j10 (Director v2.446 R4): hand-placed markers are not candidates - this boundary cannot carry them, so a selection
-    # holding any used to come back as an incomplete success (the XML work only, or nothing). Refused by name first, both shapes,
-    # with or without geometry: the supported route is workbench_seam (scope) / workbench_diagram_data (drawing), which carry the
-    # markers onto the confirmed selection themselves. An empty marker list carries nothing and is accepted.
+
+
+
+    
+    
+    
+    
+    
+    
+    
+    
     if selection_dict.get("user_appurtenance_repairs") not in (None, [], ()):
         raise ConfirmationValidationError(
             "candidate display cannot carry hand-placed markers (user_appurtenance_repairs): they are not candidates and would be "
             "left out of the result. Build the scope through workbench_seam.build_scope_from_ui_selection (or the drawing through "
             "workbench_diagram_data.build_diagram_data), which carries them onto the confirmed selection")
-    _present = [k for k in _PIPELINE_KEYS[1:] if k in selection_dict]   # a repair collection marks the confirmed shape
+    _present = [k for k in _PIPELINE_KEYS[1:] if k in selection_dict]   
     if _present and not _is_pipeline_confirmation_shape(selection_dict):
         _missing = [k for k in _PIPELINE_KEYS if k not in selection_dict]
         raise ConfirmationValidationError(
@@ -140,9 +140,9 @@ def confirmed_candidates_from_selection(geom: Any, selection_dict: Mapping[str, 
             if not isinstance(selection_dict.get(_k), (list, tuple)):
                 raise ConfirmationValidationError(f"{_k} must be a list of records (a confirmed selection's repair collection)")
         return _confirmed_candidates_from_pipeline_selection(geom, selection_dict)
-    # FRAME WS03j8 (Director v2.442 D): a claim list with no confirmed repair collections is neither shape - the display shape's rows
-    # claim their own valleys and never read selected_valley_ids, so the list was dropped and nothing confirmed (a silent empty
-    # result). Refused by name before any loss or pricing.
+    
+    
+    
     if selection_dict.get("selected_valley_ids") not in (None, [], ()):
         raise ConfirmationValidationError(
             "candidate display takes the complete five-collection confirmed shape or the display shape; this selection carries a "
@@ -155,11 +155,11 @@ def _confirmed_candidates_from_pipeline_selection(geom: Any, selection_dict: Map
     face_candidates = emit_face_candidates(geom)
     valley_candidates = emit_valley_candidates(geom)
     penetration_candidates = emit_penetration_candidates(geom)
-    notch_candidates = emit_merged_slope_candidates(geom)   # FRAME WS03j (WS-K-08)
+    notch_candidates = emit_merged_slope_candidates(geom)   
 
     confirmed: list[dict[str, Any]] = []
-    # FRAME WS03j4 (Director v2.433 A): every valley reference is read by confirmation_builder's ONE classifier before any
-    # lookup; this boundary cannot hold, so a malformed one is refused by name (the seam has already held it on its routes).
+    
+    
     _sel_ids = selection_dict["selected_valley_ids"]
     if not isinstance(_sel_ids, (list, tuple)) or any(valley_id_text(v) is None for v in _sel_ids):
         raise ConfirmationValidationError("selected_valley_ids must be a list of valley ids")
@@ -203,14 +203,14 @@ def _confirmed_candidates_from_pipeline_selection(geom: Any, selection_dict: Map
             updates["contacted"] = bool(row["contacted"])
         if row.get("size_class") not in (None, ""):
             updates["size_class"] = str(row["size_class"])
-        # POWER ATTIC VENT operation (cover-only vs fan). This is the SECOND of three sequential
-        # allowlists between page 2 and the engine (workbench_seam -> here -> confirmation_builder);
-        # a field must be threaded through ALL THREE or it is silently dropped and the engine quietly
-        # falls back to its default — which for a cover-only vent means carving area that is not
-        # disturbed. Guarded by `not in (None, "")` so nothing changes for any other appurtenance.
+        
+        
+        
+        
+        
         if row.get("operation") not in (None, ""):
             updates["operation"] = str(row["operation"])
-        # v71 DEFECT 2: the user-defined appurtenance name (kind_label=OTHER) — SECOND allowlist.
+        
         if row.get("other_label") not in (None, ""):
             updates["other_label"] = str(row["other_label"])
         if row.get("other_category") not in (None, ""):
@@ -219,8 +219,8 @@ def _confirmed_candidates_from_pipeline_selection(geom: Any, selection_dict: Map
 
     for _ri, row_obj in enumerate(selection_dict["notch_repairs"], 1):
         row = _row_at(row_obj, "notch_repairs", _ri)
-        # FRAME WS03j3 (B) / WS03j4 (A): a submitted list is kept even when empty; an omitted key stays omitted; null or any
-        # other malformed value is refused by name (never the legacy unnamed request)
+        
+        
         _st, _vids, _problem = classify_valley_id_list(row)
         if _problem:
             raise ConfirmationValidationError(f"notch repair {row.get('label')!s:.40}: {_problem}")
@@ -237,13 +237,13 @@ def _confirmed_candidates_from_display_selection(geom: Any, selection_dict: Mapp
     face_candidates = emit_face_candidates(geom)
     valley_candidates = emit_valley_candidates(geom)
     penetration_candidates = emit_penetration_candidates(geom)
-    notch_candidates = emit_merged_slope_candidates(geom)   # FRAME WS03j (WS-K-08)
+    notch_candidates = emit_merged_slope_candidates(geom)   
 
     selected_valleys: set[str] = set()
     face_to_valleys: MutableMapping[str, list[str]] = {}
     face_options: dict[str, dict[str, Any]] = {}
 
-    for _ri, row_obj in enumerate(selection_dict.get("valley_intersections", ()) or (), 1):  # type: ignore[union-attr]
+    for _ri, row_obj in enumerate(selection_dict.get("valley_intersections", ()) or (), 1):  
         row = _row_at(row_obj, "valley_intersections", _ri)
         face_id = str(row["face_id"])
         valley_id = str(row["valley_id"])
@@ -268,7 +268,7 @@ def _confirmed_candidates_from_display_selection(geom: Any, selection_dict: Mapp
         }
         confirmed.append(_ui_confirm(_face_by_id(face_candidates, face_id), **updates))
 
-    for _ri, row_obj in enumerate(selection_dict.get("appurtenances", ()) or (), 1):  # type: ignore[union-attr]
+    for _ri, row_obj in enumerate(selection_dict.get("appurtenances", ()) or (), 1):  
         row = _row_at(row_obj, "appurtenances", _ri)
         pen_id = str(row["penetration_face_id"])
         host_id = str(row.get("host_face_id") or row.get("host_facet_id") or "")
@@ -286,14 +286,14 @@ def _confirmed_candidates_from_display_selection(geom: Any, selection_dict: Mapp
         }
         if row.get("size_class") not in (None, ""):
             updates["size_class"] = str(row["size_class"])
-        # v71 DEFECT 2: carry the user-defined name from the display-shaped appurtenances payload.
+        
         if row.get("other_label") not in (None, ""):
             updates["other_label"] = str(row["other_label"])
         if row.get("other_category") not in (None, ""):
             updates["other_category"] = str(row["other_category"])
         confirmed.append(_ui_confirm(_penetration_by_id(penetration_candidates, pen_id), **updates))
 
-    for _ri, row_obj in enumerate(selection_dict.get("notches", ()) or (), 1):  # type: ignore[union-attr]
+    for _ri, row_obj in enumerate(selection_dict.get("notches", ()) or (), 1):  
         row = _row_at(row_obj, "notches", _ri)
         members = tuple(str(v) for v in row.get("member_face_ids", row.get("source_ids", ())))
         confirmed.append(_ui_confirm(_notch_by_members(notch_candidates, members), label=row.get("label") or _notch_label(geom, members)))
@@ -313,8 +313,8 @@ def _ui_confirm(candidate: Any, **updates: Any) -> dict[str, Any]:
     return payload
 
 
-# FRAME WS03j5 (Director v2.436 B): a lookup that finds nothing is refused BY NAME (it stopped with an empty StopIteration —
-# raw, and silently swallowable by any generator above it). The id is shown bounded; the lookup itself is unchanged.
+
+
 def _named_ref(value: Any) -> str:
     t = "".join(ch for ch in str(value) if ch.isprintable() and ch not in "{}[]")
     return repr(t if len(t) <= 40 else t[:39] + "…")
@@ -350,7 +350,7 @@ def _notch_by_members(candidates: Sequence[Any], members: Iterable[str]) -> Any:
 
 
 def _row_face_id(row: Mapping[str, Any], what: str) -> str:
-    """FRAME WS03j5 (Director v2.436 B): a valley repair's facet id; a row with none is refused by name (was a raw KeyError)."""
+    ""
     value = row.get("face_id")
     if isinstance(value, bool) or not isinstance(value, (str, int)) or not str(value).strip():
         raise ConfirmationValidationError(f"a {what} row has no facet id (face_id): FRAME cannot place the pick on a facet")
@@ -361,16 +361,16 @@ _PIPELINE_KEYS = ("selected_valley_ids", "single_valley_repairs", "multi_valley_
 
 
 def _row_at(value: Any, collection: str, index: int) -> Mapping[str, Any]:
-    """FRAME WS03j7 (B): one row of a named collection; a non-record is refused by collection and 1-based row, never echoed."""
+    ""
     if not isinstance(value, Mapping):
         raise ConfirmationValidationError(f"{collection} row {index} is not a record (rows must be mappings)")
     return value
 
 
-# FRAME WS03j8 (Director v2.442 D): the three valley-length claim-flag aliases a pick may carry (the seam's reading, workbench_seam.
-# _claim_flag). This boundary does not read them: in the confirmed shape the claim list is the claim, and the seam / engine read a
-# row's flag once and remove it (module2_assembly.confirmed_row_claim_flags) before candidates are built. A flag that still reaches
-# here would be dropped silently (a lost claim) - refused by name instead. Kept local: this layer imports no seam or engine module.
+
+
+
+
 _ROW_CLAIM_FLAG_KEYS = ("claim_valley_lf", "include_valley_lf", "select_valley_lf")
 
 

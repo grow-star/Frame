@@ -1,11 +1,11 @@
-#!/usr/bin/env python3
-# CHANGELOG 2026-07-04: notch valley_ids threaded from UI; fallback preserves anchor 3691.
-"""Workbench confirmation bridge for Module 1.
 
-Pure translation only: takes UI-shaped confirmed candidate selections and emits the
-five-collection confirmation dict consumed by the Module 1/2 pipeline. It does
-not detect geometry, compute affected areas, compute scope, or set confirmation.
-"""
+
+""
+
+
+
+
+
 
 from __future__ import annotations
 
@@ -22,13 +22,13 @@ CONFIRMATION_KEYS = (
 
 
 class ConfirmationValidationError(ValueError):
-    """Raised when a UI-confirmed candidate cannot be translated safely."""
+    ""
 
 
-# FRAME WS03j4 (Director v2.433 A): ONE reading of a submitted valley reference, used by page conversion, candidate display,
-# confirmation, the engine and the diagram BEFORE any truth test, iteration, coercion or lookup. A valley id is a non-empty
-# text value or an integer (never a bool); a valley list is a list or tuple of them. Everything else is malformed and is never
-# turned into ids (a text value is not iterated into characters, a mapping's keys are not ids, null is not "absent").
+
+
+
+
 def valley_id_text(value: Any) -> str | None:
     if isinstance(value, bool):
         return None
@@ -54,9 +54,9 @@ def _kind_of(value: Any) -> str:
 
 
 def classify_valley_id_list(row: Mapping[str, Any], key: str = "valley_ids") -> tuple[str, list[str], str | None]:
-    """('absent', [], None) when the key is missing; ('invalid', [], problem) when the value is not a list / tuple (null
-    included); ('list', ids, problem) for a list - ids are its usable entries in order, problem names how many entries are
-    not valley ids (None when all are). The problem text never echoes the submitted value."""
+    ""
+
+
     if key not in row:
         return "absent", [], None
     value = row[key]
@@ -74,8 +74,8 @@ def classify_valley_id_list(row: Mapping[str, Any], key: str = "valley_ids") -> 
 
 
 def classify_valley_id(row: Mapping[str, Any], key: str = "valley_id") -> tuple[str, str | None, str | None]:
-    """('ok', id, None) or ('invalid', None, problem) for one submitted valley id (a missing key is invalid here: a single
-    valley repair names its valley)."""
+    ""
+
     if key not in row:
         return "invalid", None, f"{key} is missing"
     t = valley_id_text(row[key])
@@ -91,12 +91,12 @@ def build_confirmation_from_selections(
     geom: Any | None = None,
     valid_ids: Mapping[str, Iterable[str]] | None = None,
 ) -> dict[str, list[Any]]:
-    """Translate Workbench-confirmed candidates into the pipeline confirmation dict.
+    ""
 
-    The caller passes only user-confirmed selections. This function trusts that
-    selection boundary and only routes/validates the already-confirmed candidate
-    payloads. Geometry is optional and used only for ID existence validation.
-    """
+
+
+
+
     validators = _validators_from(geom, valid_ids)
     out: dict[str, list[Any]] = {key: [] for key in CONFIRMATION_KEYS}
 
@@ -156,14 +156,14 @@ def build_confirmation_from_selections(
                 row["contacted"] = bool(params["contacted"])
             if params.get("size_class") not in (None, ""):
                 row["size_class"] = str(params["size_class"])
-            # POWER ATTIC VENT operation — the THIRD and last allowlist before the engine. Dropping
-            # it here would have left the user's "cover only" choice invisible to module2_assembly
-            # and module1_service, which both default to carving.
+            
+            
+            
             if params.get("operation") not in (None, ""):
                 row["operation"] = str(params["operation"])
-            # v71 DEFECT 2: the THIRD and last allowlist — carry the user-defined appurtenance name
-            # (and optional category) so kind_label=OTHER reaches the engine as the user's own words
-            # instead of the generic 'User-defined appurtenance'.
+            
+            
+            
             if params.get("other_label") not in (None, ""):
                 row["other_label"] = str(params["other_label"])
             if params.get("other_category") not in (None, ""):
@@ -171,7 +171,7 @@ def build_confirmation_from_selections(
             out["penetration_appurtenance_repairs"].append(row)
 
         elif kind == "notch":
-            # FRAME WS03j4 (Director v2.433 A): a malformed valley list is refused by name here (this boundary has no hold)
+            
             _st, _ids, _problem = classify_valley_id_list(params)
             if _problem:
                 raise ConfirmationValidationError(f"confirmed notch: {_problem}")
@@ -184,23 +184,23 @@ def build_confirmation_from_selections(
             out["notch_repairs"].append({
                 "label": _label(params, "+".join(member_face_ids)),
                 "member_face_ids": list(member_face_ids),
-                # FRAME WS03j3 (Director v2.431 B): a confirmed empty list stays explicit; an omitted key stays omitted
+                
                 **({"valley_ids": _notch_vids} if _st == "list" else {}),
             })
 
         elif kind in {"transition", "appurtenance"}:
-            # These candidates are display/placement candidates today. They do not
-            # map to one of the five confirmed-repair collections until a specific
-            # repair-event contract is added for them.
+            
+            
+            
             raise ConfirmationValidationError(f"confirmed {kind!r} candidate has no Module 1 confirmation route yet")
 
         else:
             raise ConfirmationValidationError(f"unknown confirmed candidate kind: {kind!r}")
 
-    # FRAME WS03j4 (Owner Amendment 01 / Director v2.434, WS-K-09): a valley repair with no valley metal claimed is legitimate —
-    # metal billing is not a confirmation requirement. What IS validated, independently of metal, is the repair's physical
-    # valley and side: an unclaimed single repair must name a VALLEY line that bounds its own facet. A claimed one is
-    # unchanged. No claim is ever added here.
+    
+    
+    
+    
     selected = set(out["selected_valley_ids"])
     for row in out["single_valley_repairs"]:
         if row["valley_id"] not in selected and geom is not None:

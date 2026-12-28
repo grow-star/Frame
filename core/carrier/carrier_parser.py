@@ -1,66 +1,66 @@
-#!/usr/bin/env python3
-"""Carrier Parser Part B — deterministic rule/contract production home."""
+
+""
 
 from shared_category_registry import (
     REGISTRY_28, REGISTRY_SET, REGISTRY_HASH, registry_fingerprint,
 )
 
-# =============================================================================
-# 1. DETERMINISTIC RULE FUNCTIONS (the parser's layer-B logic; §5.4, §7.2)
-# =============================================================================
+
+
+
 def detect_platform(pricing_ref, xact_price_list):
-    """§5.4 deterministic, field-only. CoreLogic OR Cotality 'Data Driven' -> SYMBILITY."""
+    ""
     if xact_price_list:
         return "XACTIMATE"
     if pricing_ref and "Data Driven" in pricing_ref and \
        ("CoreLogic" in pricing_ref or "Cotality" in pricing_ref):
         return "SYMBILITY"
-    return "UNKNOWN"     # CARRIER_NATIVE / UNKNOWN — not guessed from layout (§5.4)
+    return "UNKNOWN"     
 
 def consolidate_RR(source_lines):
-    """§7.2: keep the Replace/Install side (waste-included). Returns (kept_qty, mismatch)."""
+    ""
     rr   = [s for s in source_lines if s["side"] == "RR"]
     rep  = [s for s in source_lines if s["side"] in ("REPLACE", "INSTALL")]
     rem  = [s for s in source_lines if s["side"] == "REMOVE"]
-    if rr:                                   # single combined R&R line
+    if rr:                                   
         return rr[0]["qty"], False
     if rep:
         kept = rep[0]["qty"]
-        # waste differential (Replace >= Remove) is EXPECTED, never a mismatch
+        
         mismatch = bool(rem) and rep[0]["qty"] < rem[0]["qty"]
         return kept, mismatch
     if rem:
-        return rem[0]["qty"], True           # remove-only with no replace -> flag
+        return rem[0]["qty"], True           
     return None, True
 
-# §5.4 ADVISORY inference (v0.6): set inferred_platform ONLY from >=2 independent
-# grammar signals of one family AND <2 of the other (conflict guard); cap MEDIUM.
+
+
 SYMBILITY_SIGNALS = {"remove_replace_prefix","per_column","mat_lab_equ_columns",
                      "roofplan_recap","ld_debris_unit"}
 XACTIMATE_SIGNALS = {"numbered_line_grammar","rr_remove_install",
                      "xact_recap_by_category","partial_price_list_token"}
 
 def infer_platform(signals):
-    """Advisory only. Returns (inferred_platform|None, inferred_confidence)."""
+    ""
     sym = len(set(signals) & SYMBILITY_SIGNALS)
     xac = len(set(signals) & XACTIMATE_SIGNALS)
-    if sym >= 2 and xac >= 2:        # conflict guard -> do not coin-flip
+    if sym >= 2 and xac >= 2:        
         return None, "UNKNOWN"
     if sym >= 2 and xac < 2:
         return "SYMBILITY", "MEDIUM"
     if xac >= 2 and sym < 2:
         return "XACTIMATE", "MEDIUM"
-    return None, "UNKNOWN"           # one weak signal is not enough
+    return None, "UNKNOWN"           
 
 
-# =============================================================================
-# 2. PROVIDER-NEUTRAL EXTRACTED-FIELDS CONTRACT + PART-B PRODUCTION CALLER
-# =============================================================================
-# Provider-neutral boundary: any Layer-A extractor (Claude, GPT, Gemini, OCR,
-# manual form, or future parser) must hand Part B this structured contract. Part B
-# does not read PDFs, call AI, or know who produced the fields. It validates the
-# shape, applies deterministic platform/R&R rules, quarantines advisory inference,
-# and emits the carrier-side category summary consumed by the Comparison Builder.
+
+
+
+
+
+
+
+
 
 LINE_COLLECTIONS = ("approved", "excluded", "unmapped", "out_of_scope")
 REQUIRED_TOP_LEVEL_KEYS = (
@@ -82,7 +82,7 @@ EXTRACTED_FIELDS_CONTRACT = {
 
 
 def validate_extracted_fields(extracted_fields):
-    """Validate the neutral extracted-fields contract shape. Returns (ok, errors)."""
+    ""
     errors = []
     if not isinstance(extracted_fields, dict):
         return False, ["extracted_fields must be a dict"]
@@ -135,9 +135,9 @@ def _approved_dict(approved_lines):
         entry = {"qty": line["qty"], "unit": line["unit"]}
         if cid in out:
             duplicates.append(cid)
-            # Comparison Builder accepts one category entry. Preserve the first
-            # deterministic entry and flag duplicates in caller metadata; estimate
-            # selection belongs upstream/user confirmation, not this dict collapse.
+            
+            
+            
             continue
         out[cid] = entry
     return out, sorted(set(duplicates))
@@ -167,7 +167,7 @@ def _unmapped_list(unmapped_lines):
 
 
 def build_carrier_scope_summary(extracted_fields):
-    """Run deterministic Carrier Parser Part B over provider-neutral fields."""
+    ""
     ok, errors = validate_extracted_fields(extracted_fields)
     if not ok:
         return {

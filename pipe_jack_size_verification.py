@@ -1,44 +1,44 @@
-"""PIPE-JACK SIZE VERIFICATION — FRAME AP-04b r1b (fix C1; owner ruling D-C1, 2026-11-18).
+""
 
-THE DEFECT. r1a made the 6 in and 8 in nominal jacks first-class required items, all three billing the ONE category
-PIPE_JACK_FLASH. The comparison joins on category, so a carrier's generic "pipe jack" line of 1 EA was reported "in
-agreement" with a required 6 in jack, and three generic EA with a generic + 6 in + 8 in set. Quantity right, item
-wrong (independent QA, QA-AP04b-r1a-C1).
 
-THE OWNER'S RULE. "Frame should not automatically agree the items match. That would have to be confirmed and
-labeled by the user in page 3." Page 2 owns the physical jack (type, host, repair, base, required scope); page 3 owns
-the CARRIER side's identity. A category and a count never prove which jack the carrier paid for, so:
-  * a carrier pipe-jack line counts toward a SIZED required item only when the user asserted, on page 3, that the
-    line covers that size AND that the assertion was verified from the carrier's estimate or item details AND (for
-    a line of more than one EA) that every unit on it is that size;
-  * the assertion is BOUND to the exact carrier row and to the confirmed page-2 pipe-jack facts it was made against
-    (binding below). Any change to either makes it stale, and a stale assertion counts for nothing;
-  * without that, a sized required item reads "pipe-jack size unverified — review": never agreement, never "not
-    present" (not verified is not the same fact as not paid);
-  * a verified DIFFERENT size reads as a size difference, not a match and not an omission.
 
-FRAME AP-04b r1c (independent QA HOLD on r1b; director disposition and owner ruling, 2026-11-19).
-  * C2 — one carrier EA, counted once. r1b computed each size's "other-size leftover" independently and never spent
-    it, so one verified generic EA showed as a size difference under BOTH a required 6 in and 8 in jack and the
-    missing jack vanished. surface_pipe_jack_sizes now conserves units: each approved carrier EA is assigned to at
-    most one required EA (same size, then operation, row by row) or shown once as left over; units the estimate does
-    not tie to a particular required jack are never assigned to one (no invented pairing).
-  * C3 — a verified SIZE is not a verified REPLACEMENT. A repaired pipe jack is replaced (the owner's AP-04b record).
-    A pipe-jack row agrees only when the carrier line's own operation supplies a new jack (row_operation): Detach &
-    Reset, Remove, Material only, Labor / install only are an operation difference; an unreadable operation is not
-    established. The same reading corrects the generic pipe-jack row r5 already showed in agreement with a Detach &
-    Reset line (pipe_jack_operation_truth) — this category only, no size control added.
-  * Carrier-ready output (owner, 2026-11-19): the internal states stay; the report's words for them are finished and
-    factual (module3_report_renderer), and an unrecognised state produces no report at all.
 
-WHAT THIS MODULE IS, AND IS NOT. It is the ONE home of: the required-item size table, the page-2 facts and the
-binding, the per-row evidence check, and a post-oracle step that re-expresses the PIPE_JACK_FLASH row by size. It is
-NOT a comparison engine: module3_comparison_oracle.build_comparison is unchanged and still decides every row; this
-step runs after it (comparison_caller, the same place _surface_unresolved and _surface_mixed_scope run), touches only
-the aggregate PIPE_JACK_FLASH row, and only when the scope's required side holds a 6 in or 8 in jack. Generic-only
-claims, VENT_CAP, OTHER user labels and no-estimate scopes come out byte-identical. It reads no issued workflow
-object (workflow_contract / workflow_nodes are not touched), adds no category id, and maps no platform code.
-"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import hashlib
@@ -49,13 +49,13 @@ from typing import Any, Iterable, Mapping, Optional
 PJF = "PIPE_JACK_FLASH"
 SIZES = ("GENERIC", "PIPE_6", "PIPE_8")
 SIZE_ENUM = ("UNSPECIFIED",) + SIZES
-# The page-2 types that are pipe jacks, and the size each one is.
+
 PIPE_KIND_SIZE = {"PIPE": "GENERIC", "PIPE_6": "PIPE_6", "PIPE_8": "PIPE_8"}
 SIZED_KINDS = ("PIPE_6", "PIPE_8")
-# The REQUIRED item text each package emits for each size (wood shake module2_scope_expansion.PIPE_JACK_ITEM and
-# MODBIT _APPLIANCE — identical by design so like kind merges across coverings). Matched EXACTLY (casefold), and only
-# on a non-user-defined line: this is FRAME's own output, never carrier free text. ap04b_r1b_c1_p1_regression asserts
-# both packages still emit exactly these words, so a reworded item fails a test instead of silently going generic.
+
+
+
+
 REQUIRED_ITEM_SIZE = {
     "pipe-jack flashing": "GENERIC",
     "pipe-jack flashing - 6 in pipe": "PIPE_6",
@@ -68,7 +68,7 @@ BINDING_RE = re.compile(r"^pjv1:[0-9a-f]{32}$")
 
 STATE_REVIEW = "PIPE_JACK_SIZE_REVIEW"
 STATE_DIFFERENCE = "PIPE_JACK_SIZE_DIFFERENCE"
-STATE_SURPLUS = "PIPE_JACK_CARRIER_SURPLUS"        # r1c: carrier units beyond every required jack, shown once
+STATE_SURPLUS = "PIPE_JACK_CARRIER_SURPLUS"        
 USER_VERIFIED = "USER_VERIFIED"
 
 
@@ -80,14 +80,14 @@ def _norm(v) -> str:
     return str(v or "").strip().upper()
 
 
-# ------------------------------------------------------------------------------------- the confirmed page-2 facts
-def scope_facts(xml_text: Optional[str], ui_selection: Optional[Mapping[str, Any]]) -> dict:
-    """Every repaired pipe jack in the CONFIRMED page-2 selection, plus a digest of the claim's own XML.
 
-    A row is a pipe jack when its type is PIPE / PIPE_6 / PIPE_8, or OTHER billed as PIPE_JACK_FLASH. "Repaired" is
-    what the engine bills: an XML row unless repair_event is False, a hand row unless repair_event is False — the same
-    reading page 4's billed-link guard uses. Each is (source, id, type, host, user label). The XML digest makes the
-    facts claim-specific, so an assertion made on one claim can never be reused on another (S04)."""
+def scope_facts(xml_text: Optional[str], ui_selection: Optional[Mapping[str, Any]]) -> dict:
+    ""
+
+
+
+
+
     sel = ui_selection if isinstance(ui_selection, Mapping) else {}
     jacks = []
     for r in sel.get("appurtenances") or ():
@@ -109,7 +109,7 @@ def scope_facts(xml_text: Optional[str], ui_selection: Optional[Mapping[str, Any
 
 
 def scope_summary(xml_text, ui_selection) -> dict:
-    """What page 3 needs: is the size question relevant at all (a repaired 6 in or 8 in jack is confirmed on page 2)?"""
+    ""
     facts = scope_facts(xml_text, ui_selection)
     counts = {s: 0 for s in SIZES}
     for j in facts["jacks"]:
@@ -118,14 +118,14 @@ def scope_summary(xml_text, ui_selection) -> dict:
     return {"relevant": any(j[2] in SIZED_KINDS for j in facts["jacks"]), "sizes": counts}
 
 
-# ------------------------------------------------------------------------------------------ the row and its binding
+
 def _canon_op(op) -> str:
-    from manual_carrier_entry import _canon_op as _c      # function-local: that module imports this one
+    from manual_carrier_entry import _canon_op as _c      
     return _c(op)
 
 
 def row_identity(row: Mapping[str, Any]) -> dict:
-    """The carrier row as the user verified it: its original wording and every field the engine compares on."""
+    ""
     try:
         qty = round(float(row.get("qty")), 4)
     except (TypeError, ValueError):
@@ -137,15 +137,15 @@ def row_identity(row: Mapping[str, Any]) -> dict:
 
 
 def binding(row: Mapping[str, Any], facts: Mapping[str, Any]) -> str:
-    """The one binding function. Page 3 gets it over the bridge when the user ticks "verified"; the engine recomputes
-    it from the rows, XML and selection it is building from. Equal only for the same row on the same page-2 facts."""
+    ""
+
     body = _canon_json({"v": 1, "row": row_identity(row), "scope": dict(facts)})
     return "pjv1:" + hashlib.sha256(body.encode("utf-8")).hexdigest()[:32]
 
 
 def row_evidence(row: Mapping[str, Any], facts: Optional[Mapping[str, Any]]):
-    """(verified_size or None, reason). The engine's own check of a page-3 assertion. Anything short of a complete,
-    current, well-formed assertion is UNVERIFIED — it never raises and never upgrades."""
+    ""
+
     size = row.get("pipe_jack_size")
     if row.get("pipe_jack_verified") is not True:
         return None, "NOT_ASSERTED"
@@ -171,10 +171,10 @@ def row_evidence(row: Mapping[str, Any], facts: Optional[Mapping[str, Any]]):
     return size, None
 
 
-# ------------------------------------------------------------------------------ the post-oracle size surface
+
 def _required_sizes(required_entry):
-    """{size: {qty, label, citation}} for the NON-user-defined lines of the required PIPE_JACK_FLASH entry, in
-    GENERIC / 6 / 8 order, plus an UNIDENTIFIED bucket for any non-user line whose text is not one of FRAME's own."""
+    ""
+
     out = {}
     for L in (required_entry or {}).get("labels") or ():
         if L.get("user_defined"):
@@ -192,9 +192,9 @@ def is_relevant(required_entry) -> bool:
 
 
 def evidence_for_view(carrier_summary: Optional[Mapping[str, Any]], structure_id: Optional[str] = None):
-    """The evidence records that belong to one comparison's carrier view: one building's (structure_id), or — for
-    the single / pooled view — exactly the structure the summary narrowed its keyed views to. None when the summary
-    carries no evidence at all (any caller that did not pass page-2 facts): every carrier jack is then unverified."""
+    ""
+
+
     if not isinstance(carrier_summary, Mapping) or "pipe_jack_evidence" not in carrier_summary:
         return None
     ev = list(carrier_summary.get("pipe_jack_evidence") or ())
@@ -213,9 +213,9 @@ def _entry_ops(entry):
 
 
 def _reconciled(entry, evidence):
-    """Can the carrier's own keyed quantity be allocated row by row? Only when the rows add up to it exactly (per
-    operation when the carrier funded several). A Remove / Install pair, a consolidated R&R or anything the merge
-    reshaped does not add up, and then nothing is allocated — every size is held for review instead."""
+    ""
+
+
     if not evidence:
         return False
     ops = _entry_ops(entry)
@@ -227,27 +227,27 @@ def _reconciled(entry, evidence):
     return len(by_op) == 1 and abs(sum(by_op.values()) - float(entry.get("qty") or 0.0)) < 1e-9
 
 
-# ------------------------------------------------------------------------- r1c: the carrier line's OPERATION (C3)
-# The owner's AP-04b record: a repaired pipe jack is a REPLACEMENT ("repair-event / replace-versus-not-selected"; new
-# Detach & Reset menus deferred). A verified SIZE proves the diameter only — never the work. So a carrier pipe-jack line
-# can agree with a required repaired jack only when its own operation supplies a new jack: Remove & Replace, or Replace.
-# Detach & Reset, Remove, Tear-off, Material only and Labor / install only do not; anything unreadable is not
-# established. Nothing here is a new operation rule: the operation vocabulary and the cost components that say what an
-# operation lacks are operation_dimension's; this only reads them for this one category.
+
+
+
+
+
+
+
 REPLACEMENT_OPS = frozenset({"R_AND_R", "REPLACE"})
 NOT_REPLACEMENT_OPS = frozenset({"DETACH_RESET", "REMOVE", "TEAR_OFF", "INSTALL_ONLY", "MATERIAL_ONLY"})
-_LABEL_ALIAS = {"LABOR": "INSTALL_ONLY"}          # page 3's general-labor activity: labor only, no new material
-_UNDECIDED = ("label", "combined_rr")            # a composition that does not itself state the activity
+_LABEL_ALIAS = {"LABOR": "INSTALL_ONLY"}          
+_UNDECIDED = ("label", "combined_rr")            
 
 
 def row_operation(record: Mapping[str, Any]) -> str:
-    """The operation ONE carrier pipe-jack row states, read the way page 3 records it.
+    ""
 
-    The row's operation (page 3: Layer A's derived activity, or the user's own choice) is the statement. Its
-    source-line composition (operation_dimension.infer_effective_operation, the ONE reader) overrides it only where
-    page 3 defaults: an "R&R" row whose wording is material-only, labor-only or remove-only is that activity (the v72
-    rule). Page 3 writes a Detach & Reset or Replace row with a default "RR" / "INSTALL" side, so the composition never
-    overrides those labels (r5's category-wide reader does, which is how a Detach & Reset row read as R&R — QA C3)."""
+
+
+
+
+
     from operation_dimension import CANONICAL_OPS, R_AND_R, UNKNOWN_OP, infer_effective_operation
     line = record.get("line") or {}
     lab = _LABEL_ALIAS.get(str(record.get("op") or ""), str(record.get("op") or ""))
@@ -265,8 +265,8 @@ def operation_class(op) -> str:
 
 
 def _records_for_view(carrier_view, evidence):
-    """The view's approved pipe-jack rows: the evidence records when the summary carries them (every page path), else
-    the raw approved lines (a caller that passed no page-2 facts), else None — no line-level operation at all."""
+    ""
+
     if evidence is not None:
         return list(evidence)
     raw = (carrier_view or {}).get("approved_lines") if isinstance(carrier_view, Mapping) else None
@@ -279,10 +279,10 @@ def _records_for_view(carrier_view, evidence):
 
 
 def _set_operation(line, required_op, carrier_op):
-    """Attach the operation attributes for a pipe-jack row. A replacement operation is the required work (Replace on a
-    full replacement, Remove & Replace otherwise) — no difference is stated between the two. A non-replacement
-    operation is a difference, described by what it lacks (operation_dimension.operation_delta); a would-be MATCHED
-    row becomes OPERATION_DIFFERENCE, a quantity difference keeps its state and carries the operation as context."""
+    ""
+
+
+
     from operation_dimension import operation_delta
     if carrier_op in REPLACEMENT_OPS:
         line.update(required_operation=required_op, carrier_operation=carrier_op, operation_match=True,
@@ -297,12 +297,12 @@ def _set_operation(line, required_op, carrier_op):
 
 
 def pipe_jack_operation_truth(comparison, carrier_view, evidence, *, required_op="R_AND_R"):
-    """r1c (C3, the generic counterpart QA proved on r5): the ONE aggregate PIPE_JACK_FLASH row of a claim with no
-    sized jack. A MATCHED or quantity-difference row whose carrier rows do not state a replacement no longer reads as
-    agreement: a non-replacement operation becomes the operation difference it is; an operation that cannot be read is
-    not established. A row whose carrier rows state a replacement — every ordinary generic claim — is left untouched,
-    byte for byte, and so is any view with no line-level operation data (the seed / legacy summaries). No size control,
-    no other category, no oracle change."""
+    ""
+
+
+
+
+
     from operation_dimension import DETACH_RESET, R_AND_R, UNKNOWN_OP
     if not isinstance(comparison, dict) or comparison.get("mode") != "COMPARISON":
         return comparison
@@ -312,13 +312,13 @@ def pipe_jack_operation_truth(comparison, carrier_view, evidence, *, required_op
     recs_all = _records_for_view(carrier_view, evidence)
     if not recs_all:
         return comparison
-    # r1d (QA-AP04b-r1c-U1): a pipe jack is counted by the each. Only EA lines are compared; a line in another unit is
-    # never read as EA, never counted, and never silently dropped — it is disclosed in its own unit.
+    
+    
     recs, other = _split_units(recs_all)
     agg = [i for i, l in enumerate(lines) if l.get("category_id") == PJF and "label" not in l
            and not isinstance(l.get("pipe_jack_size"), dict)]
     if len(agg) == 1 and lines[agg[0]].get("state") == "UNMAPPED_REVIEW":
-        line = lines[agg[0]]                     # the carrier's first line is not EA: the oracle's unit row stands
+        line = lines[agg[0]]                     
         line["pipe_jack_size"] = _unit_conflict_info({"GENERIC": float(line.get("required_quantity") or 0.0)},
                                                      recs_all)
         return comparison
@@ -332,9 +332,9 @@ def pipe_jack_operation_truth(comparison, carrier_view, evidence, *, required_op
     if len(distinct) == 1:
         op = ops[0]
     elif distinct <= {"REMOVE", "INSTALL_ONLY"}:
-        op = DETACH_RESET                         # separate Remove + Install rows: off and back on (operation_dimension)
+        op = DETACH_RESET                         
     elif "REMOVE" in distinct and (distinct - {"REMOVE"}) <= REPLACEMENT_OPS:
-        op = R_AND_R                              # a removal absorbed by its replacement (manual_carrier_entry, v60)
+        op = R_AND_R                              
     else:
         op = UNKNOWN_OP
     if operation_class(op) == "REPLACEMENT":
@@ -355,20 +355,20 @@ def pipe_jack_operation_truth(comparison, carrier_view, evidence, *, required_op
     return comparison
 
 
-# --------------------------------------------------------------- r1d: every carrier line keeps its own unit (U1)
+
 def _unit_of(record) -> str:
     return str(record.get("unit") or "EA").strip() or "EA"
 
 
 def _split_units(records):
-    """(EA records, records in any other unit). Only EA lines can be compared with, or counted as, pipe jacks."""
+    ""
     ea = [r for r in records if _unit_of(r) == "EA"]
     return ea, [r for r in records if _unit_of(r) != "EA"]
 
 
 def _unit_conflict_info(required_sizes, records):
-    """The disclosure attached to the oracle's own unit row when the carrier's first pipe-jack line is not EA: every
-    carrier pipe-jack line in its own unit (r1c printed only the keyed one). Nothing is counted or allocated."""
+    ""
+
     keys = list(required_sizes)
     return {"required_size": keys[0] if keys else None, "required_sizes": dict(required_sizes),
             "carrier_lines": [_alloc_line(r, float(r.get("qty") or 0.0), row_operation(r)) for r in records],
@@ -376,8 +376,8 @@ def _unit_conflict_info(required_sizes, records):
 
 
 def _other_unit_row(other):
-    """ONE row disclosing the carrier's pipe-jack line(s) written in a unit other than EA, when no required-size row
-    already discloses them: their own quantity and unit, never counted against a required pipe jack."""
+    ""
+
     units = sorted({_unit_of(r) for r in other})
     qty = round(sum(float(r.get("qty") or 0.0) for r in other), 4) if len(units) == 1 else None
     return {"category_id": PJF, "label": "Pipe-jack flashing - carrier line in another unit",
@@ -391,10 +391,10 @@ def _other_unit_row(other):
 
 
 def _unreconciled_cause(records):
-    """What the EA carrier lines themselves SHOW about why they do not add up to the carrier's keyed quantity — only a
-    cause the lines demonstrate (QA-AP04b-r1c-U1). REMOVE_WITH_REPLACEMENT: a removal line beside a replacement line
-    (the carrier merge reads them as one remove-and-replace). REMOVE_WITH_INSTALL: a removal line beside an
-    installation line. REMOVE_ONLY: removal lines and nothing that installs or replaces. Otherwise UNDETERMINED."""
+    ""
+
+
+
     ops = [row_operation(r) for r in records]
     removes = [o for o in ops if o == "REMOVE"]
     rest = [o for o in ops if o != "REMOVE"]
@@ -409,18 +409,18 @@ def _unreconciled_cause(records):
     return "UNDETERMINED"
 
 
-# --------------------------------------------------------------------------- r1c: one carrier EA, counted once (C2)
+
 def _alloc_line(record, qty, op):
-    """One carrier line as THIS row counts it: its own words, its own total, how much of it this row counts, its
-    operation as read, and its verified size (None = not stated / not verified)."""
+    ""
+
     return {"description": str(record.get("description") or ""), "qty": round(float(qty), 4),
             "line_qty": round(float(record.get("qty") or 0.0), 4), "unit": record.get("unit") or "EA",
             "op": op, "verified_size": record.get("verified_size"), "reason": record.get("reason")}
 
 
 def _size_label(sizes, keys):
-    """The row label for one required size (its own item text) or several ("Pipe-jack flashing - 6 in pipe and 8 in
-    pipe"), so a reader sees exactly which required jacks a combined row stands for."""
+    ""
+
     if len(keys) == 1:
         return sizes[keys[0]]["label"]
     words = {"GENERIC": "generic", "PIPE_6": "6 in pipe", "PIPE_8": "8 in pipe"}
@@ -430,28 +430,28 @@ def _size_label(sizes, keys):
 
 def surface_pipe_jack_sizes(comparison, required_entry, carrier_view, evidence, *, op_data: bool = True,
                             required_op: str = "R_AND_R"):
-    """Re-express the oracle's ONE aggregate PIPE_JACK_FLASH row by required size. Mutates and returns `comparison`.
-    No-op unless the comparison is a COMPARISON and the required side holds a sized (6 in / 8 in) jack.
+    ""
 
-    r1c CONSERVATION (QA-AP04b-r1b-C2). Every approved carrier EA is counted ONCE, by one row, or shown once as left
-    over. Required scope (page 2) is never altered. When the carrier rows add up to the carrier's own keyed quantity
-    (per operation), units are assigned row by row in this fixed order:
-      1. same verified size, replacement operation      -> the size's agreement
-      2. same verified size, a non-replacement operation -> that size's operation difference (C3)
-      3. same verified size, operation not readable     -> that size's work not established
-    What remains on the carrier side (other verified sizes, any unverified line) is NEVER assigned to a particular
-    required jack — the estimate does not say which jack it was written for. So:
-      * a size fully covered by its own units gets its own row: MATCHED (size user-verified), OPERATION_DIFFERENCE,
-        OPERATION_SPLIT, or held as not established;
-      * a size left short gets its own row too when nothing is left over (MISSING_FROM_CARRIER, or a quantity
-        difference against its own units);
-      * when sizes are left short AND carrier units are left over, those sizes and those units form ONE row: required
-        = the short sizes' whole required quantity, carrier = their own units + every leftover unit, each once. It is a
-        size difference when every leftover unit is verified (as another size), otherwise the equivalence is not
-        established (PIPE_JACK_SIZE_REVIEW internally; carrier-ready words in the report). Its net quantity is stated;
-      * leftover units with no short size form one surplus row (PIPE_JACK_CARRIER_SURPLUS), shown once.
-    Rows that do not add up to the keyed quantity (a Remove line beside its Replace line, a reshaped merge) are not
-    assigned at all: one row for every required size against the carrier's keyed quantity, not established."""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     from module3_comparison_oracle import classify
     from operation_dimension import operation_delta
 
@@ -483,8 +483,8 @@ def surface_pipe_jack_sizes(comparison, required_entry, carrier_view, evidence, 
         return d
 
     if approved is None or approved.get("unit") != "EA":
-        if approved is not None:                     # a unit mismatch: the oracle's own review row stands, whole —
-            if evidence:                             # r1d: with every carrier line disclosed in its own unit (U1-02/03)
+        if approved is not None:                     
+            if evidence:                             
                 lines[idx[0]]["pipe_jack_size"] = _unit_conflict_info({k: sizes[k]["qty"] for k in keys},
                                                                       list(evidence))
             return comparison
@@ -502,15 +502,15 @@ def surface_pipe_jack_sizes(comparison, required_entry, carrier_view, evidence, 
         lines[idx[0]:idx[0] + 1] = out
         return comparison
 
-    # r1d (U1): only EA carrier lines are allocated or reconciled against the carrier's EA quantity; a line in another
-    # unit is disclosed in its own unit, never counted, and keeps a short size from being called "not present".
+    
+    
     ev, other = _split_units(list(evidence or []))
     ou = [_alloc_line(e, float(e.get("qty") or 0.0), row_operation(e)) for e in other]
     ops_entry = _entry_ops(approved)
     entry_total = round(sum(ops_entry.values()), 4) if ops_entry is not None else round(float(approved.get("qty") or 0.0), 4)
 
     if not _reconciled(approved, ev):
-        # NOT_RECONCILED: nothing is assigned. One row, every required size, the carrier's keyed quantity once.
+        
         line = base(keys)
         line.update(state=STATE_REVIEW, approved_quantity=entry_total, approved_unit="EA",
                     required_operation=required_op, carrier_operation=None, operation_match=None, operation_delta=[])
@@ -525,7 +525,7 @@ def surface_pipe_jack_sizes(comparison, required_entry, carrier_view, evidence, 
     for r in recs:
         r["cls"] = operation_class(r["op"])
     rem = {s: float(sizes[s]["qty"]) for s in keys}
-    own = {s: [] for s in keys}                  # (record, qty) assigned to the size, in order
+    own = {s: [] for s in keys}                  
     for cls in ("REPLACEMENT", "NOT_REPLACEMENT", "UNKNOWN"):
         for s in keys:
             for r in recs:
@@ -536,8 +536,8 @@ def surface_pipe_jack_sizes(comparison, required_entry, carrier_view, evidence, 
                     r["left"] = round(r["left"] - take, 4)
                     rem[s] = round(rem[s] - take, 4)
                     own[s].append((r, take))
-    # The carrier funded ONE verified size under more than one operation (the r5 / r1b operation split): the size's row
-    # lists every one of its same-size units by operation, once, rather than agreeing on some and stranding the rest.
+    
+    
     for s in keys:
         same = [r for r in recs if r["e"].get("verified_size") == s]
         if own[s] and len({r["op"] for r in same}) > 1:
@@ -620,16 +620,16 @@ def surface_pipe_jack_sizes(comparison, required_entry, carrier_view, evidence, 
                                       reason="CARRIER_SURPLUS", net_difference=round(-left_qty, 4))
         out.append(line)
     if other and not group:
-        out.append(_other_unit_row(other))      # r1d: disclosed once, in its own unit, when no short size carries it
+        out.append(_other_unit_row(other))      
     lines[idx[0]:idx[0] + 1] = out
     return comparison
 
 
 def pool_from_structures(pooled, structure_comparisons):
-    """The pooled view (read only for the report's "we already agree" list once there are 2+ buildings) may state a
-    sized pipe-jack agreement only when EVERY building row that requires that size states it. Anything else is held on
-    the pooled row (never rendered as a table row; it only keeps the summary from asserting a cross-building
-    agreement — C11 / C2-08)."""
+    ""
+
+
+
     if not isinstance(pooled, dict):
         return pooled
     by_size = {}
@@ -653,8 +653,8 @@ def pool_from_structures(pooled, structure_comparisons):
 
 
 def evidence_records(rows: Iterable[Mapping[str, Any]], lines: Iterable[Mapping[str, Any]], facts):
-    """One record per APPROVED PIPE_JACK_FLASH carrier line, in input order (manual_carrier_entry calls this with the
-    raw rows and the lines it built from them, index for index)."""
+    ""
+
     out = []
     for i, (row, line) in enumerate(zip(rows, lines)):
         if row.get("status") != "Approved" or line.get("category_id") != PJF:

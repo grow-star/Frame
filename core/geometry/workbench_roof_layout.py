@@ -1,13 +1,13 @@
-#!/usr/bin/env python3
-# CHANGELOG 2026-07-04: notch valley_ids threaded from UI; fallback preserves anchor 3691.
-"""Build 1.5: whole-roof layout export for the Workbench UI.
 
-This module surfaces the raw EagleView geometry already parsed by
-``eagleview_geometry_parser``. It performs no scope, affected-area, repair-zone,
-or Module 2 quantity calculations. The output is a blank/clickable roof layout:
-all roof facets, all valley lines, all penetration faces, and drawing bounds in
-one shared roof coordinate frame.
-"""
+
+""
+
+
+
+
+
+
+
 
 from __future__ import annotations
 
@@ -20,11 +20,11 @@ import numpy as np
 import math
 from transition_enumerator import confirmed_transitions, enumerate_transition_candidates
 from eagleview_geometry_parser import EagleViewGeometry, parse_eagleview_geometry, _frame_anchor_line
-from facet_basis import facet_frame_axes   # FRAME v105.1: THE ONE fall-line basis
+from facet_basis import facet_frame_axes   
 
 
 def _one_physical_slope_systems():
-    """FRAME WS03j: the registered system ids that declare WS-K-08, sorted (read from the registry; none named here)."""
+    ""
     from roof_systems import registered as _registered
     from geometry_core import declares_one_physical_slope as _decl
     try:
@@ -36,13 +36,13 @@ Point2List = list[float]
 
 
 def build_roof_layout(geom_or_xml: EagleViewGeometry | str) -> dict[str, Any]:
-    """Return the whole roof inventory/layout in a shared drawing frame.
+    ""
 
-    ``geom_or_xml`` may be a parsed ``EagleViewGeometry`` object, EagleView XML
-    text, or a filesystem path to an EagleView XML text file. All coordinates are
-    read from the parser's global POINT coordinates and therefore share one roof
-    frame; per-facet local engine frames are not used here.
-    """
+
+
+
+
+
 
     geom = _resolve_geometry(geom_or_xml)
 
@@ -61,21 +61,21 @@ def build_roof_layout(geom_or_xml: EagleViewGeometry | str) -> dict[str, Any]:
         point for facet in facets for point in facet["polygon"]
     )
 
-    # Parser-sourced area receipts. The 22 roof-face sizes are kept separate
-    # from penetration-face sizes so this endpoint does not hide what the XML
-    # actually supplied.
+    
+    
+    
     facet_area_sum = round(sum(float(f["area_SF"] or 0.0) for f in facets), 3)
     penetration_area_sum = round(
         sum(float(p.get("area_SF") or 0.0) for p in penetrations), 3
     )
 
-    # Merged-slope facets: face groups Module 1 flags as one physical slope split by a
-    # HIDDEN line. Surfaced so page2 can route member-facet picks into a per-valley notch
-    # (union across the hidden line) instead of separate singles.
-    from notch_candidate_emitter import emit_merged_slope_candidates as _emit_notch   # FRAME WS03j: plain splits too
+    
+    
+    
+    from notch_candidate_emitter import emit_merged_slope_candidates as _emit_notch   
     merged_slopes = []
-    # FRAME WS03j (WS-K-08): plain splits (no notch) are listed too, flagged "plain_split", so page 2 routes a pick on one to
-    # the slope (the engine treats it as one slope only for a declaring covering and returns any other to its members).
+    
+    
     for _c in _emit_notch(geom):
         _members = [str(f) for f in _c.params["member_face_ids"]]
         _vs = []
@@ -88,18 +88,18 @@ def build_roof_layout(geom_or_xml: EagleViewGeometry | str) -> dict[str, Any]:
             "valley_line_ids": sorted(_vs, key=_id_sort_key),
         }
         if not _c.params.get("notch_polygon_point_ids"):
-            _entry["plain_split"] = True   # FRAME WS03j: additive; a notch slope's entry is unchanged
+            _entry["plain_split"] = True   
         merged_slopes.append(_entry)
 
     return {
         "facets": facets,
         "valleys": valleys,
         "transitions": transitions,
-        "ridges": ridges,                     # ridge runs — the user may mark one VENTED (not a repair event)
-        "facet_adjacency": facet_adjacency,   # {face_id: [face_id, ...]} — facets sharing an edge
+        "ridges": ridges,                     
+        "facet_adjacency": facet_adjacency,   
         "merged_slopes": merged_slopes,
-        # FRAME WS03j (WS-K-08): the registered coverings whose packages declare a hidden-line split ONE physical slope — page 2
-        # groups a plain split's full-replacement control only when all its members carry one of these (no package named here)
+        
+        
         "one_physical_slope_systems": _one_physical_slope_systems(),
         "penetrations": penetrations,
         "roof_bounds": roof_bounds,
@@ -125,7 +125,7 @@ def _resolve_geometry(geom_or_xml: EagleViewGeometry | str) -> EagleViewGeometry
 
 
 def _steep_tier_for_pitch(pitch):
-    """Same rule the engine applies (module2_assembly._steep_tier_for_pitch) — read-only, for display."""
+    ""
     try:
         p = float(pitch)
     except (TypeError, ValueError):
@@ -148,12 +148,12 @@ def _facet_payload(geom: EagleViewGeometry, face_id: str) -> dict[str, Any]:
     return {
         "facet_id": face.id,
         "designator": face.designator,
-        # v65 structure separation: which <ROOF> this facet belongs to, so page 2 can label facets by
-        # structure when a roof has more than one. Additive; "" when the XML has no ROOF nesting.
+        
+        
         "structure_id": getattr(face, "structure_id", "") or "",
-        # STEEP is geometry — the engine derives the tier from the pitch, and the user confirms
-        # nothing. Both are surfaced so the user can SEE what the engine derived: the lesson from the
-        # transitions build was that hidden engine work makes users invent workarounds.
+        
+        
+        
         "pitch": float(getattr(face, "pitch", 0.0) or 0.0),
         "steep_tier": _steep_tier_for_pitch(getattr(face, "pitch", None)),
         "polygon": polygon,
@@ -162,16 +162,16 @@ def _facet_payload(geom: EagleViewGeometry, face_id: str) -> dict[str, Any]:
         "point_ids": point_ids,
         "bounds": bounds,
         "local_to_shared": local_to_shared,
-        # FRAME MB-01d INT1 (G2): additive. The same affine UNROUNDED (facet_basis.facet_frame_axes, the one basis), so page 2
-        # converts a drawn point to the engine's facet-local frame without the 6-decimal loss of local_to_shared (on 6/12, local
-        # y 20 -> 17.888544 / 0.894427 = 20.00000447). local_to_shared itself is unchanged (page 4 and the drawing read it).
+        
+        
+        
         "local_to_shared_exact": _facet_affine_exact(geom, face_id),
     }
 
 
 
 def _facet_affine_payload(geom: EagleViewGeometry, face_id: str) -> dict[str, Point2List]:
-    """Expose the exact local->shared affine used by diagram mask drawing."""
+    ""
     to_shared = _facet_local_to_shared(geom, face_id)
     origin = to_shared((0.0, 0.0))
     one_u = to_shared((1.0, 0.0))
@@ -184,9 +184,9 @@ def _facet_affine_payload(geom: EagleViewGeometry, face_id: str) -> dict[str, Po
 
 
 def _facet_affine_exact(geom: EagleViewGeometry, face_id: str):
-    """FRAME MB-01d INT1 (G2): {"origin", "du", "dv"} of the facet's local -> shared affine at full float precision - the shared
-    plan components of the facet frame's origin, x axis and uphill axis, exactly the values _local_to_shared_transform applies
-    before it rounds. None when the frame gives no finite basis (nothing is substituted)."""
+    ""
+
+
     try:
         face = geom.faces[str(face_id)]
         point_ids = geom.ordered_face_point_ids(str(face_id))
@@ -219,9 +219,9 @@ def _local_to_shared_transform(
     eave_a: Sequence[float],
     eave_b: Sequence[float],
 ) -> Callable[[Sequence[float]], Point2List]:
-    """Return the bridge from engine facet-local coordinates to shared roof x/y."""
-    # FRAME v105.1: THE ONE fall-line basis (facet_basis.facet_frame_axes). This copy was the field failure: on a flat
-    # facet it divided by a zero fall and page 1 handed page 2 bare NaN ("origin": [NaN, NaN]).
+    ""
+    
+    
     origin, x_axis, up = facet_frame_axes(points3d_order, eave_a, eave_b)
 
     def to_shared(local_point: Sequence[float]) -> Point2List:
@@ -247,14 +247,14 @@ def _valley_payload(geom: EagleViewGeometry, line_id: str) -> dict[str, Any]:
 
 
 def _facet_adjacency(geom: EagleViewGeometry) -> dict[str, list[str]]:
-    """{face_id: [adjacent face_id, ...]} — two facets are adjacent iff they SHARE AN EDGE.
+    ""
 
-    Reuses the SAME shared-edge enumeration the transition detector walks
-    (`enumerate_transition_candidates`), rather than inventing a second notion of adjacency that
-    could drift from it. This is what constrains appurtenance grouping: EagleView splits one physical
-    chimney into one marker per facet it crosses, and those facets necessarily share an edge — so a
-    marker may only ever be linked to a marker on an ADJACENT facet, never one across the roof.
-    """
+
+
+
+
+
+
     adjacency: dict[str, set[str]] = {}
     for candidate in enumerate_transition_candidates(geom):
         a, b = str(candidate.face_a_id), str(candidate.face_b_id)
@@ -264,13 +264,13 @@ def _facet_adjacency(geom: EagleViewGeometry) -> dict[str, list[str]]:
 
 
 def _ridge_payload(geom: EagleViewGeometry, line_id: str) -> dict[str, Any]:
-    """A RIDGE, surfaced so the UI can draw it and the user can mark it VENTED.
+    ""
 
-    A ridge vent is NOT a repair event: it creates no affected area and carves nothing. It is a
-    material item on a ridge run that is ALREADY in scope — so the UI needs the ridge only to draw
-    it and identify it; the CONTACTED length (which bounds the vent) comes from the engine's compute,
-    because contact depends on the user's repair selections, not on the geometry alone.
-    """
+
+
+
+
+
     line = geom.lines[line_id]
     path = list(line.path)
     return {
@@ -289,8 +289,8 @@ def _polyline_length(geom: EagleViewGeometry, path) -> float:
 
 
 def _transition_payload(geom: EagleViewGeometry, transition) -> dict[str, Any]:
-    """A DETECTED pitch transition, surfaced to the UI so it can be drawn (dotted) and selected.
-    Read-only: the UI can never create, move, or re-length one — edge_total_LF is geometric truth."""
+    ""
+
     line = geom.lines[transition.edge_id]
     path = list(line.path)
     return {
@@ -321,24 +321,24 @@ def _penetration_payload(geom: EagleViewGeometry, penetration_id: str) -> dict[s
         "point_ids": point_ids,
         "bounds": _bounds_for_points(polygon),
     }
-    # FRAME MB-01d P2B (D1): additive. Every field above is unchanged, "point" stays the display point.
+    
     host_source, host_candidates = _host_provenance(geom, penetration_id)
     center, center_shared = (None, None)
     if host_source == "LISTED_CHILD":
         center, center_shared = _engine_center(geom, host_candidates[0], penetration_id)
     payload["host_source"] = host_source
     payload["host_candidates"] = host_candidates
-    payload["engine_center"] = center                 # {"x", "y"}: the engine's own centre, facet-local, unrounded; or None
-    payload["engine_center_shared"] = center_shared   # the same centre in the shared roof frame, 6 decimals; or None
+    payload["engine_center"] = center                 
+    payload["engine_center_shared"] = center_shared   
     return payload
 
 
 def _host_provenance(geom: EagleViewGeometry, penetration_id: str) -> tuple[str, list[str]]:
-    """How the host facet is known, and every facet it could be. Only LISTED_CHILD establishes a host.
+    ""
 
-    LISTED_CHILD: exactly one roof face lists the penetration. AMBIGUOUS_LISTED: several do. BOUNDING_BOX: none does, and the
-    candidates are the faces whose bounding box holds its centroid (_host_facet_id shows the first). NONE: no candidate.
-    """
+
+
+
     faces = sorted(geom.roof_faces.items(), key=lambda item: _id_sort_key(item[0]))
     listed = [fid for fid, face in faces if penetration_id in face.children]
     if listed:
@@ -353,10 +353,10 @@ def _host_provenance(geom: EagleViewGeometry, penetration_id: str) -> tuple[str,
 
 
 def _engine_center(geom: EagleViewGeometry, host_id: str, penetration_id: str):
-    """(facet-local centre, shared-frame centre) from penetration_appurtenance_for_face, the engine's own authority.
+    ""
 
-    (None, None) when the outline or the facet's frame cannot give a finite centre. Nothing is substituted.
-    """
+
+
     try:
         if len(geom.ordered_face_point_ids(penetration_id)) < 3:
             return None, None
@@ -382,8 +382,8 @@ def _host_facet_id(geom: EagleViewGeometry, penetration_id: str) -> str | None:
     for fid, face in sorted(geom.roof_faces.items(), key=lambda item: _id_sort_key(item[0])):
         if penetration_id in face.children:
             return fid
-    # Fallback for XMLs that do not list penetration children on the host face:
-    # choose the roof face whose bounding box contains the penetration centroid.
+    
+    
     pen_face = geom.penetration_faces[penetration_id]
     pen_poly = [_xy(geom.points[pid]) for pid in geom.ordered_face_point_ids(penetration_id)]
     cx, cy = _centroid(pen_poly)
@@ -432,7 +432,7 @@ def _id_sort_key(value: str) -> tuple[str, int, str]:
     return (prefix, int(digits or "0"), str(value))
 
 
-# ----------------------------- receipt helper -----------------------------
+
 
 def _run_receipts(path: str = "XML.txt") -> int:
     result = build_roof_layout(path)
@@ -461,6 +461,6 @@ def _run_receipts(path: str = "XML.txt") -> int:
     return 0 if all(checks) else 1
 
 
-if __name__ == "__main__":
-    import sys
-    raise SystemExit(_run_receipts(sys.argv[1] if len(sys.argv) > 1 else "XML.txt"))
+
+
+

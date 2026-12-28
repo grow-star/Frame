@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Confirm carrier estimate — Wood Shake Workbench</title>
+  <title>Confirm carrier estimate — FRAME</title>
   <style>
     :root {
       --ink: #1f2733; --muted: #5b6573; --line: #d8dfeb; --accent: #33485e;
@@ -127,6 +127,14 @@
     </header>
 
     <div class="banner" id="parseBanner"></div>
+    <!-- FRAME IMPLAYER1: unconfirmed work that came back, or that this browser could not keep -->
+    <div class="banner" id="draftBanner" role="status"></div>
+    <!-- FRAME IMPLAYER2: asked on this page before it is left with something that cannot be kept -->
+    <div class="banner warn" id="leaveBanner" role="alertdialog" aria-label="Before you leave">
+      <p>This browser could not keep your unconfirmed changes on this page. If you leave now, they are lost.</p>
+      <button class="btn primary small" id="leaveStay" type="button">Stay on this page</button>
+      <button class="btn small" id="leaveGo" type="button">Leave and lose them</button>
+    </div>
     <!-- Shown when a carrier line needs a confirmed building, on a multi-building roof, or after the roof changed. -->
     <div class="banner" id="structureBanner"></div>
 
@@ -168,7 +176,7 @@
   </div>
 
   <div class="bar">
-    <a class="btn" href="./page2.html">← Scope</a>
+    <a class="btn" id="scopeLink" href="./page2.html">← Scope</a>
     <span class="count" id="barCount"></span>
     <button class="btn primary" id="continueBtn" type="button">Continue to report →</button>
   </div>
@@ -1298,13 +1306,130 @@
       loadPipeJackScope();        // FRAME AP-04b r1b: after the rows are final (parsed, then any restored confirmation)
     }
 
-    // Back-nav from page 4: prefer what the user already confirmed.
+    // ===================== FRAME IMPLAYER1 (Owner Page 2 direction) — UNCONFIRMED WORK SURVIVES LEAVING THIS PAGE =====================
+    // Everything entered here is kept when the page is left without Continue: claim details, every line and its choices, and a line being typed. It is a
+    // draft of its own, never the confirmation: page 4 and the claim file read only what Continue stores. It comes back only to the same session, roof and
+    // estimate, and only over the confirmation it was made from.
+    const CARRIER_DRAFT = 'woodShakeWorkbench.carrierDraft';
+    let draftReady = false;                  // set once the page shows its lines; before that there is nothing of the user's to keep
+    let touched = false;                     // the user changed something here, or their draft came back: a page nobody changed leaves no draft
+    for (const name of ['input', 'change', 'click']) {
+      document.querySelector('.wrap').addEventListener(name, (event) => {
+        const el = event.target && event.target.closest ? event.target.closest(name === 'click' ? 'button:not(#newClaimButton)' : 'input, select, textarea') : null;
+        if (event.isTrusted && el) touched = true;
+      }, true);
+    }
+    const confirmedAt = () => { try { return state.confirmationRaw ? String(JSON.parse(state.confirmationRaw).confirmedAt || '') : ''; } catch (_e) { return ''; } };
+    function pageRecord() {                  // the same fields, under the same names, as the confirmation this page restores from
+      return { claim: state.claim, claimKey: claimSignature(), roofKey: state.roofKey, nextId: state.nextId, manualSeq: state.manualSeq,
+        ...(state.wholeChecked ? { review: { basis: 'USER_CHECKED_WHOLE_ESTIMATE' } } : {}),
+        ...(state.droppedLines ? { droppedLines: state.droppedLines, droppedIds: state.droppedIds } : {}),
+        ...(state.status && state.status !== 'NONE_ATTACHED' ? { reading: { identity: 2, guideHeld: true, lines: state.readSources ? state.readSources.size : 0,
+          numbersRun: state.numbersRun, listed: readLinesAllListed(), ...(state.unread ? { unread: state.unread } : {}) } } : {}),
+        displayRows: state.rows, roofStructure: state.roofStructure || null, noComparison: state.noComparison };
+    }
+    function typedLines() {                  // a line being typed or changed, not saved in the list yet
+      const out = {};
+      document.querySelectorAll('#lineList [data-row]').forEach((box) => {
+        if (!box.querySelector('[data-e="save"]')) return;
+        const v = {};
+        box.querySelectorAll('[data-e]').forEach((el) => { if ('value' in el && el.tagName !== 'BUTTON') v[el.dataset.e] = el.value; });
+        v.chosen = box.dataset.opChosen === '1';
+        out[box.dataset.row] = v;
+      });
+      return out;
+    }
+    let typedBack = null;                    // typed text waiting to be put back; it stands until the user touches the list
+    function putTypedBack() {
+      if (!typedBack) return;
+      for (const [id, v] of Object.entries(typedBack)) {
+        const box = Array.from(document.querySelectorAll('#lineList [data-row]')).find((b) => b.dataset.row === id);
+        if (!box || !v || typeof v !== 'object') continue;
+        box.querySelectorAll('[data-e]').forEach((el) => {
+          if (typeof v[el.dataset.e] !== 'string' || el.tagName === 'BUTTON') return;
+          el.value = v[el.dataset.e];
+          if (el.dataset.e === 'op' && v.chosen) { box.dataset.opChosen = '1'; el.dispatchEvent(new Event('change')); }
+        });
+      }
+    }
+    for (const name of ['pointerdown', 'keydown', 'change', 'input']) {
+      document.getElementById('lineList').addEventListener(name, (event) => {
+        if (!event.isTrusted) return;
+        typedBack = null;
+        const box = event.target.closest ? event.target.closest('[data-row]') : null;
+        if (name === 'change' && box && event.target.dataset && event.target.dataset.e === 'op') box.dataset.opChosen = '1';
+      }, true);
+    }
+    function storeCarrierDraft() {           // -> false when the browser refused it
+      if (!draftReady || pageIsStale() || !state.roofKey) return true;
+      try {
+        if (!touched) return true;
+        sessionStorage.setItem(CARRIER_DRAFT, JSON.stringify({ v: 1, stamp: sessionStorage.getItem('woodShakeWorkbench.sessionStamp'), over: confirmedAt(),
+          ...pageRecord(), editing: state.editing, typed: typedLines(), outsideAsk: state.outsideAsk, ticked: Array.from(state.selected) }));      // FRAME IMPLAYER2: + a structure being named
+        if (draftRefused) { draftRefused = false; document.getElementById('draftBanner').className = 'banner'; }
+        return true;
+      } catch (_e) { sayDraftRefused(); return false; }
+    }
+    let draftRefused = false;
+    function sayDraftRefused() {
+      draftRefused = true;
+      const b = document.getElementById('draftBanner');
+      b.className = 'banner show warn'; b.setAttribute('role', 'alert');
+      b.textContent = 'This browser could not keep your unconfirmed changes on this page. Leaving it now would lose them. Press Continue to store them, or stay on this page.';
+    }
+    function readCarrierDraft() {
+      try {
+        const d = JSON.parse(sessionStorage.getItem(CARRIER_DRAFT) || 'null');
+        return d && d.v === 1 && d.stamp && d.stamp === sessionStorage.getItem('woodShakeWorkbench.sessionStamp') && d.claim && typeof d.claim === 'object'
+          && d.claimKey === claimSignature() && state.roofKey && d.roofKey === state.roofKey && d.over === confirmedAt() ? d : null;
+      } catch (_e) { return null; }
+    }
+    window.addEventListener('pagehide', storeCarrierDraft);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeCarrierDraft(); });
+    let leavingAnyway = false;               // the user chose to lose it
+    window.addEventListener('beforeunload', (event) => { if (!leavingAnyway && !storeCarrierDraft()) { event.preventDefault(); event.returnValue = ''; } });
+    document.getElementById('scopeLink').addEventListener('click', (event) => {          // FRAME IMPLAYER2: stored first; if it cannot be, asked here
+      if (storeCarrierDraft()) return;
+      event.preventDefault();
+      const box = document.getElementById('leaveBanner');
+      box.classList.add('show');
+      box.scrollIntoView({ block: 'center' });
+      document.getElementById('leaveStay').focus();
+    });
+    document.getElementById('leaveStay').addEventListener('click', () => { document.getElementById('leaveBanner').classList.remove('show'); document.getElementById('scopeLink').focus(); });
+    document.getElementById('leaveGo').addEventListener('click', () => { leavingAnyway = true; window.location.href = './page2.html'; });
+
+    // The page as confirmed (or as first read), then the user's own unconfirmed changes over it.
     function restorePriorConfirmation() {
+      restoreFrom(null);
+      if (state.confirmationRaw === undefined) return;           // the claim changed while this page loaded: nothing here is kept or brought back
+      const draft = state.roofChanged ? null : readCarrierDraft();
+      if (draft) {
+        restoreFrom(draft);
+        if (Array.isArray(draft.displayRows) && !draft.displayRows.length) {       // every line was deleted, or none was added: that stands too
+          state.rows = [];
+          state.droppedIds = (Array.isArray(draft.droppedIds) ? draft.droppedIds : []).map(String);
+        }
+        touched = true;
+        if (draft.editing === 'NEW' || state.rows.some((r) => r.id === draft.editing)) state.editing = draft.editing;
+        typedBack = draft.typed && typeof draft.typed === 'object' ? draft.typed : null;
+        state.selected = new Set((Array.isArray(draft.ticked) ? draft.ticked : []).map(String).filter((id) => state.rows.some((r) => String(r.id) === id)));
+        const ask = draft.outsideAsk;
+        if (ask && typeof ask.target === 'string' && typeof ask.name === 'string') state.outsideAsk = { target: ask.target, name: ask.name };
+        const b = document.getElementById('draftBanner');
+        b.className = 'banner show info';
+        b.textContent = 'Your unconfirmed changes on this page are back. The report uses them after you press Continue.';
+      }
+      draftReady = true;
+    }
+
+    // Back-nav from page 4: prefer what the user already confirmed.
+    function restoreFrom(draft) {
       try {
         if (pageIsStale()) return;                         // FRAME IMPFIX3: the claim changed while this page loaded; Continue says so
         const raw = sessionStorage.getItem('woodShakeWorkbench.carrierConfirmation');
         state.confirmationRaw = raw;
-        const saved = raw ? JSON.parse(raw) : null;
+        const saved = draft || (raw ? JSON.parse(raw) : null);                    // FRAME IMPLAYER1: a draft is read by the same rules
         if (!saved || !saved.claim) return;
         // v68: only restore a confirmation that belongs to THIS claim. A snapshot from a previous claim
         // (different estimate -> different signature) is DISCARDED, so its address/carrier never leak in
@@ -1761,6 +1886,7 @@
           `<div class="line" data-row="NEW"><div class="line-desc">New line item</div>${editorHtml(blank, true)}</div>`);
       }
       wireRows();
+      putTypedBack();                                 // FRAME IMPLAYER1
     }
 
     function wireRows() {
@@ -2387,14 +2513,23 @@
         noComparison: state.noComparison,
         confirmedAt: new Date().toISOString()
       });
-      sessionStorage.setItem('woodShakeWorkbench.carrierConfirmation', raw);
+      try {                                    // FRAME IMPLAYER1: a refused write is said, and the page stays as it is
+        sessionStorage.setItem('woodShakeWorkbench.carrierConfirmation', raw);
+      } catch (_e) {
+        showBlockers(['This browser could not store your confirmed lines, so nothing was carried forward. Close other tabs of this site or free some space, then press Continue again.']);
+        document.getElementById('blockMsg').scrollIntoView({ block: 'center' });
+        return;
+      }
       state.confirmationRaw = raw;             // FRAME IMPFIX3
+      draftReady = false;                      // confirmed now: no draft is left or written
+      try { sessionStorage.removeItem(CARRIER_DRAFT); } catch (_e) { /* it no longer matches this confirmation, so it is never read */ }
       window.location.href = './page4.html';
     });
 
     // FRAME IMPFIX2 (Owner decision 5): a page 3 the browser kept (back/forward) may belong to a claim or roof that was replaced since.
     window.addEventListener('pageshow', (ev) => {
       if (ev.persisted && pageIsStale()) window.location.reload();       // FRAME IMPFIX3: once; a reloaded page reads the session afresh
+      else if (ev.persisted && state.confirmationRaw !== undefined && !draftReady) { touched = false; draftReady = true; }      // FRAME IMPLAYER1: changes from here on are new
     });
 
     document.getElementById('wholeChecked').addEventListener('change', function () {      // FRAME IMPFIX5 (F05)

@@ -1,56 +1,56 @@
-#!/usr/bin/env python3
-"""
-workflow_nodes.py — FRAME ARC-07a: THREE OBJECTIVES AS COMPOSITIONS OF THE SAME NODES (headless engine API)
-=========================================================================================================
-    run_quick_estimate(xml_text, project_config, surface_selection, operation)   -> WorkflowResult
-    run_repair_analysis(xml_text, project_config, confirmed_selection)           -> WorkflowResult
-    run_carrier_comparison(required_result, normalized_carrier_input)            -> ComparisonWorkflowResult
 
-THE NODES (each is one function below; the objectives only choose and order them):
-    N1 source          _require_xml + parse_eagleview_geometry           the measurement, parsed once
-    N2 project         _validate_project                                  project_config.validate_project_config,
-                                                                          THE one ProjectConfig validator
-    N3 surfaces        resolve_surface_selection                          quick only: selector -> parser facet ids
-    N4 takeoff adapter _takeoff_engine_selection                          quick only: THE one translation of an
-                                                                          explicit takeoff operation into the engine's
-                                                                          existing input (see below)
-    N5 compute         _compute -> workbench_seam.build_scope_from_ui_selection -> module2_assembly -> packages
-                                                                          THE one engine; per-facet systems through
-                                                                          project_config.carry_to_engine
-    N6 shape           _shape_scope / _shape_result                       a read-only view of the engine's OWN result
-                                                                          and its export gate (scope_export_gate)
-    N7 carrier read    workflow_contract.classify_carrier_input +          today's carrier path, bounded states
-                       manual_carrier_entry.build_carrier_summary_from_manual_entry
-    N8 compare         comparison_caller.build_scope_comparison            on a COPY of the completed engine result
-    N9 firewall        WorkflowResult.verify_integrity + fingerprints      before and after N7/N8 (r2: one snapshot)
+""
 
-    quick estimate    = N1 N2 N3 N4 N5 N6
-    repair analysis   = N1 N2       N5 N6        (the confirmed selection is the seam's own input, unchanged)
-    carrier comparison=                    N9 N7 N8 N9   (no N1-N5: it NEVER reads the measurement or runs geometry)
 
-NOTHING HERE COMPUTES A ROOF. No coverage formula, no area, no geometry, no material rule, no normalizer, no report
-arithmetic and no material name: every quantity is the engine's, every unit is the package's, every refusal is the
-engine's or the package's own words. A workflow may validate, select, orchestrate and shape — nothing else.
 
-THE TAKEOFF ADAPTER (N4), stated once. A quick estimate's `full_facet_replacement_takeoff` of facets S is computed by
-the engine's EXISTING full-facet replacement rule, so it is handed to the engine as `replaced_facets = S` — the same
-input page 2 sends when a user marks a facet replaced. That is the ONLY place the translation happens. The result is
-never presented as a damage finding: objective quick_estimate, basis ESTIMATING_TAKEOFF, operation
-full_facet_replacement_takeoff, every component SELECTED_TAKEOFF (or CONSEQUENTIAL_TO_SELECTION when the engine's
-existing rules add work off the selection — e.g. a tie-in on the adjacent slope), no event facets, no required_scope.
 
-OBJECTIVES. The engine is run with project_config.HEADLESS_WORKFLOW_OBJECTIVES — an isolated headless scope. The
-browser's pages and saved claims still validate with SELECTABLE_JOB_OBJECTIVES (repair only), so nothing here makes a
-page or a .wsclaim accept a quick-estimate project. Quick-mode SAVING IS NOT IMPLEMENTED: a saved claim declaring
-quick_estimate is refused by the page-1 loader, exactly as before (fail closed).
-"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 from __future__ import annotations
 
 import copy
 import json
 from collections.abc import Mapping
 
-import module1_service  # noqa: F401 — registers every installed roof-system package (as workbench_seam does)
+import module1_service  
 import project_config as _PC
 import roof_systems as _RS
 import workflow_contract as WC
@@ -70,8 +70,8 @@ TAKEOFF_ADAPTER = {
     "note": ("an explicit ESTIMATING choice, computed by the engine's existing full-facet replacement rule; "
              "not a damage finding"),
 }
-# The keys of a confirmed (page-2 shaped) selection that NAME the facets of a confirmed event. Read only to report
-# which facets the user's confirmed rows name (event_facet_ids); nothing is computed from them here.
+
+
 _EVENT_FACET_KEYS = (("valley_intersections", ("face_id",)), ("single_valley_repairs", ("face_id",)),
                      ("multi_valley_facets", ("face_id",)), ("replaced_facets", ("face_id",)),
                      ("appurtenances", ("host_face_id", "host_facet_id")),
@@ -84,20 +84,20 @@ def _refuse(code, msg):
     raise WC.WorkflowRequestRefused(code, msg)
 
 
-# ------------------------------------------------------------------------------- the carrier boundary (r2, F-D/F-E)
-# The DATA-ORIGIN refusals a carrier value can raise on the carrier path: a value with no canonical / JSON form
-# (TypeError, ValueError), a quantity that overflows (OverflowError), an input nested too deeply or referring to itself
-# (RecursionError). They are caught ONLY at the named seams of run_carrier_comparison, and only these four types — never
-# a blanket catch. A WorkflowRequestRefused is a ValueError but a CALLER refusal: it is always re-raised. MemoryError,
-# WorkflowIntegrityError and every other RuntimeError are not carrier-data refusals and propagate unchanged.
+
+
+
+
+
+
 _CARRIER_DATA_ERRORS = (TypeError, ValueError, OverflowError, RecursionError)
 _TOO_DEEP = ("the carrier input is nested too deeply, or refers to itself, to be read (RecursionError); nothing was "
              "compared")
 
 
 def _why(e: BaseException, limit: int = 400) -> str:
-    """'Type: message' for a carrier reason: bounded in length, and never a second failure while being written (the
-    message of a KeyError on an int past the digit limit raises again when printed)."""
+    ""
+
     try:
         text = f"{type(e).__name__}: {e}"
     except _CARRIER_DATA_ERRORS:
@@ -106,28 +106,28 @@ def _why(e: BaseException, limit: int = 400) -> str:
 
 
 def _record(value) -> None:
-    """A carrier-derived value enters a comparison result only if it is WRITABLE (canonical JSON) and IDENTIFIABLE (a
-    value-form fingerprint); otherwise the result itself, or its fingerprint, would be the next exception. (An int
-    past the digit limit has no JSON; a JSON integer of a few hundred digits has no float value for the fingerprint.)"""
+    ""
+
+
     WC.canonical_json(value)
     WC.fingerprint(value)
 
 
-# ------------------------------------------------------- the carrier preflight (r3 F-G depth; ARC-07b N-7/N-10/N-11/N-12)
-# A normalized carrier input must be ALREADY-PARSED, TREE-SHAPED, PLAIN JSON DATA — what json.loads and the browser's
-# JavaScript-to-Python conversion produce: exact builtin dict (text keys only) and list; exact builtin str, int, float,
-# bool and None leaves. It is checked FIRST, by one iterative walk with an explicit stack that never copies, never
-# recurses, and never runs caller code: exact-type checks only (type(x) is dict, never isinstance), base-type access
-# (dict.keys / dict.values on an exact dict; an exact list's own iteration), and container IDENTITY tracking.
-# Refused (UNREADABLE, nothing read, copied, canonicalised, normalised or compared, nothing echoed):
-#   * any other type anywhere — subclasses of dict / list / str / int, custom mappings or sequences, tuples, sets,
-#     dataclasses, numpy values, bytes, locks, generators, arbitrary objects (N-10, N-12): their methods never run;
-#   * an object key that is not text, e.g. {1: "a", "1": "b"} — no silent alias collision or lost field (N-7);
-#   * the same container reached twice — a shared subtree (N-11: a 32-list Fibonacci DAG would expand to millions of
-#     nodes) or a container inside itself;
-#   * nesting deeper than the r3 rule (F-G): counting the carrier object as container 1, at most
-#     CARRIER_MAX_CONTAINER_DEPTH = 500 nested containers; one more is refused. Keys are text, so add no depth.
-# Root-level None / text / bytes are left to classify_carrier_input, which reports them exactly as before.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 CARRIER_MAX_CONTAINER_DEPTH = 500
 _TOO_DEEP_TO_READ = (f"the carrier input is nested too deeply, or refers to itself, to be read: containers nest more "
                      f"than {CARRIER_MAX_CONTAINER_DEPTH} deep (measured without copying it); nothing was compared")
@@ -135,13 +135,13 @@ _SHARED = ("the carrier input uses the same container in two places; plain JSON 
            "before being read (measured without copying it); nothing was compared")
 
 
-_TYPE_NAME = type.__dict__["__name__"]           # the builtin slot: a metaclass `__name__` property never runs
+_TYPE_NAME = type.__dict__["__name__"]           
 
 
 def _type_name(value) -> str:
     try:
         name = _TYPE_NAME.__get__(type(value))
-    except Exception:                            # noqa: BLE001 — a name is only decoration for the reason text
+    except Exception:                            
         name = "object"
     return name[:60] if type(name) is str else "object"
 
@@ -158,16 +158,16 @@ def _bad_key(key) -> str:
 
 
 def _is_leaf(v) -> bool:
-    t = type(v)                                  # identity, never == (a metaclass cannot impersonate a builtin)
+    t = type(v)                                  
     return t is str or t is int or t is float or t is bool or v is None
 
 
 def _carrier_shape_problem(value, limit: int = CARRIER_MAX_CONTAINER_DEPTH):
-    """-> None when `value` is tree-shaped plain JSON data at most `limit` containers deep; otherwise the bounded
-    reason it is not. Iterative; never copies, never recurses, never calls a method of the value."""
+    ""
+
     t = type(value)
     if value is None or t is str or t is bytes or t is bytearray:
-        return None                              # root-level scalars: classify_carrier_input decides, as before
+        return None                              
     if _is_leaf(value):
         return None
     if t is not dict and t is not list:
@@ -180,7 +180,7 @@ def _carrier_shape_problem(value, limit: int = CARRIER_MAX_CONTAINER_DEPTH):
             on_path.discard(id(v))
             continue
         if id(v) in on_path:
-            return _TOO_DEEP_TO_READ             # a container inside itself: its nesting has no end
+            return _TOO_DEEP_TO_READ             
         if id(v) in seen:
             return _SHARED
         if depth > limit:
@@ -194,8 +194,8 @@ def _carrier_shape_problem(value, limit: int = CARRIER_MAX_CONTAINER_DEPTH):
                     return _bad_key(k)
             kids = list(dict.values(v))
         else:
-            kids = list(v)                       # an EXACT list: its own iteration is the builtin one
-        for c in reversed(kids):                 # reversed: the walk visits children in their stored order
+            kids = list(v)                       
+        for c in reversed(kids):                 
             tc = type(c)
             if tc is dict or tc is list:
                 stack.append((c, depth + 1, False))
@@ -205,11 +205,11 @@ def _carrier_shape_problem(value, limit: int = CARRIER_MAX_CONTAINER_DEPTH):
 
 
 def _read_carrier(normalized_carrier_input):
-    """N7a intake: classify the carrier side and take its private COPY. A value that cannot be copied at all (a lock,
-    a generator, a memoryview) or is nested too deeply to copy is UNREADABLE — a bounded state, not an exception.
-    (r3, F-G; ARC-07b) The plain-JSON preflight runs FIRST, without copying, recursing or running caller code: if it
-    refuses, nothing else runs. It sits outside the try below, so nothing it might raise (MemoryError, a planted
-    fault) becomes a carrier status."""
+    ""
+
+
+
+
     problem = _carrier_shape_problem(normalized_carrier_input)
     if problem is not None:
         return WC.COMPARISON_UNREADABLE, problem
@@ -225,13 +225,13 @@ def _read_carrier(normalized_carrier_input):
                                           "nothing was compared")
 
 
-# ------------------------------------------------------------------------------------------------- N1 source
+
 def _require_xml(xml_text):
     if not isinstance(xml_text, str) or not xml_text.strip():
         _refuse("MISSING_XML", "the measurement XML text is required (pass the EagleView XML exactly as received).")
     try:
         return parse_eagleview_geometry(xml_text)
-    except Exception as e:                                         # noqa: BLE001 — the parser's own words
+    except Exception as e:                                         
         _refuse("MISSING_XML", f"the measurement could not be read: {type(e).__name__}: {e}")
 
 
@@ -239,11 +239,11 @@ def _roof_ids(geom):
     return sorted((str(f) for f in geom.roof_faces), key=WC.id_sort_key)
 
 
-# ------------------------------------------------------------------------------------------------ N2 project
+
 def _validate_project(project_config, objective, xml_text, geom, excluded):
-    """THE ProjectConfig validator (project_config.validate_project_config) with the headless objective scope, plus
-    the objective match: a quick estimate runs only on a project declared quick_estimate, a repair analysis only on
-    one declared repair_analysis — neither is disguised as the other."""
+    ""
+
+
     if project_config is None:
         _refuse("MISSING_PROJECT_CONFIG", "a schema_version 1 project_config is required: it declares the roof "
                 "system of every facet. Nothing is assumed.")
@@ -270,13 +270,13 @@ def _validate_project(project_config, objective, xml_text, geom, excluded):
         _refuse("PROJECT_CONFIG_INVALID", str(e))
 
 
-# ----------------------------------------------------------------------------------------------- N3 surfaces
+
 def resolve_surface_selection(geom, surface_selection) -> dict:
-    """Validate a quick-estimate selector (workflow_contract.validate_surface_selection) and resolve it to the
-    PARSER's roof facet ids, naturally ordered. Facets: exactly those ids. Structures: the parser's facet->structure
-    map. Whole roof: every roof facet. Excluded facets: an explicit facet selection of one is a CONFLICT (refused);
-    a structure / whole-roof expansion omits it and reports it. Returns the normalized selector plus
-    selected_facet_ids and omitted_excluded_facet_ids."""
+    ""
+
+
+
+
     sel = WC.validate_surface_selection(surface_selection)
     roofs = _roof_ids(geom)
     roof_set = set(roofs)
@@ -316,10 +316,10 @@ def resolve_surface_selection(geom, surface_selection) -> dict:
             "omitted_excluded_facet_ids": sorted(omitted, key=WC.id_sort_key)}
 
 
-# ------------------------------------------------------------------------------------------ N4 takeoff adapter
+
 def _takeoff_engine_selection(operation, selected_facet_ids, excluded_facet_ids) -> dict:
-    """THE ONE translation of an explicit takeoff operation into the engine's existing input (module docstring)."""
-    if operation != WC.OPERATION_FULL_FACET_REPLACEMENT_TAKEOFF:          # validate_operation ran; belt and braces
+    ""
+    if operation != WC.OPERATION_FULL_FACET_REPLACEMENT_TAKEOFF:          
         _refuse("OPERATION_UNSUPPORTED", f"no engine adapter exists for {operation!r}")
     sel = {TAKEOFF_ADAPTER["engine_input_key"]: [{"face_id": f} for f in selected_facet_ids]}
     if excluded_facet_ids:
@@ -327,7 +327,7 @@ def _takeoff_engine_selection(operation, selected_facet_ids, excluded_facet_ids)
     return sel
 
 
-# ------------------------------------------------------------------------------------------------ N5 compute
+
 def _compute(xml_text, engine_selection, header):
     sel = {**copy.deepcopy(dict(engine_selection)), _RS.PROJECT_CONFIG_KEY: copy.deepcopy(header)}
     try:
@@ -338,11 +338,11 @@ def _compute(xml_text, engine_selection, header):
         _refuse("PROJECT_CONFIG_INVALID", str(e))
     except WC.WorkflowRequestRefused:
         raise
-    except Exception as e:                                          # noqa: BLE001 — the engine's own named stop
+    except Exception as e:                                          
         _refuse("ENGINE_REFUSED", f"the engine refused this computation — {type(e).__name__}: {e}")
 
 
-# ------------------------------------------------------------------------------------------------- N6 shape
+
 def _line(l):
     return {"category_id": l.category_id, "item": getattr(l, "item", None), "qty": float(l.qty), "unit": l.unit,
             "gate": getattr(l, "gate", None), "system_id": getattr(l, "material_profile_id", None),
@@ -357,7 +357,7 @@ def _origin(face_id, basis, selected):
 
 
 def _shape_scope(result, basis, selected_facet_ids=()) -> dict:
-    """A read-only VIEW of the engine's own result — every number is the engine's, in the package's own unit."""
+    ""
     selected = set(selected_facet_ids)
     comps = []
     for c in result.components:
@@ -423,13 +423,13 @@ def _shape_result(*, objective, operation, header, engine_selection, result, sco
             "engine_result_fingerprint": WC.fingerprint(result),
         },
     }
-    return WC._workflow_issuer()(payload, result)        # (ARC-07b, F-C) ISSUED: sealed over its payload
+    return WC._workflow_issuer()(payload, result)        
 
 
-# ------------------------------------------------------------------------------------------- the objectives
+
 def run_quick_estimate(xml_text, project_config, surface_selection, operation) -> WC.WorkflowResult:
-    """QUICK ESTIMATE = N1 N2 N3 N4 N5 N6: an UNPRICED quantity takeoff of explicitly chosen roof surfaces under an
-    explicitly named takeoff operation. Needs no damage event and no carrier input, and reads none."""
+    ""
+
     geom = _require_xml(xml_text)
     op = WC.validate_operation(operation)
     surfaces = resolve_surface_selection(geom, surface_selection)
@@ -470,9 +470,9 @@ def _event_facet_ids(selection):
 
 
 def run_repair_analysis(xml_text, project_config, confirmed_selection) -> WC.WorkflowResult:
-    """REPAIR ANALYSIS = N1 N2 N5 N6: the user's CONFIRMED events (the page-2 selection shape the seam already reads,
-    passed through unchanged) on each facet's own package. Zero events is a legitimate EMPTY result, never a
-    whole-roof takeoff. Reads no carrier input."""
+    ""
+
+
     geom = _require_xml(xml_text)
     if not isinstance(confirmed_selection, Mapping):
         _refuse("CONFIRMED_SELECTION_MALFORMED", f"confirmed_selection must be an object (the page-2 selection); got "
@@ -501,43 +501,43 @@ def run_repair_analysis(xml_text, project_config, confirmed_selection) -> WC.Wor
 
 
 def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.ComparisonWorkflowResult:
-    """CARRIER COMPARISON = N9 N7 N8 N9 over a COMPLETED quick-estimate or repair-analysis result. It never reads the
-    measurement and never runs geometry or the engine. The required result is verified before and after; the
-    comparison node is handed a COPY of its engine result. A missing / unreadable / invalid carrier side makes the
-    COMPARISON unavailable — the required result is returned unchanged (the same object).
-    (ARC-07b r3, QA-F-I) That copy is the DETACHED snapshot _verified_issued builds and verifies (FRAME's own walk; no
-    copy.deepcopy, so the public copyreg registry is never consulted) BEFORE the carrier is read; the node gets that
-    snapshot and nothing is read from the required result again until the after-check, which re-verifies the snapshot
-    (structure and fingerprint) and the result itself."""
-    # (ARC-07b r2, F-C) decided by type() identity (issubclass of the exact type works on the type's MRO slot), never
-    # isinstance(): isinstance() falls back to the object's own __class__, which a caller object can compute.
+    ""
+
+
+
+
+
+
+
+    
+    
     rtype = type(required_result)
     if rtype is not WC.WorkflowResult and not issubclass(rtype, WC.WorkflowResult):
         _refuse("REQUIRED_RESULT_INVALID", "run_carrier_comparison takes a COMPLETED WorkflowResult from "
                 "run_quick_estimate or run_repair_analysis; a hand-built scope is not a completed result.")
-    if not WC.is_issued(required_result):                                     # (ARC-07b, F-C) provenance first
+    if not WC.is_issued(required_result):                                     
         _refuse("REQUIRED_RESULT_INVALID", "this WorkflowResult was not issued by run_quick_estimate or "
                 "run_repair_analysis (it was built with the public constructor or make_workflow_result, or it is a "
                 "subclass); a hand-built or relabelled result is not a completed required scope.")
-    # (ARC-07b r2, F-C) ONE verified snapshot: the exact payload text and the engine object that were verified are the
-    # ones every later step uses — nothing is read from the result again until the after-check (r1 re-read both, and
-    # judged them through the values' own methods).
-    # (ARC-07b r3, QA-F-I) `engine` is a DETACHED copy, built and verified (structure + sealed fingerprint) here, before
-    # the carrier is read: any failure is a WorkflowIntegrityError before intake, normalizer and node.
-    payload_json, engine = WC._verified_issued(required_result)                # N9: as issued, unchanged since
+    
+    
+    
+    
+    
+    payload_json, engine = WC._verified_issued(required_result)                
     req = json.loads(payload_json)
-    before = WC.fingerprint(req)                                              # == required_result.fingerprint
+    before = WC.fingerprint(req)                                              
     if req["objective"] not in WC.ENGINE_RUN_OBJECTIVES:
         _refuse("REQUIRED_RESULT_INVALID", f"a {req['objective']} result is not a required scope")
     engine_fp = req["receipt"]["engine_result_fingerprint"]
     scope = req["required_scope"] if req["objective"] == WC.OBJECTIVE_REPAIR_ANALYSIS else req["quantity_takeoff"]
 
-    state, detail = _read_carrier(normalized_carrier_input)                  # N7a: bounded read of the carrier side
+    state, detail = _read_carrier(normalized_carrier_input)                  
     carrier_input = None
     if state is None:
-        # N7a (r1, independent QA F-A): the carrier's canonical form IS its entry boundary. A value with no canonical
-        # form (bytes, a non-finite number, an arbitrary object — anywhere in the input) makes the carrier UNREADABLE:
-        # a bounded state, never an exception and never a silent zero. Only canonical()'s own refusals are caught here.
+        
+        
+        
         try:
             carrier_input = WC.canonical(detail)
         except WC.WorkflowRequestRefused:
@@ -546,11 +546,11 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
             state, detail = WC.COMPARISON_UNREADABLE, (
                 f"the carrier input holds a value with no canonical form ({e}); every value must be text, a finite "
                 "number, true/false, null, a list or an object — nothing was compared")
-        except RecursionError:                                                # (r2, F-E) a cycle / too deep
+        except RecursionError:                                                
             state, detail = WC.COMPARISON_UNREADABLE, _TOO_DEEP
     if state is None:
-        try:                                                                  # (r2, F-E) and it must be RECORDABLE:
-            _record(carrier_input)                                            # writable as JSON, with a fingerprint
+        try:                                                                  
+            _record(carrier_input)                                            
         except WC.WorkflowRequestRefused:
             raise
         except RecursionError:
@@ -560,20 +560,20 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
                 f"the carrier input cannot be recorded ({_why(e)}): it holds an integer too large to be written or "
                 "to be a number value; nothing was compared")
     if state is not None:
-        carrier_input = None                                                  # a bounded carrier echoes nothing
+        carrier_input = None                                                  
     reason, summary, comparison, input_unmodified = (detail if state else None), None, None, None
     if req["status"] != WC.STATUS_COMPLETE:
         status = WC.COMPARISON_REQUIRED_UNRESOLVED
-        if state is None:                    # a READ carrier: the reason explains why it was not compared (as in r0)
+        if state is None:                    
             reason = ("the required side is UNRESOLVED (refused or held work; see its export_gate) — it is not a "
                       "complete scope, so it is not compared")
-        # (r1) a carrier in a bounded state keeps ITS reason, so carrier_input_status and carrier_input_reason agree
+        
     elif state is not None:
         status = state
     else:
         status = None
-        try:                                                                  # N7b: today's normalizer
-            # (ARC-07b r1, N-9) caller-independent copies of the (plain, preflight-checked) carrier side
+        try:                                                                  
+            
             summary = build_carrier_summary_from_manual_entry(WC.plain_copy(list(detail["rows"])),
                                                               WC.plain_copy(detail.get("verified_claim_info")))
         except WC.WorkflowRequestRefused:
@@ -581,12 +581,12 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
         except RecursionError:
             status = state = WC.COMPARISON_UNREADABLE
             reason, summary, carrier_input = _TOO_DEEP, None, None
-        except (ValueError, TypeError, KeyError, OverflowError) as e:         # (r2, F-D) + OverflowError: a JSON
-            status, reason, summary = WC.COMPARISON_INVALID, _why(e), None    # integer too large for a float
+        except (ValueError, TypeError, KeyError, OverflowError) as e:         
+            status, reason, summary = WC.COMPARISON_INVALID, _why(e), None    
         if status is None:
-            # N7b' (r2, independent QA F-D): what the normalizer made must itself have a canonical, writable form. A
-            # quantity given as the TEXT "NaN" / "Infinity" / "1e400", or finite quantities whose sum overflows, become
-            # non-finite numbers here: the carrier is INVALID and the comparison node never runs.
+            
+            
+            
             try:
                 _record(summary)
             except WC.WorkflowRequestRefused:
@@ -600,8 +600,8 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
                           "be a finite number — text such as 'NaN' or 'Infinity', or a total that overflows, is "
                           "invalid; nothing was compared")
         if status is None:
-            # FRAME IMPFIX6: rows that name another measurement, or a review that names none, were not confirmed for this roof as far as
-            # anyone can tell. The same building ids and facet counts do not settle it. Held, never compared and never called reviewed.
+            
+            
             conflict = measurement_conflict(detail["rows"], req["source_record_id"])
             if conflict:
                 status = WC.COMPARISON_NEEDS_STRUCTURE_MAPPING
@@ -610,11 +610,11 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
                           "the estimate review does not say which roof measurement it was made on; confirm it again for this one"
                           ) + ". Nothing was compared"
         if status is None and not carrier_lines_to_compare(summary):
-            # FRAME IMPFIX5 (F05): with no carrier line to compare, the node would call every required item missing. That is a finding
-            # nobody made. The required result is returned untouched and nothing is compared.
-            # FRAME IMPFIX6 (D1): three different answers. A completed review of THIS measurement has its own status; one with an open
-            # question about a structure is unresolved; no review at all is an input that cannot be used.
-            if summary.get("estimate_not_compared"):                      # FRAME IMPFIX6 (R07): an estimate exists; it was not read or reviewed
+            
+            
+            
+            
+            if summary.get("estimate_not_compared"):                      
                 status = state = WC.COMPARISON_UNREADABLE
                 reason, summary, carrier_input = ("an estimate was supplied, but no line of it was read and reviewed; nothing was compared "
                                                   "and nothing is concluded about it"), None, None
@@ -631,7 +631,7 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
                 reason = ("the estimate was reviewed line by line and none of its lines applies to this repair, so nothing is compared; "
                           "this is not a finding about the estimate")
         if status is None:
-            engine_copy = engine                                               # N8 on the verified, DETACHED copy (r3)
+            engine_copy = engine                                               
             node, node_error, too_deep = None, None, False
             try:
                 node = build_scope_comparison(engine_copy, summary)
@@ -640,16 +640,16 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
             except RecursionError:
                 too_deep = True
             except (KeyError, ValueError, TypeError, OverflowError) as e:
-                # The normalizer accepted a row the comparison node cannot use (e.g. an Excluded manual row carries
-                # no exclusion reason — page 3 sends Approved rows only). The CARRIER side is not comparable; the
-                # required side is untouched. Bounded, named — never a crash that takes the required result with it.
+                
+                
+                
                 node_error = _why(e)
             try:
-                WC._trusted_engine(engine_copy)                               # (r3) the copy the node was handed is still
-                input_unmodified = WC.fingerprint(engine_copy) == engine_fp   # the issued representation (never a view)
-            except WC.WorkflowRequestRefused:                                 # (ARC-07b, N-6) a caller refusal is
-                raise                                                         # never re-labelled as integrity
-            except _CARRIER_DATA_ERRORS as e:                                 # (r2) never a carrier status
+                WC._trusted_engine(engine_copy)                               
+                input_unmodified = WC.fingerprint(engine_copy) == engine_fp   
+            except WC.WorkflowRequestRefused:                                 
+                raise                                                         
+            except _CARRIER_DATA_ERRORS as e:                                 
                 raise WC.WorkflowIntegrityError("FRAME ARC-07a: the comparison node left the required scope it was "
                                                 "handed with no canonical form; the comparison is discarded.") from e
             if not input_unmodified:
@@ -668,9 +668,9 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
                     raise WC.WorkflowIntegrityError(f"FRAME ARC-07a: the comparison node returned an unbounded status "
                                                     f"{node.get('status')!r}")
                 try:
-                    # N8' (r2, F-D): the node's output, too. Its status is bounded (checked above — an unbounded
-                    # status stays an integrity error) and its input was canonical, so a refusal here is carrier
-                    # arithmetic gone non-finite: INVALID, with no comparison.
+                    
+                    
+                    
                     comparison = WC.canonical(node)
                     _record(comparison)
                 except WC.WorkflowRequestRefused:
@@ -683,11 +683,11 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
                     reason = (f"the comparison of this carrier input has no canonical form ({_why(e)}); the carrier "
                               "side is not comparable as given")
                 else:
-                    # FRAME IMPFIX12: COMPARED is a processing status: the comparison step ran on a usable input. Whether anything was
-                    # compared is `comparison.scope_comparison.comparison_basis`; the reason says so in words, and stays None when
-                    # every selected building was compared, no line is held and the estimate was fully read.
+                    
+                    
+                    
                     reason = node.get("reason")
-    payload_after, _ = WC._verified_issued(required_result)                   # N9: still unchanged
+    payload_after, _ = WC._verified_issued(required_result)                   
     if WC.fingerprint(json.loads(payload_after)) != before:
         raise WC.WorkflowIntegrityError("FRAME ARC-07a: the required result's payload changed during comparison")
     payload = {
@@ -710,12 +710,12 @@ def run_carrier_comparison(required_result, normalized_carrier_input) -> WC.Comp
     }
     try:
         result = WC.make_comparison_result(payload, required_result)
-        result.fingerprint                                                    # its identity is computable, too
+        result.fingerprint                                                    
         return result
     except RecursionError:
-        # N9' (r2, F-E): a carrier that fit every seam above can still be a few frames too deep for the result
-        # envelope. The same bounded UNREADABLE state, with every carrier-derived field cleared. (Nothing else is
-        # caught: each carrier-derived part was already recorded above, so any other refusal is a defect.)
+        
+        
+        
         payload.update(comparison_status=(WC.COMPARISON_REQUIRED_UNRESOLVED if req["status"] != WC.STATUS_COMPLETE
                                           else WC.COMPARISON_UNREADABLE),
                        carrier_input_status=WC.COMPARISON_UNREADABLE, carrier_input_reason=_TOO_DEEP,

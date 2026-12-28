@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""Pitch-transition candidate enumeration for Module 1 Output 3."""
+
+""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ _FLAT_FALL_TOL = 1e-9
 
 
 def rise_above_edge(geom, edge_line_id, face_id) -> float:
-    """How far (ft) a facet's highest point rises above the shared edge's HIGHEST point. THE ONE copy
-    (FRAME v106): transition_events.upper_face_id used to hold its own, and the flat-facet rule below
-    needs the same measurement, so it lives here — upstream of transition_events, which imports it."""
+    ""
+
+
     edge_z = max(float(geom.points[pid][2]) for pid in geom.lines[str(edge_line_id)].path)
     face = geom.faces[str(face_id)]
     return max(float(geom.points[pid][2]) for lid in face.line_ids for pid in geom.lines[lid].path) - edge_z
@@ -31,34 +31,34 @@ def _fall_is_flat(f) -> bool:
 
 
 def is_valley_typed(geom, line_id) -> bool:
-    """THE ONE test for "EagleView typed this edge a valley" (FRAME v106.3).
+    ""
 
-    There were TWO, and they were not equivalent: this one, and `type == "VALLEY"` in
-    `candidate_emitters.emit_transition_candidates`. The second was **dead code** — it filtered the
-    enumerator's output, which has already dropped every valley-typed edge, so across 152 candidates on six
-    real claims it had **zero** to drop. A dead guard with a different predicate is worse than none: it
-    reads as a safeguard, and the moment the enumerator's exclusion is relaxed it wakes up with the other
-    semantics. Collapsing it HERE, before anything relaxes that exclusion, is the point of doing this first.
-    """
+
+
+
+
+
+
+
     return "VALLEY" in str(geom.lines[str(line_id)].type).upper()
 
 
 def transition_for_pair(geom, line_id, face_a_id, face_b_id, fA, fB):
-    """THE ONE decision: is this shared edge a transition? -> (two_condition, true_transition).
+    ""
 
-    Every ground on which an edge can be one lives here, in one place, so that adding another is adding an
-    INPUT to this function rather than a branch somewhere else. Today there is one input, the geometry:
 
-      * frozen `transition_detect` — the pitch difference, the shallow shared edge, and the two falls
-        agreeing (`dot(fA, fB) > 0`); and
-      * the FLAT-FACET rule (v106.0), because a flat facet has no fall, so that third condition is not
-        false but UNANSWERABLE (`dot((0,0), f) == 0` for every f). Elevation decides instead, by the same
-        measurement `upper_face_id` uses: the neighbour that rises above the shared edge. Joseph,
-        2026-11-01: "1 of those 4 sides abuts an up-slope facet. The other 3 are down-slopes. The
-        flat-to-steep (up slope) is the transition."
 
-    A pitched pair never reaches the flat branch, so every existing render is untouched.
-    """
+
+
+
+
+
+
+
+
+
+
+
     face_a = geom.faces[str(face_a_id)]
     face_b = geom.faces[str(face_b_id)]
     line = geom.lines[str(line_id)]
@@ -131,7 +131,7 @@ class TransitionCandidate:
 
 
 def enumerate_transition_candidates(geom: EagleViewGeometry) -> List[TransitionCandidate]:
-    """Enumerate every shared-edge roof-face pair and let frozen transition_detect filter it."""
+    ""
     line_to_roof_faces: Dict[str, List[str]] = {}
     for face_id, face in geom.roof_faces.items():
         for line_id in face.line_ids:
@@ -142,9 +142,9 @@ def enumerate_transition_candidates(geom: EagleViewGeometry) -> List[TransitionC
         face_ids = line_to_roof_faces[line_id]
         if len(face_ids) != 2:
             continue
-        # EV VALLEY-typed lines are valleys, not pitch transitions: exclude from the automatic transition
-        # pool. (EV typing is authoritative for this; rare mistypes are handled by user confirmation of
-        # repair events, not by auto-detection.) FRAME v106.3: asked of is_valley_typed, THE ONE test.
+        
+        
+        
         if is_valley_typed(geom, line_id):
             continue
         face_a_id, face_b_id = sorted(face_ids, key=_face_sort_key)
@@ -160,8 +160,8 @@ def enumerate_transition_candidates(geom: EagleViewGeometry) -> List[TransitionC
         pts_b = [geom.points[pid] for pid in geom.ordered_face_point_ids(face_b_id)]
         fA = facet_fall_xy(pts_a)
         fB = facet_fall_xy(pts_b)
-        # FRAME v106.3 — ONE DECISION, asked once. Both grounds (transition_detect and the flat-facet
-        # rule) live in transition_for_pair; this loop enumerates pairs and does not decide anything.
+        
+        
         two_condition, true_transition = transition_for_pair(geom, line_id, face_a_id, face_b_id, fA, fB)
         candidates.append(TransitionCandidate(
             edge_id=line_id,
@@ -194,13 +194,13 @@ def transition_contact_readings(
     res: float = 0.04,
     profile_for_face=None,
 ) -> List[Mapping[str, object]]:
-    """Soft-read contact on each side of a confirmed transition using frozen edge_contacts.
+    ""
 
-    FRAME ARC-06a (B1): `profile_for_face(face_id)` -> the profile THAT facet's valley geometry runs with (the caller
-    resolves it through roof_systems.geometry_profile_for_facet). None = the old call (no profile: the claimant's),
-    byte-identical. A facet whose package REFUSES its valley geometry (NotImplementedError) contributes no contact —
-    a refused repair sweeps nothing — and the reading says so (`refused`); the refusal itself is receipted where the
-    repair is assembled (module2_assembly.UnsupportedOperation)."""
+
+
+
+
+
     selected = set(selected_valley_ids or [])
     readings: List[Mapping[str, object]] = []
     for face_id in (transition.face_a_id, transition.face_b_id):
@@ -223,12 +223,12 @@ def transition_contact_readings(
         if valleys:
             try:
                 _fprof = None if profile_for_face is None else profile_for_face(face_id)
-                if _fprof is None:   # the pre-ARC-06a call, byte-identical
+                if _fprof is None:   
                     contact = edge_contacts(engine_face.facet, valleys, edge, res=res)
                 else:
                     contact = edge_contacts(engine_face.facet, valleys, edge, res=res, shake_measurements=_fprof)
                 contact_lf = float(contact["TRANSITION"][0])
-            except NotImplementedError as e:   # ARC-06a: the facet's own package refused the valley geometry
+            except NotImplementedError as e:   
                 refused = str(e) or type(e).__name__
         readings.append({
             "edge_id": transition.edge_id,
@@ -238,7 +238,7 @@ def transition_contact_readings(
             "edge_total_LF": transition.edge_total_LF,
             "contact_pct": (contact_lf / transition.edge_total_LF * 100.0) if transition.edge_total_LF else 0.0,
             "selected_valley_ids_used": sorted(v for v in selected if v in face.line_ids),
-            **({"refused": refused} if refused is not None else {}),   # ARC-06a: present only when refused
+            **({"refused": refused} if refused is not None else {}),   
         })
     return readings
 

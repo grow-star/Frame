@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""Candidate emitters for Module 1 intake. Detection only; no repair decisions."""
+
+""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from notch_candidate_emitter import emit_notch_candidates
 
 
 def emit_face_candidates(geom: EagleViewGeometry) -> List[Candidate]:
-    """One detected candidate per XML roof facet."""
+    ""
     out: List[Candidate] = []
     for face_id, face in sorted(geom.roof_faces.items(), key=lambda kv: _id_sort_key(kv[0])):
         out.append(Candidate(
@@ -32,7 +32,7 @@ def emit_face_candidates(geom: EagleViewGeometry) -> List[Candidate]:
 
 
 def emit_valley_candidates(geom: EagleViewGeometry) -> List[Candidate]:
-    """One detected candidate per XML VALLEY line, with bordering roof faces."""
+    ""
     line_to_roof_faces = _line_to_roof_faces(geom)
     out: List[Candidate] = []
     for line_id, line in sorted(geom.lines.items(), key=lambda kv: _id_sort_key(kv[0])):
@@ -55,7 +55,7 @@ def emit_valley_candidates(geom: EagleViewGeometry) -> List[Candidate]:
 
 
 def emit_penetration_candidates(geom: EagleViewGeometry) -> List[Candidate]:
-    """One detected candidate per XML ROOFPENETRATION face with host roof facet footprint."""
+    ""
     host_by_penetration: Dict[str, str] = {}
     for face_id, face in geom.roof_faces.items():
         for child_id in face.children:
@@ -84,16 +84,16 @@ def emit_penetration_candidates(geom: EagleViewGeometry) -> List[Candidate]:
 
 
 def emit_transition_candidates(geom: EagleViewGeometry) -> List[Candidate]:
-    """Wrap existing TransitionCandidate fields into the common candidate envelope."""
+    ""
     out: List[Candidate] = []
     for transition in enumerate_transition_candidates(geom):
-        # FRAME v106.3 — THE SECOND VALLEY FILTER IS GONE, and it was dead. It read `type == "VALLEY"`
-        # here while the enumerator reads `"VALLEY" in type.upper()` — two non-equivalent copies of one
-        # rule — and because the enumerator drops every valley-typed edge BEFORE this loop sees it, this
-        # filter had nothing to drop: measured, zero of 152 candidates on six real claims. Deleting it
-        # does not relax anything; what it removes is a guard that looks like one, disagrees with the real
-        # one, and would wake up with the wrong semantics the moment the enumerator's exclusion changes.
-        # The decision belongs to transition_enumerator (is_valley_typed / transition_for_pair) alone.
+        
+        
+        
+        
+        
+        
+        
         out.append(Candidate(
             kind="transition",
             source_ids=(transition.edge_id, transition.face_a_id, transition.face_b_id),
@@ -110,7 +110,7 @@ def build_user_point_appurtenance_candidate(
     y: float,
     kind_label: str,
 ) -> Candidate:
-    """Create a user-origin point appurtenance candidate. No detection or confirmation."""
+    ""
     return Candidate(
         kind="appurtenance",
         source_ids=("user",),
@@ -134,7 +134,7 @@ def build_user_dimensioned_appurtenance_candidate(
     height: float,
     kind_label: str,
 ) -> Candidate:
-    """Create a user-origin dimensioned appurtenance candidate. No detection or confirmation."""
+    ""
     return Candidate(
         kind="appurtenance",
         source_ids=("user",),
