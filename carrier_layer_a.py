@@ -913,6 +913,23 @@ def parse_carrier_estimate_text(text):
     
     
     carrier = _find_carrier(raw)
+    # A single explicit header can identify an insurer outside the known-name list.
+    if not carrier:
+        names = {}
+        for line in lines:
+            if any(marker in line.lower() for marker in _SAMPLE_MARKERS):
+                names.clear()
+                break
+            match = re.fullmatch(r"\s*Carrier\s*:\s*(.{1,100})", line, re.I)
+            if match:
+                value = match.group(1).strip()
+                if (_is_placeholder(value) or value.casefold() in {"n/a","na","none","unknown","not available","not provided","tbd"}
+                        or not any(c.isalpha() for c in value) or re.search(r"[:<>|@]|\s{3,}", value)):
+                    names.clear()
+                    break
+                names.setdefault(value.casefold(), value)
+        if len(names) == 1:
+            carrier = next(iter(names.values()))
     if carrier:
         header["carrier"] = carrier
 

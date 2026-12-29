@@ -163,6 +163,7 @@ class ComponentAssembly:
     iface: M1Interface
     scope_lines: Tuple[ScopeLine, ...]
     edge_contributions: Tuple[EdgeContribution, ...]
+    measured_structure_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -2724,7 +2725,9 @@ def assemble_full_roof_scope(xml_text: str, confirmed_selection: Mapping[str, ob
         two_facet_votes.append((_structure_of_face(geom, pair[0]) if pair else "", "VALLEY_METAL", vid,
                                 _two_facet_operation(pair, _replaced)))
     return RoofAssemblyResult(
-        components=tuple(components),
+        # Use the same geometry owner as _aggregate_by_structure. Labels may repeat.
+        components=tuple(replace(c, measured_structure_id=_structure_of_face(geom, c.face_id))
+                         for c in components),
         aggregated_scope=tuple(aggregated),
         affected_SF_raw_total=float(raw_total),
         affected_SF_display_total=float(display_total),

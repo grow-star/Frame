@@ -89,9 +89,15 @@ async function fetchText(path) {
 }
 
 async function loadEngineFiles(pyodide) {
-  for (const filename of ENGINE_FILES) {
-    const text = await fetchText(filename);
-    pyodide.FS.writeFile(filename.split('/').pop(), text);
+  const progress = globalThis.document?.getElementById?.('loadStage');
+  const n = ENGINE_FILES.length;
+  for (let i = 0; i < n; i += 6) {
+    const batch = ENGINE_FILES.slice(i, i + 6);
+    const sources = await Promise.all(batch.map(fetchText));
+    batch.forEach((file, j) => pyodide.FS.writeFile(file.split('/').pop(), sources[j]));
+    if (progress) progress.textContent = i + batch.length < n
+      ? 'Loading roof engine files · ' + (i + batch.length) + ' of ' + n
+      : 'Starting roof calculations…';
   }
 }
 
@@ -176,8 +182,8 @@ async function boot() {
     await pyodide.loadPackage(["numpy", "matplotlib"]);
     pyodide.runPython("import numpy\nfrom matplotlib.path import Path as _framePath\ndel _framePath");
   } catch (err) {
-    console.error("FRAME preview 2.574 runtime failed", err);
-    throw new Error("Preview 2.574 could not start NumPy or Matplotlib. Verify the entire pyodide folder is served beside index.html, including the .whl files. No phone installation is needed.");
+    console.error("FRAME preview 2.577 runtime failed", err);
+    throw new Error("Preview 2.577 could not start NumPy or Matplotlib. Verify the entire pyodide folder is served beside index.html, including the .whl files. No phone installation is needed.");
   }
   await loadEngineFiles(pyodide);
   await initializePythonHelpers(pyodide);

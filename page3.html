@@ -116,6 +116,24 @@
       border-radius: 8px; padding: 9px 11px; margin-bottom: 10px; display: none; }
     .blockmsg.show { display: block; }
     @media (max-width: 520px) { .fields, .editgrid { grid-template-columns: 1fr; } }
+    .line-head {flex-direction:column; align-items:stretch}
+    .line-main {flex:auto; overflow-wrap:anywhere}
+    .line-head .toggle {display:grid; grid-template-columns:repeat(4,minmax(0,1fr));border-radius:10px}
+    .line-head .toggle button {white-space:normal; overflow-wrap:anywhere; min-width:0; min-height:44px; padding:8px 5px}
+    .line-head .toggle button.on {box-shadow:inset 0 0 0 2px currentColor; border-radius:8px}
+    .line-main select,.line-main input,.line-main .cat {max-width:100%;min-width:0}
+    .rowacts {flex-wrap:wrap}
+    @media(max-width:640px){
+      .line-head .toggle {grid-template-columns:repeat(2,minmax(0,1fr))}
+      .bar {display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+      .bar .count {grid-row:1;grid-column:1/-1;text-align:center;overflow-wrap:anywhere}
+      .bar .btn {font-size:14px;white-space:normal;min-width:0;min-height:44px;padding:9px;justify-content:center}
+      .wrap {padding-bottom:calc(145px + env(safe-area-inset-bottom))}
+      .panel,.fields>* {min-width:0}
+      .pjsize select {width:100%;min-height:42px;font-size:16px}
+      .rowacts button {min-height:40px;padding-inline:15px}
+      header.top {flex-wrap:wrap}
+    }
   </style>
 </head>
 <body>
@@ -123,7 +141,7 @@
     <header class="top" style="flex-wrap:wrap">
       <h1>Confirm the carrier estimate</h1>
       <button class="btn small" id="newClaimButton" type="button">Start new claim</button>
-      <span class="step">Step 3 of 4</span>
+      <span class="step">Step 3 of 4 · v2.577</span>
     </header>
 
     <div class="banner" id="parseBanner"></div>
@@ -195,7 +213,7 @@
     // checkbox doing nothing — because none of the wiring below ever ran. Manual entry is pure JS and
     // must NEVER depend on the engine bridge's shape. Import the namespace (never throws on a missing
     // member) and fall back: op derivation -> null (uses R&R), unit list -> the built-in list.
-    import * as bridge from './pyodide_bridge.js?v=574';
+    import * as bridge from './pyodide_bridge.js?v=577';
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
@@ -1210,6 +1228,23 @@
       });
     }
 
+    function estimateMessage(a) {
+      const lines = a.lines || [], n = lines.length, read = a.reading || {};
+      const issues = (a.notes || []).filter(note => !note.startsWith('Not found in the file (left blank for you to fill):'));
+      const hasGap = !!(read.unread_lines?.length || read.number_gaps?.length);
+      const review = !!(read.sections_uncertain || lines.some(l => l.hold || l.needs_mapping));
+      const count = n + (n === 1 ? ' line item' : ' line items') + ' found.';
+      const head = !n ? 'No line items found.' : count;
+      const detail = !n ? 'Check the estimate and enter any applicable items below.'
+        : hasGap ? 'Some lines may be missing. Check the estimate before continuing.'
+        : review ? 'Review the flagged items before continuing.'
+        : 'Check the quantities and building assignments below.';
+      const notes = issues.filter(x => n || !x.startsWith('No line items could be read'));
+      return {kind: !n || hasGap || review || notes.length ? 'warn' : 'info',
+        html:'<strong>' + head + '</strong> ' + detail +
+          (notes.length ? '<ul>' + notes.map(x => '<li>' + escapeHtml(x) + '</li>').join('') + '</ul>' : '')};
+    }
+
     function showBanner(kind, html) {
       const b = document.getElementById('parseBanner');
       b.className = 'banner show ' + kind;
@@ -1274,9 +1309,6 @@
         state.rows = rowsFromLayerA(A.lines || []);
         noteReading(A);                                      // FRAME IMPFIX7 (Q-01): before any saved list replaces these rows
 
-        const notesHtml = state.notes.length
-          ? '<ul>' + state.notes.map((n) => '<li>' + escapeHtml(n) + '</li>').join('') + '</ul>' : '';
-
         if (A.status === 'TEXT_LAYER_ABSENT') {
           // Say only what is TRUE. The user can upload any PDF; the tool does not know it was an
           // estimate. If nothing usable parsed, there is simply nothing to compare — do not assert
@@ -1284,16 +1316,9 @@
           showBanner('warn', '<strong>This looks like a scanned estimate \u2014 I couldn\u2019t read it '
             + 'automatically.</strong> Add the lines below, or tick \u201cNo carrier comparison '
             + 'needed\u201d if there is nothing to compare. The claim fields are blank; fill in what you can.');
-        } else if (A.status === 'PARSED') {
-          showBanner('info', '<strong>Read the estimate \u2014 ' + state.rows.length
-            + ' line item' + (state.rows.length === 1 ? '' : 's') + ' found.</strong> '
-            + 'The claim header was filled in below \u2014 check it and fix anything wrong.' + notesHtml);
         } else {
-          const flagged = state.rows.filter((r) => r.needs_mapping).length;
-          showBanner('warn', '<strong>Partially read \u2014 ' + state.rows.length + ' line'
-            + (state.rows.length === 1 ? '' : 's') + ' found'
-            + (flagged ? ', ' + flagged + ' needing your attention' : '') + '.</strong> '
-            + 'What I could read is filled in below; please fill the gaps.' + notesHtml);
+          const message = estimateMessage(A);
+          showBanner(message.kind, message.html);
         }
       } catch (err) {
         showBanner('warn', '<strong>I couldn\u2019t read the estimate automatically.</strong> '
@@ -1467,6 +1492,15 @@
       // The required SET changes with the mode, so the asterisks and the red highlights must follow it
       // live — the same table serves an adjuster argument and a no-insurance repair calculation.
       const need = requiredFields();
+      const blankField = k => !String(state.claim[k] ?? '').trim();
+      if (['PARSED','PARSED_PARTIAL'].includes(state.status)) {
+        const required = need.filter(blankField).map(k => FIELD_LABEL[k]);
+        const optional = CLAIM_FIELDS.filter(([k]) => !need.includes(k) && blankField(k)).map(([,l]) => l.toLowerCase());
+        document.getElementById('claimHint').textContent = [
+          required.length ? 'Required to continue: ' + required.join(', ') + '.' : 'Review your claim details.',
+          optional.length ? 'You can leave these optional fields blank: ' + optional.join(', ') + '.' : ''
+        ].join(' ').trim();
+      }
       for (const [k, label] of CLAIM_FIELDS) {
         const lab = document.getElementById(`l_${k}`);
         const inp = document.getElementById(`f_${k}`);

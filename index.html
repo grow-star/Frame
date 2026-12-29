@@ -368,6 +368,11 @@
       <h1>FRAME</h1>
       <p class="subhead">Load an EagleView XML, optionally attach the carrier estimate, and confirm the roof inventory before creating repair events.</p>
     </header>
+    <div id="loadFeedback" role="status" style="position:sticky;top:4px;z-index:25;padding:10px 14px;background:#e9f3fc;color:#183b58;border:1px solid #aec8dc;border-radius:10px;margin-bottom:10px;font-size:14px">
+      <strong>Preview 2.577</strong> · <span id="loadStage">Starting the roof engine…</span>
+      <span aria-hidden="true" id="loadTime"></span>
+      <progress aria-label="Working" style="width:100%;height:6px;display:block;margin-top:5px"></progress>
+    </div>
 
     <section class="panel" aria-label="Resume a saved claim">
       <label class="drop-zone" id="claimDrop" for="claimInput" tabindex="0" role="button" aria-label="Load a saved claim file">
@@ -408,7 +413,7 @@
                and a system's profile questions appear only once the user has chosen that system. -->
           <section class="shake-profile project-setup" id="projectSetup" aria-label="Project and roof system">
             <h2>Project and roof system</h2>
-            <p class="help" id="runtime574" role="status">Preview 2.574 · Loading roof systems…</p>
+            <p class="help" id="runtime574" role="status">Preview 2.577 · Loading roof systems…</p>
             <p class="profile-note">Declare what this roof is before anything is computed. Nothing is assumed: an undeclared roof cannot be scoped.</p>
             <div class="profile-grid">
               <div class="field">
@@ -535,7 +540,7 @@
   <script type="module">
     // FRAME ARC-03a: a NAMESPACE import, so a bridge build that lacks an export (an older stub) still loads this page and
     // the missing capability is reported on screen instead of breaking the module.
-    import * as Bridge from './pyodide_bridge.js?v=574';
+    import * as Bridge from './pyodide_bridge.js?v=577';
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
@@ -606,6 +611,23 @@
       return out;
     }
 
+    const feedback = document.getElementById('loadFeedback');
+    const loadStage = document.getElementById('loadStage');
+    const loadTime = document.getElementById('loadTime');
+    let startMark = performance.now(), processingRoof = false, loadTimer;
+    function stage(message, restart=false) {
+      if (restart) startMark = performance.now();
+      feedback.hidden = false;
+      loadStage.textContent = message;
+      clearInterval(loadTimer);
+      const tick = () => {
+        const elapsed = Math.floor((performance.now()-startMark)/1000);
+        loadTime.textContent = ' · ' + elapsed + 's' + (elapsed >= 12 ? ' · Please keep this tab open.' : '');
+      };
+      tick(); loadTimer = setInterval(tick,1000);
+    }
+    function endStage() {clearInterval(loadTimer); feedback.hidden=true;}
+    stage('Loading roof systems. The first load may take a minute.');
     async function loadCatalog() {
       const sel = document.getElementById('predominantSystem');
       try {
@@ -619,8 +641,9 @@
         project.catalogError = 'The installed roof systems could not be loaded (' + (e && e.message ? e.message : e)
           + '). A project cannot be declared, so nothing can be scoped. Refresh the page.';
       }
+      if (!processingRoof) endStage();
       document.getElementById('runtime574').textContent = project.catalog.length
-        ? 'Preview 2.574 · Roof systems ready' : 'Preview 2.574 · Startup failed. Check the deployment before changing the XML.';
+        ? 'Preview 2.577 · Roof systems ready' : 'Preview 2.577 · Startup failed. Check the deployment before changing the XML.';
       sel.innerHTML = '';
       const blank = document.createElement('option');
       blank.value = ''; blank.textContent = project.catalog.length ? '— choose the roof system —' : 'Roof systems unavailable';
@@ -1189,7 +1212,9 @@
 
       nextButton.disabled = true;
       continueButton.classList.remove('visible');
-      setStatus('loading', 'Loading roof…', 'Loading the engine in your browser (first load takes a few seconds)…');
+      processingRoof = true;
+      stage('Reading your files…',true);
+      setStatus('loading','Loading roof…','The first load may take a minute. Please keep this tab open.');
 
       let title = 'Could not load roof';
       try {
@@ -1198,11 +1223,14 @@
         if (!xmlText.trim()) throw new Error('The selected file is empty.');
 
         try {
+          stage('Preparing the roof engine…');
           await checkHealth();
         } catch (healthError) {
           throw new Error('The engine failed to load in the browser. Refresh and try again.');
         }
 
+        stage('Calculating roof geometry…');
+        await new Promise(resolve => setTimeout(resolve,40));
         const roofData = file ? await loadRoof(xmlText) : state.roofData;
         if (!roofData || !Array.isArray(roofData.facets) || !roofData.facets.length) {
           throw new Error('No roof was found in that file.');
@@ -1221,6 +1249,7 @@
           : 'No estimate — carrier reconciliation will be skipped.';
         if (estimateFile) {
           title = 'Could not read the carrier estimate';
+          stage('Reading the carrier estimate…');
           estimateText = await extractEstimateText(estimateFile);
           title = 'Could not load roof';
           // v73 DEFECT 3: a scan / "Microsoft: Print To PDF" has NO text layer — the reader returns
@@ -1282,6 +1311,7 @@
         else continueButton.classList.remove('visible');
         setStatus('error', title, (error && error.message ? error.message : 'An unknown error occurred.') + unchanged);
       } finally {
+        processingRoof = false; endStage();
         updateNextState();
       }
     }

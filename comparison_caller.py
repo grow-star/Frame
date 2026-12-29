@@ -946,7 +946,9 @@ def _field_facet_receipts(module2_result) -> dict:
         iface = cg("iface")
         _ig = (lambda k: iface.get(k)) if isinstance(iface, Mapping) else (lambda k: getattr(iface, k, None))
         face = str(cg("face_id") or "")
-        sid = sid_of.get(face.split("+")[0], sid_of.get(face, ""))
+        # New assemblies carry the measured owner. Only legacy records use the old lookup.
+        measured = cg("measured_structure_id")
+        sid = str(measured) if measured is not None else sid_of.get(face.split("+")[0], sid_of.get(face, ""))
         for ec in (cg("edge_contributions") or ()):
             edge_sids.setdefault(str(_lg(ec, "line_id")), set()).add(sid)
         lines = list(cg("scope_lines") or ())
