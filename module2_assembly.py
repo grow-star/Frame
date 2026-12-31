@@ -163,7 +163,9 @@ class ComponentAssembly:
     iface: M1Interface
     scope_lines: Tuple[ScopeLine, ...]
     edge_contributions: Tuple[EdgeContribution, ...]
-    measured_structure_id: Optional[str] = None
+    # ANDRPT1: the measured building of face_id. `label` is display text and never says which building a facet is on.
+    # None = not recorded (a result made before this field, or members measured on different buildings).
+    structure_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -434,6 +436,15 @@ class RoofAssemblyResult:
     low_slope_holds: Tuple["LowSlopeHold", ...] = ()
     
     field_by_building: Tuple[Mapping[str, object], ...] = ()
+    # FRAME ANDINT1 (N5): every measured roof face with its one measured building, from the geometry itself. The report checks each component's
+    # face, building and receipts against it. () = a result made before this field.
+    face_structures: Tuple[Tuple[str, str], ...] = ()
+    # FRAME ANDINT2 (F2): what the assembly itself billed, row by row: ("*", the whole claim) and then each building. The report checks the rows it is
+    # handed against this and against the components. A record only: no quantity is read from it.
+    billed_rows: Tuple[Tuple[str, Tuple[Tuple[object, ...], ...]], ...] = ()
+    # FRAME ANDINT3 (N4): what was billed beside the components' own lines, before anything was added up: (place, EDGE or OTHER, category, unit,
+    # quantity). place = "*" for the claim, or the building. Components + these = the rows, both ways. A record only.
+    billed_beside: Tuple[Tuple[str, str, str, str, float], ...] = ()
     
     
     building_names: Mapping[str, str] = _dc_field(default_factory=dict, compare=False, repr=False)
@@ -2643,6 +2654,8 @@ def assemble_full_roof_scope(xml_text: str, confirmed_selection: Mapping[str, ob
     aggregated = _aggregate_lines([*non_edge_lines, *edge_scope_lines, *transition_scope_lines,
                                    *(l for _sid, l in eave_iws_lines),
                                    *(l for _sid, l in _component_lines)])
+    _beside = [*_beside_rows("*", "EDGE", edge_scope_lines),                                         # ANDINT3 N4
+               *_beside_rows("*", "OTHER", [*transition_scope_lines, *(l for _sid, l in eave_iws_lines), *(l for _sid, l in _component_lines)])]
     aggregated_by_structure = _aggregate_by_structure(geom, components, confirmed_selection, active_transitions,
                                                       component_lines=[*_eave_by_building, *_component_lines],   
                                                       transition_holds=_edge_filter_holds,  
@@ -2651,7 +2664,8 @@ def assemble_full_roof_scope(xml_text: str, confirmed_selection: Mapping[str, ob
                                                       splice_kwargs=_splice_kwargs,                 
                                                       convex_scope=_convex_scope,                   
                                                       mixed_scope=_mixed_scope,                     
-                                                      edge_details=_edge_details)                   
+                                                      edge_details=_edge_details,                   
+                                                      beside=_beside)                               # ANDINT3 N4
     _facet_counts: MutableMapping[str, int] = {}
     for _f in geom.roof_faces.values():
         _facet_counts[(getattr(_f, "structure_id", "") or "")] = _facet_counts.get((getattr(_f, "structure_id", "") or ""), 0) + 1
@@ -2725,9 +2739,7 @@ def assemble_full_roof_scope(xml_text: str, confirmed_selection: Mapping[str, ob
         two_facet_votes.append((_structure_of_face(geom, pair[0]) if pair else "", "VALLEY_METAL", vid,
                                 _two_facet_operation(pair, _replaced)))
     return RoofAssemblyResult(
-        # Use the same geometry owner as _aggregate_by_structure. Labels may repeat.
-        components=tuple(replace(c, measured_structure_id=_structure_of_face(geom, c.face_id))
-                         for c in components),
+        components=tuple(_with_measured_building(geom, c) for c in components),
         aggregated_scope=tuple(aggregated),
         affected_SF_raw_total=float(raw_total),
         affected_SF_display_total=float(display_total),
@@ -2765,6 +2777,9 @@ def assemble_full_roof_scope(xml_text: str, confirmed_selection: Mapping[str, ob
         localized_transition_repairs=_lt_echo,                  
         low_slope_components=_lsc_echo,                         
         low_slope_holds=tuple(_lsc_holds),                      
+        face_structures=tuple(sorted((str(f), _structure_of_face(geom, f)) for f in geom.roof_faces)),   # ANDINT1 N5
+        billed_rows=tuple((str(sid), tuple(billed_row(l) for l in lines)) for sid, lines in (("*", aggregated), *aggregated_by_structure)),   # ANDINT2 F2
+        billed_beside=tuple(_beside),                                                                    # ANDINT3 N4
     )
 
 
@@ -9936,6 +9951,12 @@ def _structure_of_face(geom: EagleViewGeometry, face_id: str) -> str:
     return (getattr(face, "structure_id", "") or "") if face is not None else ""
 
 
+def _with_measured_building(geom: EagleViewGeometry, component: ComponentAssembly) -> ComponentAssembly:
+    """ANDRPT1: the component with the ONE building the measurement puts its facet(s) on; None when there is not exactly one."""
+    on = {_structure_of_face(geom, f) if f in geom.faces else None for f in str(component.face_id).split("+")}
+    return replace(component, structure_id=next(iter(on)) if len(on) == 1 else None)
+
+
 def _held_boundary_edge_filter(contribs, transition_holds):
     ""
 
@@ -9962,7 +9983,8 @@ def _aggregate_by_structure(geom: EagleViewGeometry, components, confirmed_selec
                             splice_kwargs=None,
                             convex_scope=None,
                             mixed_scope=None,
-                            edge_details=None) -> Tuple[Tuple[str, Tuple[AggregatedScopeLine, ...]], ...]:
+                            edge_details=None,
+                            beside=None) -> Tuple[Tuple[str, Tuple[AggregatedScopeLine, ...]], ...]:
     ""
 
 
@@ -10018,6 +10040,8 @@ def _aggregate_by_structure(geom: EagleViewGeometry, components, confirmed_selec
     for sid in sorted(set(comps_by_structure) | set(_cl_by_structure), key=_struct_sort_key):
         if sid not in comps_by_structure:
             out.append((sid, tuple(_aggregate_lines(_cl_by_structure[sid]))))
+            if beside is not None:
+                beside.extend(_beside_rows(sid, "OTHER", _cl_by_structure[sid]))
             continue
         seen_appurt: set = set()
         non_edge: List[ScopeLine] = []
@@ -10054,6 +10078,8 @@ def _aggregate_by_structure(geom: EagleViewGeometry, components, confirmed_selec
                                                                     repair_factor=1.0))
         out.append((sid, tuple(_aggregate_lines([*non_edge, *edge_lines, *trans_lines,
                                                  *_cl_by_structure.get(sid, ())]))))
+        if beside is not None:
+            beside.extend([*_beside_rows(sid, "EDGE", edge_lines), *_beside_rows(sid, "OTHER", [*trans_lines, *_cl_by_structure.get(sid, ())])])
     return tuple(out)
 
 
@@ -10234,6 +10260,16 @@ def _with_field_anchor(lines, anchor: str):
         seen[(anchor, r.kind)] = n + 1
         out.append(replace(line, field_receipt=replace(r, anchor=anchor, occurrence=n)))
     return type(lines)(out) if isinstance(lines, tuple) else out
+
+
+def billed_row(line) -> Tuple[object, ...]:
+    """FRAME ANDINT2 (F2): what makes a billed row itself: category, item, unit, gate, code, covering and quantity. Its citation may be tidied later."""
+    return tuple(getattr(line, k, None) for k in ("category_id", "item", "unit", "gate", "xact_code", "material_profile_id", "qty"))
+
+
+def _beside_rows(place, kind, lines) -> List[Tuple[str, str, str, str, float]]:
+    """FRAME ANDINT3 (N4): billed lines that no component carries, as they were billed."""
+    return [(str(place), kind, str(l.category_id), str(l.unit), float(l.qty)) for l in lines]
 
 
 def _aggregate_lines(lines: Iterable[ScopeLine]) -> List[AggregatedScopeLine]:

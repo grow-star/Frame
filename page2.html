@@ -250,6 +250,10 @@
     }
 
     .diagram-placement-prompt.visible { display: block; }
+    /* FRAME ANDINT1 (N8): its own row above the drawing; it stays in reach when a tall drawing is scrolled */
+    #fieldRepairPlacementPrompt { position: sticky; top: 0; left: auto; max-width: none; margin-bottom: 8px; }
+    #fieldRepairPlacementPrompt.visible { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    #cancelFieldRepairPlacement { flex: none; min-width: 88px; min-height: 44px; padding: 8px 14px; font-size: 14px; }
 
     /* FRAME v105.5 — WHICH COVERING IS ON WHICH FACET. The list of coverings is never written here or in
        the script: it comes from the engine (registeredRoofSystems()). With ONE covering installed there is
@@ -1266,12 +1270,14 @@
             <span class="covering-excluded-note" id="coveringExcludedNote"></span>
           </div>
         </div>
+        <!-- FRAME ANDINT1 (N8): above the drawing, not on it: it covers neither the FR+ button nor a facet, and has its own way out -->
+        <div class="diagram-placement-prompt" id="fieldRepairPlacementPrompt"><span>Tap the damaged spot on a roof facet to add a field repair</span>
+          <button class="secondary" id="cancelFieldRepairPlacement" type="button">Cancel</button></div>
         <div class="roof-wrap" aria-label="Clickable roof drawing">
           <button class="secondary diagram-add-app" id="diagramAddAppButton" type="button" title="Add appurtenance" aria-label="Add appurtenance">⊕</button>
           <div class="diagram-placement-prompt" id="diagramPlacementPrompt">Tap a roof facet to place the appurtenance</div>
           <!-- FRAME MB-01b R4b r1: Add Field Repair — its own tap mode; never an appurtenance, never the facet click -->
           <button class="secondary diagram-add-app diagram-add-field-repair" id="diagramAddFieldRepairButton" type="button" title="Add field repair" aria-label="Add field repair" aria-pressed="false">FR+</button>
-          <div class="diagram-placement-prompt" id="fieldRepairPlacementPrompt">Tap the damaged spot on a roof facet to add a field repair</div>
           <div class="diagram-placement-prompt" id="coveringAssignPrompt">Tap a roof facet to choose its covering</div>
           <div class="covering-choice-overlay" id="coveringChoiceOverlay" role="dialog" aria-label="Choose the roof covering"></div>
           <div class="diagram-nav" aria-label="Diagram navigation controls">
@@ -1448,23 +1454,19 @@
   </main>
 
   <!-- FRAME IMPFIX32 (P2-LIVE-01): the text of page 2's engine worker. The page starts it from this text, so no file is added. It loads the one
-       bridge, unchanged, and the bridge loads the one runtime. A worker has no document and a different base address, and the bridge uses both
-       while it loads: `document` stands in for the script tag it adds, and relative addresses are read as the page reads them. -->
+       bridge, unchanged, and the bridge loads the one runtime. A worker has no document and a different base address, so the page says where
+       its folder is. -->
   <script type="text/x-frame-engine-worker" id="engineWorkerSource">
     let bridge = null;
     let turn = Promise.resolve();
-    function openBridge(bridgeUrl, pageBase) {
-      const pageFetch = self.fetch.bind(self);
-      self.fetch = (address, options) => pageFetch(typeof address === 'string' ? new URL(address, pageBase).href : address, options);
-      self.document = {
-        createElement: () => ({}),
-        head: { appendChild: (script) => {
-          delete self.document;                          // only for this one step: nothing after it may take the worker for a page
-          try { importScripts(script.src); } catch (error) { script.onerror(error); return; }
-          script.onload();
-        } },
-      };
-      return import(bridgeUrl).then((loaded) => loaded.ready().then(() => { bridge = loaded; return true; }));
+    // FRAME ANDINT1 (N1): the page hands over the address of the very bytes it checked, its release and its folder. Nothing is read by name here.
+    async function openBridge(bridgeUrl, release, pageBase) {
+      const loaded = await import(bridgeUrl);
+      loaded.openRelease({ release, base: pageBase });
+      loaded.onEngineProgress((progress) => self.postMessage({ progress }));
+      await loaded.ready();
+      bridge = loaded;
+      return true;
     }
     async function answer(message) {
       const { id, name, args } = message;
@@ -1472,7 +1474,8 @@
         const value = name === 'open' ? await openBridge(...args) : await bridge[name](...args);
         self.postMessage({ id, ok: true, value });
       } catch (error) {
-        self.postMessage({ id, ok: false, error: String((error && error.message) || error), pythonTraceback: String((error && error.pythonTraceback) || '') });
+        self.postMessage({ id, ok: false, error: String((error && error.message) || error), pythonTraceback: String((error && error.pythonTraceback) || ''),
+          load: error && error.engineLoad ? { step: error.step, stepLabel: error.stepLabel, asset: error.asset } : null });
       }
     }
     self.onmessage = (event) => { turn = turn.then(() => answer(event.data)); };
@@ -1480,7 +1483,185 @@
   <script type="module">
     // FRAME v105.5: the namespace import reads registeredRoofSystems WITHOUT making it a hard link-time
     // requirement — a bridge that predates it (or a test stub) leaves the page exactly as it was.
-    import * as PageBridge from './pyodide_bridge.js?v=577';
+// BEGIN GENERATED FRAME_RELEASE (tools/engine_identity.py --write; never edit by hand)
+const FRAME_RELEASE = { id: "109657303195cab8ad602b77d84fde6bbce01bc3462b275b4a8d167843e9c35c",
+  bridge: "bdab8d8280f6452c9e432cf3a181c291bd781e3ac029a232f3f6698f5a40987d",
+  codec: "c83871a945a7e555ddc16c407f284d4963e0d1de791c5af379f6ab4f7ee22b3e" };
+// FRAME ANDINT1 (N1/N6) — ONE RELEASE, OR NOTHING RUNS. This block is the same on all four pages; its one source is tools/entry_gate.js, and
+// tools/engine_identity.py writes it here. FRAME_RELEASE above it names the release this page was built in and the hash of the two script files the
+// page uses. The page fetches each, checks it, and runs the very bytes it checked, so an old page with a new engine, a new page with an old engine
+// or a half-finished update stops here, on screen, before anything is calculated, reopened or reported. What was typed, chosen or stored stays.
+const FrameGate = (() => {
+  const RELEASE_KEY = 'woodShakeWorkbench.release';
+  const CLAIM_KEYS = ['page2Payload', 'claimState', 'projectConfig', 'carrierConfirmation', 'claimLoadTxn'];
+  const SCRIPT_WAIT_MS = 20000;                 // a script that has not come by then: offer to ask again
+  const RETRY_AFTER_MS = 45000;                 // an engine load still running then: offer Try again (counted from its start, not its last sign of life)
+  const never = () => new Promise(() => {});
+  const seconds = (from) => Math.floor((Date.now() - from) / 1000);
+  let bridgeAddress = '', codecModule = null, coverBox = null;
+
+  function uncover() { if (coverBox) coverBox.remove(); coverBox = null; }
+  // A full-screen notice over the page. The page under it is left exactly as it is.
+  function cover(kind, text, actions) {
+    uncover();
+    coverBox = document.createElement('div');
+    coverBox.setAttribute('role', 'alert');
+    coverBox.setAttribute('data-frame-refused', kind);
+    coverBox.style.cssText = 'position:fixed;inset:0;z-index:99998;overflow:auto;background:#fff;color:#7a1b1b;padding:28px 20px;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;';
+    const p = document.createElement('p'); p.textContent = text; coverBox.appendChild(p);
+    for (const [label, act] of actions) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label;
+      b.style.cssText = 'font:inherit;min-height:48px;padding:10px 18px;margin:0 12px 12px 0;';
+      b.addEventListener('click', act); coverBox.appendChild(b);
+    }
+    document.body.appendChild(coverBox);
+  }
+
+  async function scriptAddress(name, want, signal) {
+    const response = await fetch(new URL(name, document.baseURI).href, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error(name + ' did not arrive (HTTP ' + response.status + ')');
+    const bytes = await response.arrayBuffer();
+    if (!(globalThis.crypto && crypto.subtle)) throw new Error('This address is not a secure (https) address, so the app files cannot be checked');
+    const got = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+    if (got !== want) {
+      const error = new Error(name + ' is from another version of the app than this page');
+      error.mismatch = true;
+      throw error;
+    }
+    return URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));      // kept for the life of the page: page 2's worker opens it too
+  }
+
+  // Asks until the script is here and is this release's. `use` runs it. Whatever goes wrong is said over the page, with Try again.
+  async function insist(name, want, use, say) {
+    for (;;) {
+      const control = new AbortController();
+      let timer = null;
+      const again = new Promise((resolve) => {
+        timer = setTimeout(() => cover('slow', say.slow, [['Try again', () => resolve('again')]]), SCRIPT_WAIT_MS);
+      });
+      try {
+        const load = scriptAddress(name, want, control.signal);
+        load.catch(() => {});
+        const got = await Promise.race([load, again]);
+        clearTimeout(timer);
+        if (got === 'again') { control.abort(); uncover(); continue; }
+        const made = await use(got);
+        uncover();
+        return made;
+      } catch (error) {
+        clearTimeout(timer);
+        const why = String((error && error.message) || error).replace(/[.\s]*$/, '');
+        await new Promise((resolve) => cover(error && error.mismatch ? 'mismatch' : 'missing', say.failed(why, Boolean(error && error.mismatch)),
+          error && error.mismatch ? [['Reload this page', () => window.location.reload()], ['Try again', resolve]] : [['Try again', resolve]]));
+        uncover();
+      }
+    }
+  }
+  function openBridge() {
+    return insist('pyodide_bridge.js', FRAME_RELEASE.bridge, async (got) => {
+      const bridge = await import(got);
+      bridge.openRelease({ release: FRAME_RELEASE.id, base: document.baseURI });
+      bridgeAddress = got;
+      return bridge;
+    }, {
+      slow: 'FRAME is still waiting for pyodide_bridge.js. You can keep waiting, or try again. What you chose or saved is kept.',
+      failed: (why, mismatch) => 'FRAME cannot start: ' + why + '. Nothing was calculated. Your saved claim is unchanged'
+        + (mismatch ? '. Reload to get one matching version; a file you have only just chosen has to be chosen again.' : ', and what you chose here is kept.')
+    });
+  }
+
+  // The claim codec, checked the same way. One copy a page; a failed request can be asked for again.
+  function codec() {
+    if (!codecModule) {
+      codecModule = scriptAddress('claim_codec.js', FRAME_RELEASE.codec).then((address) => import(address));
+      codecModule.catch(() => { codecModule = null; });
+    }
+    return codecModule;
+  }
+  // FRAME ANDINT2 (F5): for a page that cannot tell what is stored without the codec. It waits and says so, and never goes on to guess: a reader that
+  // did not load is not a replaced roof, an old confirmation or a cleared choice.
+  async function needCodec() {
+    if (codecModule) { try { return await codecModule; } catch (_e) { /* asked for again below, on screen */ } }
+    const made = await insist('claim_codec.js', FRAME_RELEASE.codec, (got) => import(got), {
+      slow: 'The claim reader (claim_codec.js) has not loaded yet, so your saved choices cannot be shown. You can keep waiting, or try again. Nothing was changed.',
+      failed: (why, mismatch) => 'The claim reader did not load: ' + why + '. Your saved choices cannot be shown until it does. The saved claim, its roof and every '
+        + 'saved choice are unchanged.' + (mismatch ? ' Reload to get one matching version.' : ' Check the connection, then try again.')
+    });
+    codecModule = Promise.resolve(made);
+    return made;
+  }
+
+  // Was the claim in this browser tab last checked by THIS release? Page 1 records it on Continue and when it opens a claim file.
+  function sessionFromElsewhere() {
+    try { return CLAIM_KEYS.some((k) => sessionStorage.getItem('woodShakeWorkbench.' + k) !== null) && sessionStorage.getItem(RELEASE_KEY) !== FRAME_RELEASE.id; }
+    catch (_e) { return false; }                // storage that cannot be read: each page has its own words for that
+  }
+  // continuing: pages 2 to 4, which go on from what another page stored
+  async function open({ continuing }) {
+    if (continuing) {
+      if (sessionFromElsewhere()) {
+        cover('session', 'The app was updated after this claim was last checked. Nothing was calculated, and no earlier result is shown. Your saved answers are kept. '
+          + 'Open page 1. It shows whether this version can check the claim, and what to do next.',
+          [['Open page 1', () => { window.location.href = './index.html'; }]]);
+        await never();
+      }
+      window.addEventListener('pageshow', (event) => { if (event.persisted && sessionFromElsewhere()) window.location.reload(); });
+    }
+    return openBridge();
+  }
+
+  // ---- pages 2 to 4: how the engine load is going, and starting it again without leaving the page
+  let box = null, tap = null;
+  const engine = { state: 'idle', startedAt: 0, progress: null };
+  function stepWords(p) { return p && p.step ? ' · step ' + p.step + ' of ' + p.steps + ': ' + p.label + (p.total ? ' (' + p.done + ' of ' + p.total + ')' : '') : ''; }
+  function draw(error) {
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'frameEngineBox';
+      box.style.cssText = 'position:sticky;top:0;z-index:9000;box-sizing:border-box;width:100%;padding:10px 14px;background:#fff8e6;border-bottom:1px solid #e6c98a;'
+        + 'color:#5b4300;font:14px/1.4 system-ui,sans-serif;overflow-wrap:anywhere;';
+      box.innerHTML = '<span role="status"></span> <span data-clock></span> <button type="button" style="font:inherit;min-height:44px;padding:8px 16px;margin-left:8px">Try again</button>';
+      box.querySelector('button').addEventListener('click', () => { if (tap) tap(); });
+      document.body.prepend(box);
+    }
+    box.hidden = engine.state === 'ready';
+    box.setAttribute('data-state', engine.state);
+    const late = engine.state === 'loading' && Date.now() - engine.startedAt >= RETRY_AFTER_MS;
+    const words = engine.state === 'failed'
+      ? 'The roof tools could not be loaded' + (error && error.step ? ' (step ' + error.step + ', ' + error.stepLabel + ')' : '') + '. '
+        + String((error && error.message) || error || 'Unknown error').replace(/[.\s]*$/, '.') + ' Your saved claim and what you entered are kept. Check the connection, then try again.'
+      : 'Getting the roof tools ready' + stepWords(engine.progress) + (late ? '. This is taking longer than usual. You can keep waiting, or try again. Your answers are kept.' : '');
+    const said = box.querySelector('[role=status]');
+    if (engine.state !== 'failed' || error) { if (said.textContent !== words) said.textContent = words; }
+    box.querySelector('[data-clock]').textContent = engine.state === 'loading' ? seconds(engine.startedAt) + ' s' : '';
+    box.querySelector('button').hidden = !(late || engine.state === 'failed');
+  }
+  setInterval(() => { if (engine.state === 'loading') draw(); }, 1000);
+  // start(again) -> a promise of a working engine. Resolves once, when an attempt has really succeeded; until then the page waits and can be retried.
+  async function untilReady(start) {
+    for (let again = false; ; again = true) {
+      Object.assign(engine, { state: 'loading', startedAt: Date.now(), progress: null });
+      const pressed = new Promise((resolve) => { tap = () => resolve('again'); });
+      draw();
+      const run = Promise.resolve(start(again)).then(() => 'ready', (error) => ({ error }));
+      const result = await Promise.race([run, pressed]);
+      if (result === 'ready') { engine.state = 'ready'; draw(); return true; }
+      if (result === 'again') continue;
+      engine.state = 'failed';
+      draw(result.error);
+      await pressed;
+    }
+  }
+  return {
+    open, codec, needCodec, untilReady, sessionFromElsewhere, RELEASE_KEY, RETRY_AFTER_MS,
+    bridgeAddress: () => bridgeAddress,
+    progress(p) { engine.progress = p; if (engine.state === 'loading') draw(); },
+    engineState: () => engine.state
+  };
+})();
+// END GENERATED FRAME_RELEASE
+    const PageBridge = await FrameGate.open({ continuing: true });         // FRAME ANDINT1 (N1): checked, and of this page's own release
 
     // FRAME IMPFIX32 (P2-LIVE-01) — THE ENGINE RUNS IN A WORKER, so the page can draw and take input while it works. The page holds ONE runtime:
     // the worker's; importing the bridge here loads none, it only says which calls exist. Calls go one at a time (the bridge keeps its inputs in
@@ -1507,12 +1688,14 @@
         end(new Error('The calculation engine stopped, so nothing more can be computed here. Reload this page to go on.'));
       }
       function take(message) {
+        if (message && message.progress) { FrameGate.progress(message.progress); return; }
         if (!current || !message || message.id !== current.id) return;
         const waiting = current;
         current = null;
         if (message.ok) { waiting.resolve(message.value); return; }
         const error = new Error(message.error);
         if (message.pythonTraceback) error.pythonTraceback = message.pythonTraceback;
+        if (message.load) Object.assign(error, message.load, { engineLoad: true });
         waiting.reject(error);
       }
       function send(name, args) {
@@ -1522,7 +1705,25 @@
           try { worker.postMessage({ id: count, name, args }); } catch (error) { current = null; reject(error); }
         });
       }
+      // FRAME ANDINT1 (N3): Try again. The load that is out is ended first, so it can never answer after the new one; then everything starts over.
+      let round = 0;
+      function restart() {
+        round += 1;
+        const wasOnPage = onPage;
+        end(Object.assign(new Error('This load was replaced by a newer one'), { engineLoad: true }));
+        failed = null; opened = false; onPage = false;
+        line = Promise.resolve();
+        opening = wasOnPage ? reopenOnPage() : null;
+        if (opening) opening.catch(() => {});
+      }
+      async function reopenOnPage() {
+        onPage = true;
+        await PageBridge.retryEngine();
+        opened = true;
+        document.body.setAttribute('data-engine-thread', 'page');
+      }
       async function open() {
+        const mine = round;
         let address = '';
         try {
           address = URL.createObjectURL(new Blob([document.getElementById('engineWorkerSource').textContent], { type: 'text/javascript' }));
@@ -1530,14 +1731,18 @@
           worker.onmessage = (event) => take(event.data);
           worker.onerror = stopped;
           worker.onmessageerror = stopped;
-          await send('open', [new URL('./pyodide_bridge.js?v=577', document.baseURI).href, document.baseURI]);
+          await send('open', [FrameGate.bridgeAddress(), FRAME_RELEASE.id, document.baseURI]);
         } catch (error) {
+          if (mine !== round) throw error;
           end(error);
+          if (error && error.engineLoad) throw error;           // FRAME ANDINT1: the load failed, not the worker; loading it here as well would not help
           onPage = true;
+          PageBridge.onEngineProgress((progress) => { if (onPage) FrameGate.progress(progress); });
           await PageBridge.ready();
         } finally {
           if (address) URL.revokeObjectURL(address);
         }
+        if (mine !== round) throw Object.assign(new Error('This load was replaced by a newer one'), { engineLoad: true });
         opened = true;
         document.body.setAttribute('data-engine-thread', onPage ? 'page' : 'worker');
       }
@@ -1561,7 +1766,7 @@
         line = answer.catch(() => {});
         return answer;
       }
-      return { call, pausesPage: () => onPage };
+      return { call, restart, pausesPage: () => onPage };
     })();
     const RoofBridge = Object.fromEntries(Object.keys(PageBridge).filter((name) => typeof PageBridge[name] === 'function')
       .map((name) => [name, (...args) => engine.call(name, args)]));
@@ -1574,7 +1779,7 @@
     // showing why — so it never reads a half-written claim (claim_codec.js settleOrStop). The codec is imported only
     // while a load is pending, so an ordinary visit runs exactly as before.
     if (sessionStorage.getItem('woodShakeWorkbench.claimLoadTxn') !== null) {
-      (await import('./claim_codec.js')).settleOrStop(sessionStorage, document);
+      (await FrameGate.needCodec()).settleOrStop(sessionStorage, document);
     }
 
     const state = {
@@ -3613,7 +3818,7 @@
       }
       state.registeredSystems = (Array.isArray(rows) ? rows : [])
         .filter((r) => r && r.system_id)
-        .map((r) => ({ system_id: String(r.system_id), label: String(r.label || r.system_id) }));
+        .map((r) => ({ system_id: String(r.system_id), label: String(r.label || r.system_id), operations: r.operations || null }));      // FRAME ANDINT1 (REQ1)
     }
 
     function coveringCountsText() {
@@ -9727,10 +9932,62 @@
       while (state.fieldRepairs.has(prefix + n) || state.fieldRepairGroups.has(prefix + n)) n += 1;
       return prefix + n;
     }
+    // FRAME ANDUI1 (P2-FR-01) / ANDINT1 (REQ1) — WHICH COVERINGS OFFER A FIELD REPAIR IS THE ENGINE'S ANSWER, NEVER A MATERIAL NAME HERE. Each row of
+    // registeredRoofSystems carries what its package registered. true | false | undefined = the engine did not say, and nothing is placed.
+    const offersFieldRepair = (faceId) => {
+      const row = (state.registeredSystems || []).find((r) => String(r.system_id) === String(facetSystemId(faceId) || ''));
+      const said = row && row.operations ? row.operations.field_repair_layers : undefined;
+      return said === undefined ? undefined : said === 'IMPLEMENTED';
+    };
+    // '' = a field repair can go on this facet; otherwise the reason, in words.
+    function fieldRepairRefusal(faceId) {
+      const offered = offersFieldRepair(faceId), name = faceLabel(faceId);
+      if (offered === true) return '';
+      if (!facetCovering(faceId)) return `${name} has no declared covering, so it cannot take a field repair.`;
+      if (offered === undefined) return `The engine could not say whether the covering on ${name} offers a field repair.`;
+      return `${name}: ${coveringLabel(facetCovering(faceId))} offers no field repair.`;
+    }
+    // A repair ACROSS a pitch break is another kind of work with its own rule, about both facets and the break between them. The engine that would
+    // later hold or bill it is asked first, so a form never opens for a break it cannot take. '' = it may start there.
+    async function breakRepairRefusal(edgeId) {
+      const tr = ((state.roofData && state.roofData.transitions) || []).find((t) => String(t.edge_id) === edgeId);
+      if (!tr) return `${edgeId} is not a pitch break on this roof.`;
+      const sides = [String(tr.face_a_id), String(tr.face_b_id)], names = sides.map(faceLabel).join(' / ');
+      const bare = sides.filter((f) => !facetCovering(f));
+      if (bare.length) return `${bare.map(faceLabel).join(' and ')} has no declared covering, so no repair can start across ${edgeId}.`;
+      const out = sides.filter(isFacetExcluded);
+      if (out.length) return `${out.map(faceLabel).join(' and ')} is not in this scope, so no repair can start across ${edgeId}.`;
+      let said = null;
+      try {
+        const replaced = Array.from(state.replacedFacets).map((f) => ({ face_id: String(f) }));
+        const high = Array.from(state.highSlopeFacets).map((f) => ({ face_id: String(f), high: true }));
+        said = await RoofBridge.localizedRepairStart(state.xmlText, { ...roofSystemKeysForEngine(), ...projectKeysForEngine(),
+          ...(replaced.length ? { replaced_facets: replaced } : {}), ...(high.length ? { high_slope_facets: high } : {}) }, edgeId);
+      } catch (_e) { said = null; }
+      if (!said || typeof said.ok !== 'boolean') return `The engine could not say whether a repair can start across ${edgeId}.`;
+      if (said.ok) return '';
+      const cannot = (said.surfaces || []).filter((s) => s.declared === false).map((s) => String(s.face_id));
+      const covers = Array.from(new Set(sides.map((f) => coveringLabel(facetCovering(f))))).join(' / ');
+      if (cannot.length === 2) return `${edgeId} (${names}): ${covers} offers no repair across a pitch break.`;
+      if (cannot.length === 1) {
+        return `${edgeId} joins two coverings (${names}: ${covers}), and ${coveringLabel(facetCovering(cannot[0]))} offers no repair across a pitch break. `
+          + 'For the transition between the two coverings, cancel this tool and tap the break itself.';
+      }
+      return `No repair can start across ${edgeId} (${names}): ${String(said.reason || 'the settled rule does not cover this break')}.`;
+    }
+    // Nothing was placed: say why and stay in the mode, so the next tap can be the right facet.
+    function refuseFieldRepairTap(why) {
+      const can = ((state.roofData && state.roofData.facets) || []).map((f) => String(f.facet_id))
+        .filter((f) => !isFacetExcluded(f) && offersFieldRepair(f) === true).map(faceLabel);
+      setStatus('error', `${why} Nothing was placed. ` + (can.length ? `Tap one of these facets instead: ${can.join(', ')}. ` : '')
+        + 'Press Cancel to stop placing.');
+    }
+    let fieldRepairPlacing = 0;
     function setFieldRepairPlaceMode(on) {
       if (on && state.tapToPlaceMode) setTapToPlaceMode(false);        // ONE mode owns the tap at a time
       if (on && state.assignSystemMode) setAssignSystemMode(false);
       state.fieldRepairPlaceMode = Boolean(on);
+      fieldRepairPlacing += 1;                                         // FRAME ANDINT1: an answer still on its way belongs to the earlier turn
       if (diagramAddFieldRepairButton) {
         diagramAddFieldRepairButton.classList.toggle('active', state.fieldRepairPlaceMode);
         diagramAddFieldRepairButton.setAttribute('aria-pressed', state.fieldRepairPlaceMode ? 'true' : 'false');
@@ -9739,14 +9996,14 @@
       if (state.fieldRepairPlaceMode) {
         closePenetrationPopup(); closeUserAppPopup(); closeFieldRepairPopup();
         setStatus('loading', 'Tap the damaged spot on a roof facet to add a field repair (or tap a dotted pitch-break line for a '
-          + 'repair across the break). Tap the field-repair button again to cancel.');
+          + 'repair across the break). Press Cancel to stop.');
       }
     }
     function toggleFieldRepairPlaceMode() {
       if (state.busy || !state.roofData) return;
       if (state.fieldRepairPlaceMode) { setFieldRepairPlaceMode(false); hideStatus(); } else setFieldRepairPlaceMode(true);
     }
-    function handleFieldRepairTapClick(event) {
+    async function handleFieldRepairTapClick(event) {
       if (!state.fieldRepairPlaceMode) return;
       event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
       if (state.suppressNextClick || state.pointerTracker.moved || state.pointerTracker.isPinching) return;
@@ -9756,18 +10013,27 @@
       // FRAME MB-01b OS-LOCAL r1: a tap ON a pitch-break line starts a localized repair across that break (its own form)
       const trHit = target && target.closest ? target.closest('[data-transition-id]') : null;
       if (trHit) {
+        // FRAME ANDINT1 (REQ1 / N8): both facets and the break are put to the engine's own rule before the form opens
+        const edge = String(trHit.getAttribute('data-transition-id')), turn = fieldRepairPlacing;
+        setStatus('loading', `Checking whether a repair can start across ${edge}…`);
+        const why = await breakRepairRefusal(edge);
+        if (!state.fieldRepairPlaceMode || turn !== fieldRepairPlacing) return;                 // cancelled, or begun again, while the engine answered
+        if (why) { refuseFieldRepairTap(why); return; }
         setFieldRepairPlaceMode(false);
         hideStatus();
-        openLocalTransitionPopup(null, String(trHit.getAttribute('data-transition-id')));
+        openLocalTransitionPopup(null, edge);
         return;
       }
       const sharedPoint = clientToSharedPoint(event.clientX, event.clientY);
       const facet = facetAtSharedPoint(sharedPoint);
+      if (!facet) { setFieldRepairPlaceMode(false); setStatus('loading', 'Add field repair canceled.'); return; }
+      const fid = String(facet.facet_id || '');
+      // FRAME ANDUI1 (P2-FR-01): checked before any draft exists; a refused tap leaves the mode on
+      if (refuseIfExcluded(fid, 'a field repair')) return;
+      const why = fieldRepairRefusal(fid);
+      if (why) { refuseFieldRepairTap(why); return; }
       setFieldRepairPlaceMode(false);
       hideStatus();
-      if (!facet) { setStatus('loading', 'Add field repair canceled.'); return; }
-      const fid = String(facet.facet_id || '');
-      if (refuseIfExcluded(fid, 'a field repair')) return;
       const placed = clampPointToFacet(sharedPoint, fid);
       const local = sharedToLocalFromAffine(placed, fid);
       if (!local) { setStatus('error', `Could not convert the tap to ${faceLabel(fid)}'s facet-local coordinates.`); return; }
@@ -9809,6 +10075,7 @@
     function confirmFieldRepair(id) {
       const r = state.fieldRepairs.get(id);
       if (!r) return;
+      if (offersFieldRepair(r.hostFacetId) !== true) { openFieldRepairPopup(id); return; }   // FRAME ANDUI1: its covering changed under the open form
       if (!FIELD_REPAIR_TYPES.includes(r.repairType)) { setStatus('error', `Field repair ${id}: choose a repair type.`); return; }
       if (!(Number(r.width) > 0 && Number(r.height) > 0)) {
         setStatus('error', `Field repair ${id}: the damage width and length must be positive numbers of feet.`); return;
@@ -9839,7 +10106,17 @@
       title.className = 'penetration-popup-title';
       title.textContent = `Field repair ${id} — ${faceLabel(r.hostFacetId)}` + (r.confirmed ? ' (confirmed)' : ' (not confirmed)');
       popup.appendChild(title);
-      for (const t of FIELD_REPAIR_TYPES) {
+      // FRAME ANDUI1 (P2-FR-01): a repair that was here before its facet's covering changed (or came back with a saved claim) is kept,
+      // but no membrane choice is offered for it. The engine holds it by name; the user deletes it or puts the covering back.
+      const offers = offersFieldRepair(r.hostFacetId) === true;
+      if (!offers) {
+        const said = document.createElement('div');
+        said.className = 'field-repair-suitability';
+        said.setAttribute('data-field-repair-refused', id);
+        said.textContent = `${fieldRepairRefusal(String(r.hostFacetId))} Nothing is billed for this repair. Delete it, or change the covering under "Assign covering".`;
+        popup.appendChild(said);
+      }
+      if (offers) for (const t of FIELD_REPAIR_TYPES) {
         const lab = document.createElement('label');
         const rb = document.createElement('input');
         rb.type = 'radio'; rb.name = `frType-${id}`; rb.value = t; rb.checked = r.repairType === t;
@@ -9848,7 +10125,7 @@
         lab.appendChild(rb); lab.appendChild(document.createTextNode(' ' + FIELD_REPAIR_TYPE_LABEL[t]));
         popup.appendChild(lab);
       }
-      for (const [field, text] of [['width', 'Damage width along the eave (ft)'], ['height', 'Damage length up the slope (ft)']]) {
+      if (offers) for (const [field, text] of [['width', 'Damage width along the eave (ft)'], ['height', 'Damage length up the slope (ft)']]) {
         const lab = document.createElement('label');
         lab.textContent = text + ' ';
         const inp = document.createElement('input');
@@ -9859,7 +10136,7 @@
         lab.appendChild(inp);
         popup.appendChild(lab);
       }
-      if (r.repairType === 'CAP_REPLACEMENT' || r.repairType === 'CAP_OVERLAY') {
+      if (offers && (r.repairType === 'CAP_REPLACEMENT' || r.repairType === 'CAP_OVERLAY')) {
         const q = document.createElement('div');
         q.className = 'field-repair-suitability';
         q.textContent = FIELD_REPAIR_SUITABILITY_QUESTION[r.repairType] + ' ';
@@ -9878,6 +10155,7 @@
       for (const [act, text, fn] of [['confirm-field-repair', 'Confirm', () => confirmFieldRepair(id)],
                                      ['delete-field-repair', 'Delete', () => deleteFieldRepair(id)],
                                      ['close-field-repair', 'Close', () => closeFieldRepairPopup()]]) {
+        if (!offers && act === 'confirm-field-repair') continue;
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn'; b.setAttribute('data-action', act); b.textContent = text;
         b.addEventListener('click', fn);
@@ -14858,7 +15136,7 @@
     async function initializePage() {
       setStatus('loading', 'Loading the engine in your browser…');
       try {
-        await ready();
+        await FrameGate.untilReady((again) => { if (again) engine.restart(); return ready(); });      // FRAME ANDINT1 (N3)
         await loadRegisteredSystems();      // FRAME v105.5: the installed coverings — from the engine, never a literal
         await loadCategorySurfaces();       // FRAME ARC-06a (B3): the category labels — from the engine, never a literal
         state.xmlText = await getXmlText();
@@ -15110,7 +15388,7 @@
       button.disabled = true;
       let result = '';
       try {
-        const codec = await import('./claim_codec.js');
+        const codec = await FrameGate.codec();
         if (pageStamp !== undefined && !sessionIsCurrent()) { showSuperseded(); return; }
         result = codec.startNewClaim(window, { close: function () { showSuperseded('Starting a new claim…'); } });
       } catch (_e) {
@@ -15280,6 +15558,11 @@
     svg.addEventListener('click', handleFieldRepairTapClick, true);     // FRAME MB-01b R4b r1: owns the tap in its mode
     if (diagramAddFieldRepairButton) diagramAddFieldRepairButton.addEventListener('click', (event) => {
       event.stopPropagation(); toggleFieldRepairPlaceMode(); });
+    document.getElementById('cancelFieldRepairPlacement').addEventListener('click', (event) => {      // FRAME ANDINT1 (N8)
+      event.stopPropagation();
+      setFieldRepairPlaceMode(false);
+      setStatus('loading', 'Add field repair canceled. Nothing was placed.');
+    });
     if (assignCoveringButton) {
       assignCoveringButton.addEventListener('click', function (event) {
         event.stopPropagation();

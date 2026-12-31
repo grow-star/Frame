@@ -907,6 +907,150 @@ def _physical_field_ids() -> frozenset:
                      if field_comparison_basis(system_for_field_category(c)) == FIELD_BASIS_PHYSICAL_LINES)
 
 
+def _check_component_identity(module2_result) -> None:
+    """FRAME ANDINT1 (N5): a released component is believed only when its face, its measured building and its own receipts name the same place.
+    Runs for every scope, one building included. A result with no face_structures record is one made before the record existed: allowed only
+    when it carries no later record either (the earlier handling then applies)."""
+    if isinstance(module2_result, Mapping):
+        raise ValueError("FRAME: this scope is a copy in mapping form, not the engine's own released result, so its faces, buildings and "
+                         "receipts cannot be checked together; no required quantity is produced.")
+    parts = list(getattr(module2_result, "components", ()) or ())
+    pairs = [(str(f), str(s)) for f, s in (getattr(module2_result, "face_structures", ()) or ())]
+    if not pairs:
+        if _records_buildings(module2_result):               # ANDINT3 (N4): a current result that lost its buildings is not an old one
+            raise ValueError("FRAME: this scope records what was billed for each building, but the measured faces are not recorded with it; "
+                             "no required quantity is produced.")
+        return
+    on = dict(pairs)
+    if len(on) != len(pairs):
+        raise ValueError("FRAME: a measured face is recorded twice, so its building cannot be told; no required quantity is produced.")
+    for c in parts:
+        face = str(getattr(c, "face_id", "") or "")
+        members = face.split("+")
+        unknown = [f for f in members if f not in on]
+        if unknown:
+            raise ValueError(f"FRAME: a released component names the face {face!r}, and {unknown} is not a measured roof face; no required "
+                             f"quantity is produced.")
+        homes = {on[f] for f in members}
+        if getattr(c, "structure_id", None) != (next(iter(homes)) if len(homes) == 1 else None):
+            raise ValueError(f"FRAME: the released component on facet {face!r} records building {getattr(c, 'structure_id', None)!r}, but the "
+                             f"measurement puts that facet on {sorted(homes)}; no required quantity is produced.")
+        for l in getattr(c, "scope_lines", ()) or ():
+            r = getattr(l, "field_receipt", None)
+            anchor = "" if r is None else str(getattr(r, "anchor", "") or "")
+            if r is not None and not (anchor.startswith(f"COMPONENT:{getattr(c, 'component_type', '')}:") and anchor.endswith(f":{face}")):
+                raise ValueError(f"FRAME: the component on facet {face!r} carries a receipt issued elsewhere ({anchor!r}); no required quantity "
+                                 f"is produced.")
+
+
+def _check_line_quantities(module2_result) -> None:
+    """FRAME ANDINT2 (F2): every line that could be shown, added up or compared has a real, finite quantity. Every result, old ones included."""
+    groups = [("the claim", _aggregated_scope(module2_result)), ("a released edge", getattr(module2_result, "edge_scope_lines", ()))]
+    groups += [(f"building {sid!r}", lines) for sid, lines in _aggregated_scope_by_structure(module2_result)]
+    groups += [(f"facet {getattr(c, 'face_id', None)!r}", getattr(c, "scope_lines", ())) for c in getattr(module2_result, "components", ()) or ()]
+    for where, lines in groups:
+        for l in lines or ():
+            if not _finite(getattr(l, "qty", None)):
+                raise ValueError(f"FRAME: the {getattr(l, 'category_id', None)} line of {where} has no finite quantity "
+                                 f"({getattr(l, 'qty', None)!r}); no required quantity is produced.")
+
+
+def _records_buildings(module2_result) -> bool:
+    """FRAME ANDINT3 (N4): False only for a result made before any of these records existed. One that carries any of them is a current result and
+    has to carry all of them, so a current result that lost its buildings is never read as an old one."""
+    return any(getattr(module2_result, k, ()) for k in ("face_structures", "billed_rows", "billed_beside")) \
+        or any(getattr(c, "structure_id", None) is not None for c in getattr(module2_result, "components", ()) or ())
+
+
+def _check_billed_rows(module2_result) -> None:
+    """FRAME ANDINT2 (F2), ANDINT3 (N4): each building's rows are the ones its own components and edges were billed for, no less and no more. A shake
+    row carries no field receipt, so nothing else would notice one that was moved to another building, dropped, listed twice or left only in the
+    claim's total. Both modes, one building included. A result made before any building was recorded keeps its earlier handling."""
+    if not _records_buildings(module2_result):
+        return
+    from module2_assembly import _APPURT_MATERIAL_CATEGORIES, _EDGE_DRIVEN_CATEGORIES, billed_row
+    from scope_contract import CAP_THRESHOLD
+    no = "; no required quantity is produced."
+    views = [(str(sid), list(lines or ())) for sid, lines in _aggregated_scope_by_structure(module2_result)]
+    places = [("*", list(_aggregated_scope(module2_result))), *views]
+    say_place = lambda p: "the whole claim" if p == "*" else f"building {p!r}"
+    # 1. from the components, and from what was billed beside them: every row's quantity, by building, category and unit, both ways.
+    own, own_lines, beside, released, reach, parts = {}, {}, {}, {}, {}, list(getattr(module2_result, "components", ()) or ())
+    def add(d, k, q): d[k] = d.get(k, 0.0) + float(q)
+    for c in parts:
+        sid, edges = str(getattr(c, "structure_id", None) or ""), {}
+        for l in getattr(c, "scope_lines", ()) or ():
+            if not l.qty > 0:
+                raise ValueError(f"FRAME: the component on facet {getattr(c, 'face_id', None)!r} carries {l.qty!r} {l.unit} of {l.category_id}" + no)
+            if l.category_id not in _EDGE_DRIVEN_CATEGORIES:         # an edge is billed once a run, from the edges themselves
+                for p in ("*", sid):
+                    k = (p, str(l.category_id), str(l.unit)); add(own, k, l.qty); own_lines.setdefault(k, []).append(float(l.qty))
+        for e in getattr(c, "edge_contributions", ()) or ():
+            _t, lf, covered = reach.setdefault(sid, {}).get(str(e.line_id), ("", 0.0, 0.0))
+            reach[sid][str(e.line_id)] = (str(e.edge_type), max(lf, float(e.edge_total_LF)), covered + float(e.contact_LF))
+    for p, kind, cat, unit, qty in getattr(module2_result, "billed_beside", ()) or ():
+        if not (_finite(qty) and qty > 0):
+            raise ValueError(f"FRAME: {qty!r} {unit} of {cat} is recorded as billed on {say_place(p)}" + no)
+        add(beside, (p, cat, unit), qty)
+        if kind == "EDGE":
+            add(released, (p, cat, unit), qty)
+    shown = {}
+    for p, lines in places:
+        for l in lines:
+            add(shown, (p, str(l.category_id), str(l.unit)), l.qty)
+    for k in sorted(set(own) | set(beside) | set(shown)):
+        p, cat, unit = k
+        most = own.get(k, 0.0) + beside.get(k, 0.0); least = most; have = shown.get(k, 0.0)
+        if cat in _APPURT_MATERIAL_CATEGORIES and k in own_lines:    # one flashing may serve several components: billed once, so at least one of them
+            least = min(own_lines[k]) + beside.get(k, 0.0)
+        if not least - 1e-3 <= have <= most + 1e-3:
+            raise ValueError(f"FRAME: the components {'of the whole claim' if p == '*' else f'on building {p!r}'} were billed {round(most, 4)} {unit} of "
+                             f"{cat}, edges and other work included, but its scope shows {round(have, 4)}" + no)
+    #    edges, against the released edge lines and the edges each building's components touch
+    lines_of = {}
+    for l in getattr(module2_result, "edge_scope_lines", ()) or ():
+        add(lines_of, (str(l.category_id), str(l.unit)), l.qty)
+    for cat, unit in sorted(set(lines_of) | {k[1:] for k in released}):
+        whole = lines_of.get((cat, unit), 0.0); placed = sum(q for (p, c_, u), q in released.items() if p != "*" and (c_, u) == (cat, unit))
+        if abs(released.get(("*", cat, unit), 0.0) - whole) > 1e-3 or placed < whole - 1e-3:
+            raise ValueError(f"FRAME: the released edges carry {round(whole, 4)} {unit} of {cat}, but {round(placed, 4)} is placed on buildings" + no)
+    along = {"STARTER": ("EAVE",), "RIDGE_CAPS": ("RIDGE",), "HIP_CAPS": ("HIP",)}
+    for (p, cat, unit), q in sorted(released.items()):
+        if p != "*" and unit == "LF" and cat in along:
+            most = sum(lf for t, lf, _c in reach.get(p, {}).values() if t in along[cat])
+            if q > most + 0.01 * (1 + len(reach.get(p, {}))):         # each run is rounded to 0.01 LF before it is added
+                raise ValueError(f"FRAME: {round(q, 4)} LF of {cat} is billed on {say_place(p)}, whose components touch {round(most, 4)} LF of such "
+                                 f"edges" + no)
+        # ANDINT4 (Q4-2): drip edge is billed for a whole eave or rake, and only when the work covers it to the engine's own threshold. Edges that run
+        # on across a merged slope are judged as one run, so one of them may fall short by no more than the whole run is allowed to. At most these
+        # lengths, never at least: an edge may be held, excluded or carry a gutter apron instead.
+        if p != "*" and unit == "LF" and cat == "DRIP_EDGE":
+            edges = [e for e in reach.get(p, {}).values() if e[0] in ("EAVE", "RAKE")]
+            spare = {t: (1 - CAP_THRESHOLD) * sum(lf for t_, lf, _c in edges if t_ == t) for t in ("EAVE", "RAKE")}
+            most = sum(lf for t, lf, covered in edges if lf - covered <= spare[t] + 1e-6)
+            if q > most + 0.01 * (1 + len(edges)):
+                raise ValueError(f"FRAME: {round(q, 4)} LF of {cat} is billed on {say_place(p)}, whose components cover {round(most, 4)} LF of eaves "
+                                 f"and rakes" + no)
+    # 2. from the assembly's own record: the same rows, each once, under the same building, and the same rows in the claim's total
+    record = [(str(sid), list(rows)) for sid, rows in (getattr(module2_result, "billed_rows", ()) or ())]
+    names = [sid for sid, _rows in record]
+    if names != ["*", *(sid for sid, _lines in views)]:
+        raise ValueError(f"FRAME: the scope is shown for building(s) {[s for s, _l in views]}, but the rows billed are recorded for "
+                         f"{[s for s in names if s != '*']}; no required quantity is produced.")
+    for (sid, rows), lines in zip(record, [list(_aggregated_scope(module2_result)), *(ls for _s, ls in views)]):
+        left, extra = [tuple(r) for r in rows], []
+        for l in lines:
+            r = billed_row(l)
+            if r in left:
+                left.remove(r)
+            else:
+                extra.append(r)
+        if left or extra:
+            say = lambda rs: "; ".join(f"{r[0]} {r[6]} {r[2]}" for r in rs[:3]) or "none"
+            raise ValueError(f"FRAME: the scope of {'the whole claim' if sid == '*' else f'building {sid!r}'} is not the one that was billed (missing: "
+                             f"{say(left)}; not billed there: {say(extra)}); no required quantity is produced.")
+
+
 def _field_facet_receipts(module2_result) -> dict:
     ""
 
@@ -928,8 +1072,14 @@ def _field_facet_receipts(module2_result) -> dict:
         for sid, faces in (get(module2_result, name, ()) or ()):
             for f in faces or ():
                 sid_of[str(f)] = str(sid or "")
+    # ANDRPT1: a component's own structure_id (from the measurement) places it. The lists above hold DISPLAY LABELS; they are read, by exact
+    # face id, only for a result none of whose components records a building.
+    _parts = list(get(module2_result, "components", ()) or ())
+    _building = lambda c: c.get("structure_id") if isinstance(c, Mapping) else getattr(c, "structure_id", None)
+    recorded = any(_building(c) is not None for c in _parts)
     _lg = lambda l, k: l.get(k) if isinstance(l, Mapping) else getattr(l, k, None)   
     own, expected, problems, issued, edge_sids = {}, [], [], {}, {}
+    component_buildings = set()                              # ANDRPT1: buildings that have released lines, where components record one
 
     def _issue(r, sid, cat, source):
         rid = field_receipt_id(r)
@@ -941,17 +1091,25 @@ def _field_facet_receipts(module2_result) -> dict:
                              f"be told apart, so no required quantity is produced.")
         issued[rid] = {"facts": _field_facts(r), "structure_id": sid, "category_id": cat, "source": source}
 
-    for c in (get(module2_result, "components", ()) or ()):
+    for c in _parts:
         cg = (lambda k, _c=c: _c.get(k)) if isinstance(c, Mapping) else (lambda k, _c=c: getattr(_c, k, None))
         iface = cg("iface")
         _ig = (lambda k: iface.get(k)) if isinstance(iface, Mapping) else (lambda k: getattr(iface, k, None))
         face = str(cg("face_id") or "")
-        # New assemblies carry the measured owner. Only legacy records use the old lookup.
-        measured = cg("measured_structure_id")
-        sid = str(measured) if measured is not None else sid_of.get(face.split("+")[0], sid_of.get(face, ""))
+        if not recorded:
+            sid = sid_of.get(face.split("+")[0], sid_of.get(face, ""))
+        elif isinstance(cg("structure_id"), str):
+            sid = cg("structure_id")
+        elif any(_lg(l, "field_receipt") is not None for l in (cg("scope_lines") or ())):
+            raise ValueError(f"FRAME: the released component on facet {face!r} does not record its one measured building; its material "
+                             f"cannot be placed, so no required quantity is produced.")
+        else:
+            sid = ""
         for ec in (cg("edge_contributions") or ()):
             edge_sids.setdefault(str(_lg(ec, "line_id")), set()).add(sid)
         lines = list(cg("scope_lines") or ())
+        if recorded and lines and cg("structure_id") is not None:
+            component_buildings.add(sid)
         mine = {}
         for l in lines:
             r = _lg(l, "field_receipt")
@@ -1026,7 +1184,27 @@ def _field_facet_receipts(module2_result) -> dict:
         if _echoed and not _billed_field:
             raise ValueError(f"FRAME: the mixed run {(mx or {}).get('lead')!r} echoes an issued receipt without its billed "
                              f"field line; no required quantity is produced from it.")
-    return {"own": own, "expected": expected, "problems": problems, "issued": issued, "runs": runs}
+    return {"own": own, "expected": expected, "problems": problems, "issued": issued, "runs": runs,
+            "component_buildings": component_buildings}
+
+
+def _check_building_views(module2_result, inv) -> None:
+    """ANDRPT1: every building that has released work must have its own view, once, and each view must hold exactly the field material issued on
+    that building. Runs for one building too, where the per-building comparison below does not. A result that records no building on its
+    components keeps its earlier handling. FRAME ANDINT1 (N5): one that does record them and has no view at all is refused, not waved through."""
+    raw = [(str(sid), lines) for sid, lines in _aggregated_scope_by_structure(module2_result)]
+    if not inv.get("component_buildings"):
+        return
+    listed = [sid for sid, _lines in raw]
+    twice = sorted({sid for sid in listed if listed.count(sid) > 1})
+    if twice:
+        raise ValueError(f"FRAME: the scope of building(s) {twice} is listed more than once; no required quantity is produced.")
+    lost = sorted(set(inv["component_buildings"]) - set(listed))
+    if lost:
+        raise ValueError(f"FRAME: released work is recorded on building(s) {lost}, which have no scope of their own; no required quantity is "
+                         f"produced.")
+    for sid, lines in raw:
+        _check_field_view(lines, inv, sid)
 
 
 def _field_view_receipts(cat, required_lines, inv, structure_id=None) -> dict:
@@ -2981,8 +3159,13 @@ def _with_scope_facts(comparison, facts):
 
 def build_scope_comparison(module2_result: Any, carrier_summary: Optional[Mapping[str, Any]]) -> Mapping[str, Any]:
     ""
+    _check_component_identity(module2_result)                # FRAME ANDINT1 (N5): both report modes, before any receipt is read
+    _check_line_quantities(module2_result)                   # FRAME ANDINT2 (F2)
     if carrier_summary is None:
-        _check_field_view(_aggregated_scope(module2_result), _field_facet_receipts(module2_result))   
+        _finv = _field_facet_receipts(module2_result)
+        _check_field_view(_aggregated_scope(module2_result), _finv)   
+        _check_building_views(module2_result, _finv)         # ANDRPT1
+        _check_billed_rows(module2_result)                   # FRAME ANDINT2 (F2)
         required, required_totals = _q8b_key_and_normalize(                            
             _required_lines_with_item(_aggregated_scope(module2_result)),
             _system_affected_sf(module2_result),        
@@ -3021,6 +3204,8 @@ def build_scope_comparison(module2_result: Any, carrier_summary: Optional[Mappin
 
     _finv = _field_facet_receipts(module2_result)       
     _check_field_view(_aggregated_scope(module2_result), _finv)   
+    _check_building_views(module2_result, _finv)             # ANDRPT1
+    _check_billed_rows(module2_result)                       # FRAME ANDINT2 (F2)
     required, required_totals = _q8b_key_and_normalize(                                
         _required_lines_with_item(_aggregated_scope(module2_result)),
         _system_affected_sf(module2_result),            

@@ -282,7 +282,7 @@
       line-height: 1.45;
     }
 
-    .status.visible { display: block; }
+    .status.visible { display: block; overflow-wrap: anywhere; }      /* FRAME ANDINT3 (N6): one long word stays inside the box */
     .status.loading { background: var(--warn-bg); border: 1px solid var(--warn-border); color: #665015; }
     .status.success { background: var(--ok-bg); border: 1px solid var(--ok-border); color: var(--ok-ink); }
     .status.error { background: var(--err-bg); border: 1px solid var(--err-border); color: var(--err-ink); }
@@ -319,6 +319,14 @@
     }
 
 
+    /* FRAME ANDLOAD1 D: getting ready, and what is shown while the engine is not */
+    .engine-panel { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--warn-border); background: var(--warn-bg); color: #665015; font-size: 14px; line-height: 1.45; }
+    .engine-panel p { margin: 0; overflow-wrap: anywhere; }
+    .engine-panel button { margin-top: 10px; }
+    .engine-panel[data-state="ready"] { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok-ink); }
+    .engine-panel[data-state="failed"] { border-color: var(--err-border); background: var(--err-bg); color: var(--err-ink); }
+    body:not([data-engine="ready"]) :is(#predominantSystem, label[for="predominantSystem"], #predominantHelp, #extraSystems, #structureAssign, .system-profile) { display: none; }
+
     .shake-profile {
       margin: 4px 0 18px;
       border: 1px solid var(--line);
@@ -330,7 +338,8 @@
     .shake-profile .profile-note { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.45; }
     .profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .field label { display: block; font-weight: 800; font-size: 13px; margin-bottom: 5px; }
-    .field input, .field select { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 11px; font: inherit; background: white; }
+    .field { min-width: 0; }
+    .field input, .field select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 11px; font: inherit; background: white; }
     .field .help { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
     .profile-warning { display:none; margin-top: 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--warn-border); background: var(--warn-bg); color: #665015; font-size: 13px; line-height: 1.4; }
     .profile-warning.visible { display:block; }
@@ -344,7 +353,8 @@
     .extra-systems label { display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; font-weight: 700; }
     .structure-assign table { width: 100%; border-collapse: collapse; margin-top: 6px; }
     .structure-assign td, .structure-assign th { text-align: left; padding: 6px 4px; border-top: 1px solid var(--line); }
-    .structure-assign select { border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font: inherit; background: white; }
+    .structure-assign td { overflow-wrap: anywhere; vertical-align: top; }
+    .structure-assign select { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; font: inherit; background: white; }
 
     code {
       padding: 2px 5px;
@@ -356,6 +366,10 @@
     @media (max-width: 760px) {
       .grid { grid-template-columns: 1fr; }
       .panel { padding: 18px; }
+      .grid > * { min-width: 0; }
+      .profile-grid { grid-template-columns: minmax(0, 1fr); }
+      .drop-content > div:first-child { min-width: 0; }
+      .file-pill { min-width: 0; }
       .drop-content { align-items: flex-start; }
       .icon { display: none; }
     }
@@ -368,11 +382,6 @@
       <h1>FRAME</h1>
       <p class="subhead">Load an EagleView XML, optionally attach the carrier estimate, and confirm the roof inventory before creating repair events.</p>
     </header>
-    <div id="loadFeedback" role="status" style="position:sticky;top:4px;z-index:25;padding:10px 14px;background:#e9f3fc;color:#183b58;border:1px solid #aec8dc;border-radius:10px;margin-bottom:10px;font-size:14px">
-      <strong>Preview 2.577</strong> · <span id="loadStage">Starting the roof engine…</span>
-      <span aria-hidden="true" id="loadTime"></span>
-      <progress aria-label="Working" style="width:100%;height:6px;display:block;margin-top:5px"></progress>
-    </div>
 
     <section class="panel" aria-label="Resume a saved claim">
       <label class="drop-zone" id="claimDrop" for="claimInput" tabindex="0" role="button" aria-label="Load a saved claim file">
@@ -387,6 +396,7 @@
         </div>
       </label>
       <div class="profile-warning" id="claimError" role="alert"></div>
+      <button type="button" id="claimRetry" hidden style="font:inherit;min-height:48px;padding:10px 18px;margin-top:8px;max-width:100%">Try again with the same file</button>
       <!-- FRAME IMPFIX2 (Owner decision 5): a different claim starts here; replacing the roof file below keeps the SAME claim. -->
       <p class="drop-help">Working on a different claim? <button class="secondary visible" id="newClaimButton" type="button">Start new claim</button>
         This clears the claim open in this browser. Saved claim files, your logo and your settings are not touched.</p>
@@ -413,8 +423,13 @@
                and a system's profile questions appear only once the user has chosen that system. -->
           <section class="shake-profile project-setup" id="projectSetup" aria-label="Project and roof system">
             <h2>Project and roof system</h2>
-            <p class="help" id="runtime574" role="status">Preview 2.577 · Loading roof systems…</p>
             <p class="profile-note">Declare what this roof is before anything is computed. Nothing is assumed: an undeclared roof cannot be scoped.</p>
+            <!-- FRAME ANDLOAD1 D: the one place that says how the engine load is going, and starts it again -->
+            <div class="engine-panel" id="enginePanel" data-state="loading">
+              <p id="engineText" role="status">Getting the roof tools ready…</p>
+              <p id="engineTime"></p>
+              <button class="secondary" id="engineRetry" type="button">Try again</button>
+            </div>
             <div class="profile-grid">
               <div class="field">
                 <label for="jobObjective">Objective</label>
@@ -423,7 +438,7 @@
                 </select>
                 <p class="help">Quick estimate and stand-alone carrier comparison are planned for a later version and are not available here.</p>
               </div>
-              <div class="field">
+              <div class="field" id="predominantField">
                 <label for="predominantSystem">Predominant roof system</label>
                 <select id="predominantSystem" disabled><option value="">Loading installed roof systems…</option></select>
                 <p class="help" id="predominantHelp">The roofing on most of this roof. Its profile questions appear once you choose.</p>
@@ -434,8 +449,9 @@
                 <p class="help">Measured overhang depth. Sets the eave ice &amp; water coverage width and layer count. Leave blank if not measured.</p>
               </div>
             </div>
+            <p class="profile-note" id="roofFirst" style="margin-top: 12px">Choose the EagleView file above and press Next. Then say which roof system is on each building.</p>
+            <div class="structure-assign" id="structureAssign" aria-label="Roof system by building"></div>
             <div class="extra-systems" id="extraSystems" aria-label="Other roof systems on this roof"></div>
-            <div class="structure-assign" id="structureAssign" aria-label="Roof system by structure"></div>
             <div class="profile-warning" id="projectWarning" role="alert"></div>
             <div class="profile-warning" id="draftNote" role="status"></div>
           </section>
@@ -530,7 +546,7 @@
             <li>Create repair events on the next screen.</li>
           </ol>
           <div class="server-note">
-            The engine runs in your browser — no install needed. First load takes a few seconds.
+            The engine runs in your browser — no install needed. The first load downloads the most, so it takes the longest. Progress is shown above.
           </div>
         </aside>
       </div>
@@ -538,9 +554,186 @@
   </main>
 
   <script type="module">
-    // FRAME ARC-03a: a NAMESPACE import, so a bridge build that lacks an export (an older stub) still loads this page and
-    // the missing capability is reported on screen instead of breaking the module.
-    import * as Bridge from './pyodide_bridge.js?v=577';
+// BEGIN GENERATED FRAME_RELEASE (tools/engine_identity.py --write; never edit by hand)
+const FRAME_RELEASE = { id: "109657303195cab8ad602b77d84fde6bbce01bc3462b275b4a8d167843e9c35c",
+  bridge: "bdab8d8280f6452c9e432cf3a181c291bd781e3ac029a232f3f6698f5a40987d",
+  codec: "c83871a945a7e555ddc16c407f284d4963e0d1de791c5af379f6ab4f7ee22b3e" };
+// FRAME ANDINT1 (N1/N6) — ONE RELEASE, OR NOTHING RUNS. This block is the same on all four pages; its one source is tools/entry_gate.js, and
+// tools/engine_identity.py writes it here. FRAME_RELEASE above it names the release this page was built in and the hash of the two script files the
+// page uses. The page fetches each, checks it, and runs the very bytes it checked, so an old page with a new engine, a new page with an old engine
+// or a half-finished update stops here, on screen, before anything is calculated, reopened or reported. What was typed, chosen or stored stays.
+const FrameGate = (() => {
+  const RELEASE_KEY = 'woodShakeWorkbench.release';
+  const CLAIM_KEYS = ['page2Payload', 'claimState', 'projectConfig', 'carrierConfirmation', 'claimLoadTxn'];
+  const SCRIPT_WAIT_MS = 20000;                 // a script that has not come by then: offer to ask again
+  const RETRY_AFTER_MS = 45000;                 // an engine load still running then: offer Try again (counted from its start, not its last sign of life)
+  const never = () => new Promise(() => {});
+  const seconds = (from) => Math.floor((Date.now() - from) / 1000);
+  let bridgeAddress = '', codecModule = null, coverBox = null;
+
+  function uncover() { if (coverBox) coverBox.remove(); coverBox = null; }
+  // A full-screen notice over the page. The page under it is left exactly as it is.
+  function cover(kind, text, actions) {
+    uncover();
+    coverBox = document.createElement('div');
+    coverBox.setAttribute('role', 'alert');
+    coverBox.setAttribute('data-frame-refused', kind);
+    coverBox.style.cssText = 'position:fixed;inset:0;z-index:99998;overflow:auto;background:#fff;color:#7a1b1b;padding:28px 20px;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;';
+    const p = document.createElement('p'); p.textContent = text; coverBox.appendChild(p);
+    for (const [label, act] of actions) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label;
+      b.style.cssText = 'font:inherit;min-height:48px;padding:10px 18px;margin:0 12px 12px 0;';
+      b.addEventListener('click', act); coverBox.appendChild(b);
+    }
+    document.body.appendChild(coverBox);
+  }
+
+  async function scriptAddress(name, want, signal) {
+    const response = await fetch(new URL(name, document.baseURI).href, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error(name + ' did not arrive (HTTP ' + response.status + ')');
+    const bytes = await response.arrayBuffer();
+    if (!(globalThis.crypto && crypto.subtle)) throw new Error('This address is not a secure (https) address, so the app files cannot be checked');
+    const got = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+    if (got !== want) {
+      const error = new Error(name + ' is from another version of the app than this page');
+      error.mismatch = true;
+      throw error;
+    }
+    return URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));      // kept for the life of the page: page 2's worker opens it too
+  }
+
+  // Asks until the script is here and is this release's. `use` runs it. Whatever goes wrong is said over the page, with Try again.
+  async function insist(name, want, use, say) {
+    for (;;) {
+      const control = new AbortController();
+      let timer = null;
+      const again = new Promise((resolve) => {
+        timer = setTimeout(() => cover('slow', say.slow, [['Try again', () => resolve('again')]]), SCRIPT_WAIT_MS);
+      });
+      try {
+        const load = scriptAddress(name, want, control.signal);
+        load.catch(() => {});
+        const got = await Promise.race([load, again]);
+        clearTimeout(timer);
+        if (got === 'again') { control.abort(); uncover(); continue; }
+        const made = await use(got);
+        uncover();
+        return made;
+      } catch (error) {
+        clearTimeout(timer);
+        const why = String((error && error.message) || error).replace(/[.\s]*$/, '');
+        await new Promise((resolve) => cover(error && error.mismatch ? 'mismatch' : 'missing', say.failed(why, Boolean(error && error.mismatch)),
+          error && error.mismatch ? [['Reload this page', () => window.location.reload()], ['Try again', resolve]] : [['Try again', resolve]]));
+        uncover();
+      }
+    }
+  }
+  function openBridge() {
+    return insist('pyodide_bridge.js', FRAME_RELEASE.bridge, async (got) => {
+      const bridge = await import(got);
+      bridge.openRelease({ release: FRAME_RELEASE.id, base: document.baseURI });
+      bridgeAddress = got;
+      return bridge;
+    }, {
+      slow: 'FRAME is still waiting for pyodide_bridge.js. You can keep waiting, or try again. What you chose or saved is kept.',
+      failed: (why, mismatch) => 'FRAME cannot start: ' + why + '. Nothing was calculated. Your saved claim is unchanged'
+        + (mismatch ? '. Reload to get one matching version; a file you have only just chosen has to be chosen again.' : ', and what you chose here is kept.')
+    });
+  }
+
+  // The claim codec, checked the same way. One copy a page; a failed request can be asked for again.
+  function codec() {
+    if (!codecModule) {
+      codecModule = scriptAddress('claim_codec.js', FRAME_RELEASE.codec).then((address) => import(address));
+      codecModule.catch(() => { codecModule = null; });
+    }
+    return codecModule;
+  }
+  // FRAME ANDINT2 (F5): for a page that cannot tell what is stored without the codec. It waits and says so, and never goes on to guess: a reader that
+  // did not load is not a replaced roof, an old confirmation or a cleared choice.
+  async function needCodec() {
+    if (codecModule) { try { return await codecModule; } catch (_e) { /* asked for again below, on screen */ } }
+    const made = await insist('claim_codec.js', FRAME_RELEASE.codec, (got) => import(got), {
+      slow: 'The claim reader (claim_codec.js) has not loaded yet, so your saved choices cannot be shown. You can keep waiting, or try again. Nothing was changed.',
+      failed: (why, mismatch) => 'The claim reader did not load: ' + why + '. Your saved choices cannot be shown until it does. The saved claim, its roof and every '
+        + 'saved choice are unchanged.' + (mismatch ? ' Reload to get one matching version.' : ' Check the connection, then try again.')
+    });
+    codecModule = Promise.resolve(made);
+    return made;
+  }
+
+  // Was the claim in this browser tab last checked by THIS release? Page 1 records it on Continue and when it opens a claim file.
+  function sessionFromElsewhere() {
+    try { return CLAIM_KEYS.some((k) => sessionStorage.getItem('woodShakeWorkbench.' + k) !== null) && sessionStorage.getItem(RELEASE_KEY) !== FRAME_RELEASE.id; }
+    catch (_e) { return false; }                // storage that cannot be read: each page has its own words for that
+  }
+  // continuing: pages 2 to 4, which go on from what another page stored
+  async function open({ continuing }) {
+    if (continuing) {
+      if (sessionFromElsewhere()) {
+        cover('session', 'The app was updated after this claim was last checked. Nothing was calculated, and no earlier result is shown. Your saved answers are kept. '
+          + 'Open page 1. It shows whether this version can check the claim, and what to do next.',
+          [['Open page 1', () => { window.location.href = './index.html'; }]]);
+        await never();
+      }
+      window.addEventListener('pageshow', (event) => { if (event.persisted && sessionFromElsewhere()) window.location.reload(); });
+    }
+    return openBridge();
+  }
+
+  // ---- pages 2 to 4: how the engine load is going, and starting it again without leaving the page
+  let box = null, tap = null;
+  const engine = { state: 'idle', startedAt: 0, progress: null };
+  function stepWords(p) { return p && p.step ? ' · step ' + p.step + ' of ' + p.steps + ': ' + p.label + (p.total ? ' (' + p.done + ' of ' + p.total + ')' : '') : ''; }
+  function draw(error) {
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'frameEngineBox';
+      box.style.cssText = 'position:sticky;top:0;z-index:9000;box-sizing:border-box;width:100%;padding:10px 14px;background:#fff8e6;border-bottom:1px solid #e6c98a;'
+        + 'color:#5b4300;font:14px/1.4 system-ui,sans-serif;overflow-wrap:anywhere;';
+      box.innerHTML = '<span role="status"></span> <span data-clock></span> <button type="button" style="font:inherit;min-height:44px;padding:8px 16px;margin-left:8px">Try again</button>';
+      box.querySelector('button').addEventListener('click', () => { if (tap) tap(); });
+      document.body.prepend(box);
+    }
+    box.hidden = engine.state === 'ready';
+    box.setAttribute('data-state', engine.state);
+    const late = engine.state === 'loading' && Date.now() - engine.startedAt >= RETRY_AFTER_MS;
+    const words = engine.state === 'failed'
+      ? 'The roof tools could not be loaded' + (error && error.step ? ' (step ' + error.step + ', ' + error.stepLabel + ')' : '') + '. '
+        + String((error && error.message) || error || 'Unknown error').replace(/[.\s]*$/, '.') + ' Your saved claim and what you entered are kept. Check the connection, then try again.'
+      : 'Getting the roof tools ready' + stepWords(engine.progress) + (late ? '. This is taking longer than usual. You can keep waiting, or try again. Your answers are kept.' : '');
+    const said = box.querySelector('[role=status]');
+    if (engine.state !== 'failed' || error) { if (said.textContent !== words) said.textContent = words; }
+    box.querySelector('[data-clock]').textContent = engine.state === 'loading' ? seconds(engine.startedAt) + ' s' : '';
+    box.querySelector('button').hidden = !(late || engine.state === 'failed');
+  }
+  setInterval(() => { if (engine.state === 'loading') draw(); }, 1000);
+  // start(again) -> a promise of a working engine. Resolves once, when an attempt has really succeeded; until then the page waits and can be retried.
+  async function untilReady(start) {
+    for (let again = false; ; again = true) {
+      Object.assign(engine, { state: 'loading', startedAt: Date.now(), progress: null });
+      const pressed = new Promise((resolve) => { tap = () => resolve('again'); });
+      draw();
+      const run = Promise.resolve(start(again)).then(() => 'ready', (error) => ({ error }));
+      const result = await Promise.race([run, pressed]);
+      if (result === 'ready') { engine.state = 'ready'; draw(); return true; }
+      if (result === 'again') continue;
+      engine.state = 'failed';
+      draw(result.error);
+      await pressed;
+    }
+  }
+  return {
+    open, codec, needCodec, untilReady, sessionFromElsewhere, RELEASE_KEY, RETRY_AFTER_MS,
+    bridgeAddress: () => bridgeAddress,
+    progress(p) { engine.progress = p; if (engine.state === 'loading') draw(); },
+    engineState: () => engine.state
+  };
+})();
+// END GENERATED FRAME_RELEASE
+    // FRAME ANDINT1 (N1/N6): the bridge is fetched, checked against this page's own release and only then run. It is small; the engine itself waits.
+    const Bridge = await FrameGate.open({ continuing: false });
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
@@ -551,7 +744,7 @@
     let loadPending = false;
     try { loadPending = sessionStorage.getItem('woodShakeWorkbench.claimLoadTxn') !== null; } catch (_e) { loadPending = false; }
     if (loadPending) {
-      (await import('./claim_codec.js')).settleOrStop(sessionStorage, document);
+      (await FrameGate.needCodec()).settleOrStop(sessionStorage, document);
     }
     const ready = Bridge.ready;
     const roofLayout = Bridge.roofLayout;
@@ -588,62 +781,41 @@
       projectId: null,             // created ONCE (first Continue), then carried — never regenerated on navigation
       predominant: '',             // system_id the user chose ('' = not chosen)
       extras: new Set(),           // other systems the user declared for this roof (structures / page-2 exceptions)
-      structures: {},              // {structure_id: system_id} — only where it differs from the predominant
+      structures: {},              // {structure_id: system_id} — every EXPLICIT choice, also one equal to the predominant; absent = inherits
       shakeProvenance: 'NONE',     // NONE | USER_SELECTED_PRESET | USER_MEASURED — set by WHAT THE USER DID
       shakePresetId: null,
       generic: {},                 // {system_id: {setting: value-as-chosen ('' = not chosen, '__null__' = null)}}
-      byFacet: {},                 // page-2 facet exceptions, carried back when page 1 is revisited (same roof)
+      byFacet: {},                 // {facet_id: system_id} page-2 facet exceptions, carried back when page 1 is revisited (same roof)
+      twoProfiles: '',             // the label of a system the saved claim gives two different profiles; this page can show only one
       fileName: null
     };
     const NULL_CHOICE = '__null__';
+    // FRAME ANDLOAD1 E: a saved building or slope whose roof system this version does not offer. It must be answered again; it never falls back.
+    const UNKNOWN_SYSTEM = '__unknown__';
 
     function catalogRow(systemId) { return project.catalog.find((r) => r.system_id === systemId) || null; }
-    function systemLabel(systemId) { const r = catalogRow(systemId); return (r && r.label) || String(systemId || ''); }
+    function systemLabel(systemId) { const r = catalogRow(systemId); return (r && r.label) || 'Roof system not available'; }
     function profileIdFor(systemId) { return 'profile_' + String(systemId); }
     function hasBespokeForm(systemId) { return !!document.querySelector('[data-profile-system="' + systemId + '"]'); }
 
     function declaredSystems() {
       const out = [];
-      const add = (sid) => { if (sid && !out.includes(sid)) out.push(sid); };
+      const add = (sid) => { if (sid && sid !== UNKNOWN_SYSTEM && !out.includes(sid)) out.push(sid); };
       add(project.predominant);
       Object.values(project.structures).forEach(add);
+      Object.values(project.byFacet).forEach(add);     // FRAME ANDLOAD1 E: a slope set on page 2 needs its system's profile too
       Array.from(project.extras).forEach(add);
       return out;
     }
 
-    const feedback = document.getElementById('loadFeedback');
-    const loadStage = document.getElementById('loadStage');
-    const loadTime = document.getElementById('loadTime');
-    let startMark = performance.now(), processingRoof = false, loadTimer;
-    function stage(message, restart=false) {
-      if (restart) startMark = performance.now();
-      feedback.hidden = false;
-      loadStage.textContent = message;
-      clearInterval(loadTimer);
-      const tick = () => {
-        const elapsed = Math.floor((performance.now()-startMark)/1000);
-        loadTime.textContent = ' · ' + elapsed + 's' + (elapsed >= 12 ? ' · Please keep this tab open.' : '');
-      };
-      tick(); loadTimer = setInterval(tick,1000);
-    }
-    function endStage() {clearInterval(loadTimer); feedback.hidden=true;}
-    stage('Loading roof systems. The first load may take a minute.');
+    // FRAME ANDLOAD1 D: throws when the list cannot be had. Whoever calls it decides what is shown; the saved answers are not touched here.
     async function loadCatalog() {
       const sel = document.getElementById('predominantSystem');
-      try {
-        if (typeof Bridge.materialProfileCatalog !== 'function') throw new Error('this engine build cannot list its roof systems');
-        const rows = await Bridge.materialProfileCatalog();
-        project.catalog = (Array.isArray(rows) ? rows : []).filter((r) => r && r.system_id)
-          .map((r) => ({ system_id: String(r.system_id), label: String(r.label || r.system_id), profile: r.profile || null }));
-        if (!project.catalog.length) throw new Error('no roof system is installed');
-      } catch (e) {
-        project.catalog = [];
-        project.catalogError = 'The installed roof systems could not be loaded (' + (e && e.message ? e.message : e)
-          + '). A project cannot be declared, so nothing can be scoped. Refresh the page.';
-      }
-      if (!processingRoof) endStage();
-      document.getElementById('runtime574').textContent = project.catalog.length
-        ? 'Preview 2.577 · Roof systems ready' : 'Preview 2.577 · Startup failed. Check the deployment before changing the XML.';
+      if (typeof Bridge.materialProfileCatalog !== 'function') throw new Error('this engine build cannot list its roof systems');
+      const rows = await Bridge.materialProfileCatalog();
+      project.catalog = (Array.isArray(rows) ? rows : []).filter((r) => r && r.system_id)
+        .map((r) => ({ system_id: String(r.system_id), label: String(r.label || r.system_id), profile: r.profile || null }));
+      if (!project.catalog.length) throw new Error('no roof system is installed');
       sel.innerHTML = '';
       const blank = document.createElement('option');
       blank.value = ''; blank.textContent = project.catalog.length ? '— choose the roof system —' : 'Roof systems unavailable';
@@ -724,6 +896,8 @@
       return (raw === '' || raw == null || !Number.isFinite(Number(raw))) ? null : Number(raw);
     }
 
+    function inWords(name) { const w = String(name).replace(/_/g, ' ').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); }
+
     // A generic form for a system whose page has no bespoke one: one control per setting the PACKAGE declares.
     function renderGenericForms() {
       const host = document.getElementById('genericProfileForms');
@@ -746,7 +920,7 @@
         for (const [name, spec] of Object.entries(decl.settings || {})) {
           const f = document.createElement('div'); f.className = 'field';
           const id = 'gp_' + sid + '_' + name;
-          const lab = document.createElement('label'); lab.setAttribute('for', id); lab.textContent = name.replace(/_/g, ' ');
+          const lab = document.createElement('label'); lab.setAttribute('for', id); lab.textContent = inWords(name);
           f.appendChild(lab);
           let ctl;
           if (Array.isArray(spec.choices)) {
@@ -756,7 +930,7 @@
               const n = document.createElement('option'); n.value = NULL_CHOICE; n.textContent = 'Not stated / unknown'; ctl.appendChild(n);
             }
             for (const c of spec.choices) {
-              const o = document.createElement('option'); o.value = String(c); o.textContent = String(c).replace(/_/g, ' ').toLowerCase(); ctl.appendChild(o);
+              const o = document.createElement('option'); o.value = String(c); o.textContent = inWords(c); ctl.appendChild(o);
             }
           } else {
             ctl = document.createElement('input'); ctl.type = 'text';
@@ -778,18 +952,21 @@
     function renderExtraSystems() {
       const host = document.getElementById('extraSystems');
       host.innerHTML = '';
-      const others = project.catalog.filter((r) => r.profile && r.system_id !== project.predominant);
+      // FRAME ANDLOAD1 E: only a system no building has yet. Buildings are answered above without ticking anything here first.
+      const onBuildings = Object.values(project.structures), onSlopes = Object.values(project.byFacet);
+      const others = project.catalog.filter((r) => r.profile && r.system_id !== project.predominant && !onBuildings.includes(r.system_id));
       if (!project.predominant || !others.length) return;
       const t = document.createElement('div'); t.className = 'help';
-      t.textContent = 'Other roof systems on this roof (declare them here to assign structures or facets to them):';
+      t.textContent = 'Is another roof system on only some slopes? Tick it here, then choose those slopes on page 2:';
       host.appendChild(t);
       for (const r of others) {
+        const used = onSlopes.filter((sid) => sid === r.system_id).length;
         const lab = document.createElement('label');
         const cb = document.createElement('input'); cb.type = 'checkbox'; cb.setAttribute('data-extra-system', r.system_id);
-        cb.checked = project.extras.has(r.system_id) || Object.values(project.structures).includes(r.system_id);
-        cb.disabled = Object.values(project.structures).includes(r.system_id);
+        cb.checked = used > 0 || project.extras.has(r.system_id);
+        cb.disabled = used > 0;
         cb.addEventListener('change', () => { if (cb.checked) project.extras.add(r.system_id); else project.extras.delete(r.system_id); renderProjectUi(); });
-        lab.appendChild(cb); lab.appendChild(document.createTextNode(r.label));
+        lab.appendChild(cb); lab.appendChild(document.createTextNode(r.label + (used ? ' (on ' + used + ' slope' + (used === 1 ? '' : 's') + ' set on page 2; change it there)' : '')));
         host.appendChild(lab);
       }
     }
@@ -804,32 +981,45 @@
       return out;
     }
 
-    // Per-structure assignment — shown once the XML has identified two or more <ROOF> structures.
+    // Per-structure assignment — shown once the XML has identified two or more <ROOF> structures (or one already has its own choice).
+    // FRAME ANDLOAD1 E: inheriting and choosing are different answers. "(predominant)" follows the predominant system; a chosen system stays
+    // chosen when the predominant changes, even to the same system. Nothing is removed while the roof is still being laid out.
     function renderStructureAssign() {
       const host = document.getElementById('structureAssign');
       host.innerHTML = '';
+      if (!state.roofData) return;
       const structures = roofStructures();
       for (const k of Object.keys(project.structures)) if (!structures.has(k)) delete project.structures[k];
-      if (structures.size < 2 || !project.predominant) return;
+      if (!project.predominant || (structures.size < 2 && !Object.keys(project.structures).length)) return;
       const t = document.createElement('div'); t.className = 'help';
-      t.textContent = 'Roof system by structure (from the EagleView <ROOF> structures). Facet-level exceptions are set on page 2.';
+      t.textContent = 'Which roof system is on each building? “(predominant)” follows the choice above. Single slopes that differ are set on page 2.';
       host.appendChild(t);
       const table = document.createElement('table');
       for (const [sid, n] of Array.from(structures.entries()).sort()) {
+        const names = state.roofData.facets.filter((f) => String(f.structure_id || '') === sid).map((f) => String(f.designator || '')).filter(Boolean);
+        // FRAME ANDINT1 (P1-UI-01): its measured area helps to tell the buildings apart; shown only when every facet of it has one
+        const areas = state.roofData.facets.filter((f) => String(f.structure_id || '') === sid)
+          .map((f) => (f.unrounded_area_SF != null ? f.unrounded_area_SF : f.area_SF)).map((v) => (v == null || v === '' ? NaN : Number(v)));
+        const area = areas.reduce((a, b) => a + b, 0);
+        const words = sid + ' · ' + n + ' facet' + (n === 1 ? '' : 's') + (names.length === n && n <= 12 ? ' (' + names.join(', ') + ')' : '')
+          + (Number.isFinite(area) && area > 0 ? ' · ' + Math.round(area).toLocaleString('en-US') + ' SF measured' : '');
         const tr = document.createElement('tr');
-        const td1 = document.createElement('td'); td1.textContent = sid + ' · ' + n + ' facet' + (n === 1 ? '' : 's');
+        const td1 = document.createElement('td'); td1.textContent = words;
         const td2 = document.createElement('td');
-        const sel = document.createElement('select'); sel.setAttribute('data-structure-id', sid);
-        const d = document.createElement('option'); d.value = ''; d.textContent = 'Project default — ' + systemLabel(project.predominant); sel.appendChild(d);
-        for (const r of project.catalog.filter((x) => x.profile && x.system_id !== project.predominant)) {
-          const o = document.createElement('option'); o.value = r.system_id; o.textContent = r.label; sel.appendChild(o);
-        }
+        const sel = document.createElement('select'); sel.setAttribute('data-structure-id', sid); sel.setAttribute('aria-label', 'Roof system on ' + words);
+        const option = (value, label) => { const o = document.createElement('option'); o.value = value; o.textContent = label; sel.appendChild(o); };
+        if (project.structures[sid] === UNKNOWN_SYSTEM) option(UNKNOWN_SYSTEM, '— choose again —');
+        option('', systemLabel(project.predominant) + ' (predominant)');
+        for (const r of project.catalog.filter((x) => x.profile)) option(r.system_id, r.label);
         sel.value = project.structures[sid] || '';
         sel.addEventListener('change', () => {
           if (sel.value) project.structures[sid] = sel.value; else delete project.structures[sid];
           renderProjectUi();
         });
-        td2.appendChild(sel); tr.appendChild(td1); tr.appendChild(td2); table.appendChild(tr);
+        const how = document.createElement('p'); how.className = 'help'; how.setAttribute('data-structure-choice', project.structures[sid] ? 'explicit' : 'inherited');
+        how.textContent = project.structures[sid] === UNKNOWN_SYSTEM ? 'The saved roof system is not in this version. Choose again.'
+          : project.structures[sid] ? 'Chosen for this building. It stays when the predominant system changes.' : 'Follows the predominant system.';
+        td2.appendChild(sel); td2.appendChild(how); tr.appendChild(td1); tr.appendChild(td2); table.appendChild(tr);
       }
       host.appendChild(table);
     }
@@ -837,6 +1027,9 @@
     function renderProjectUi() {
       const warn = document.getElementById('projectWarning');
       if (project.catalogError) { warn.textContent = project.catalogError; warn.classList.add('visible'); }
+      const asked = Boolean(state.roofData || project.predominant);      // FRAME ANDLOAD1 E: a fresh intake reads the roof first
+      document.getElementById('predominantField').classList.toggle('hidden', !asked);
+      document.getElementById('roofFirst').classList.toggle('hidden', asked);
       const systems = declaredSystems();
       document.querySelectorAll('[data-profile-system]').forEach((el) => {
         el.classList.toggle('hidden', !systems.includes(el.getAttribute('data-profile-system')));
@@ -872,6 +1065,10 @@
       const objective = document.getElementById('jobObjective').value;
       if (objective !== 'repair_analysis') throw new Error('Only repair analysis is available in this version.');
       if (!project.predominant) throw new Error('Choose the predominant roof system first. Nothing is assumed.');
+      // FRAME ANDLOAD1 E: nothing this page cannot carry whole is carried in part.
+      if (project.twoProfiles) throw new Error(twoProfilesWords());                                  // FRAME ANDINT2 (F3): only what can really be done
+      const again = Object.keys(project.structures).filter((k) => project.structures[k] === UNKNOWN_SYSTEM);
+      if (again.length) throw new Error('Choose the roof system again for ' + again.join(', ') + '. The saved one is not available in this version.');
       const profiles = {};
       for (const sid of declaredSystems()) {
         const row = catalogRow(sid);
@@ -898,12 +1095,14 @@
       const facetStructures = {};
       for (const f of facets) facetStructures[String(f.facet_id)] = String(f.structure_id || '');
       const byStructure = {};
-      for (const [k, v] of Object.entries(project.structures)) if (v && v !== project.predominant) byStructure[k] = profileIdFor(v);
+      for (const [k, v] of Object.entries(project.structures)) if (v) byStructure[k] = profileIdFor(v);
       const byFacet = {};
       const dropped = [];
-      for (const [fid, pid] of Object.entries(project.byFacet || {})) {
-        if (profiles[pid] && fid in facetStructures) byFacet[fid] = pid; else dropped.push(fid);
+      for (const [fid, sid] of Object.entries(project.byFacet || {})) {
+        if (profiles[profileIdFor(sid)] && fid in facetStructures) byFacet[fid] = profileIdFor(sid); else dropped.push(fid);
       }
+      if (dropped.length) throw new Error(dropped.length + ' slope' + (dropped.length === 1 ? '' : 's') + ' set to another roof system on page 2 cannot be carried '
+        + '(' + dropped.join(', ') + '). Nothing was changed. Review them on page 2, or start a new claim here.');
       if (!project.projectId) project.projectId = newProjectId();
       const header = {
         schema_version: 1,
@@ -917,19 +1116,124 @@
       return { header, dropped };
     }
 
+    // ===================== FRAME ANDINT2 (F3) — TWO DIFFERENT PROFILES OF ONE ROOF SYSTEM =====================
+    // This page can show one profile a system, so it cannot check such a claim: it never picks, joins or drops one. Checked last by this version,
+    // the claim goes on from page 2. Checked last by another, pages 2 to 4 stay closed for it, and the true way on is to save the answers and
+    // enter the claim again. Nothing is cleared until Start new claim is confirmed.
+    const stuck = () => Boolean(project.twoProfiles && FrameGate.sessionFromElsewhere());
+    function profilesOf(cfg, systemIds) {     // [{ name, answers, where }] in the user's words
+      const m = cfg.materials || {}, all = m.profiles || {};
+      return Object.keys(all).filter((id) => systemIds.includes(all[id].system_id)).map((id) => {
+        const p = all[id], at = (o) => Object.keys(o || {}).filter((k) => o[k] === id);
+        const where = (m.default === id ? ['the predominant system'] : []).concat(at(m.by_structure).map((k) => 'building ' + k), at(m.by_facet).map((k) => 'slope ' + facetName(k)));
+        return { name: systemLabel(p.system_id) + (p.label && p.label !== systemLabel(p.system_id) ? ' "' + p.label + '"' : ''), where: where.join(', ') || 'nothing on this roof',
+          answers: Object.entries(p.settings || {}).map(([k, v]) => k.replace(/_in$/, ' (inches)').replace(/_/g, ' ') + ' ' + (v === null ? 'not stated' : v)).join(', ') };
+      });
+    }
+    function facetName(id) {
+      const f = ((state.roofData && state.roofData.facets) || []).find((x) => String(x.facet_id) === String(id));
+      return f && f.designator ? f.designator + ' (' + id + ')' : id;
+    }
+    function twoProfilesWords() {
+      const cfg = pendingProjectRestore || readStoredProjectConfig() || {}, list = profilesOf(cfg, project.twoProfilesOf);
+      const what = 'This claim holds ' + list.length + ' profiles with different answers for ' + project.twoProfiles + ': '
+        + list.map((p, i) => (i + 1) + ') ' + p.name + ': ' + p.answers + ', used for ' + p.where).join('; ') + '. This page can show only one, so none was chosen and nothing was changed. ';
+      return what + (stuck()
+        ? 'The app was updated after this claim was last checked, and this version cannot check it as it is. Pages 2, 3 and 4 stay closed for it. '
+          + 'Save a copy of the answers first. Then start a new claim and enter them again.'
+        : 'This version has checked the claim, so you can go on from page 2.');
+    }
+    function showTwoProfiles() {
+      const no = stuck();
+      continueButton.classList.remove('visible');
+      setStatus('error', no ? 'This version cannot go on with this claim' : 'Two profiles for one roof system', twoProfilesWords());
+      const add = (label, id, act) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'secondary visible'; b.textContent = label; b.id = id; b.style.margin = '10px 10px 0 0';
+        b.addEventListener('click', act); statusPanel.appendChild(b);
+      };
+      if (!no) add('Go on to page 2', 'twoProfilesGoOn', () => { window.location.href = './page2.html'; });
+      const holds = document.createElement('p');                                         // FRAME ANDINT3 (N5): what the copy holds, said before it is made
+      holds.id = 'saveAnswersHolds'; holds.style.margin = '10px 0 0'; holds.textContent = COPY_HOLDS; statusPanel.appendChild(holds);
+      add('Save a copy of the answers', 'saveAnswersButton', saveAnswers);
+      add('Start new claim', 'twoProfilesNewClaim', () => document.getElementById('newClaimButton').click());
+      const said = document.createElement('p');
+      said.id = 'saveAnswersSaid'; said.setAttribute('role', 'status'); statusPanel.appendChild(said);
+      if (no) document.getElementById('draftNote').classList.remove('visible');          // "check, then press Continue" is not true here
+      statusPanel.scrollIntoView({ block: 'center' });                                    // the way on is here, below a form that cannot be used for this claim
+    }
+    // FRAME ANDINT3 (N5): on the page before the copy is made, and again at the top of the file.
+    const COPY_HOLDS = 'The copy of the answers is a readable text file. It can include names, addresses, claim and policy numbers, the full estimate and the '
+      + 'measurement XML. Keep it somewhere private. FRAME cannot reopen this copy.';
+    // Everything stored for this claim, as it is: first in words, then the stored text of every entry, byte for byte. Reads only.
+    function answersText() {
+      const raw = {};
+      for (let i = 0; i < sessionStorage.length; i += 1) { const k = sessionStorage.key(i); if (k.startsWith(SESSION)) raw[k] = sessionStorage.getItem(k); }
+      const get = (k) => { try { return JSON.parse(raw[SESSION + k]); } catch (_e) { return null; } };
+      const long = { xmlText: 1, xml_text: 1, estimateText: 1, roofData: 1, project_config: 1, dataUri: 1 }, out = [];
+      const say = (v, pad) => {
+        for (const [k, x] of Object.entries(v || {})) {
+          if (x === null || x === '' || x === undefined || (typeof x === 'object' && !Object.keys(x).length)) continue;
+          if (long[k] || (typeof x === 'string' && x.length > 400)) out.push(pad + k + ': (in the stored data below)');
+          else if (typeof x === 'object') { out.push(pad + k + ':'); say(x, pad + '  '); }
+          else out.push(pad + k + ': ' + x);
+        }
+      };
+      const part = (title, v) => { if (v) { out.push('', '== ' + title + ' =='); say(v, ''); } };
+      const cfg = get('projectConfig') || {}, claim = get('claimState') || {}, sent = get('carrierConfirmation') || {}, load = get('page2Payload') || {};
+      out.push('FRAME: COPY OF A CLAIM\'S ANSWERS', COPY_HOLDS, 'Made ' + new Date().toISOString() + ' on page 1. For reading and for entering the claim again.',
+        'FRAME cannot open this file. Nothing in it was checked, changed or calculated again.');
+      part('Claim details', sent.claim);
+      part('Roof systems and profiles', cfg.materials); part('Measurement file and buildings', cfg.source);
+      part('Page 1, not confirmed yet', (get('page1Draft') || {}).answers);
+      part('Roof measurement answers', load.soffitDepthIn != null ? { 'soffit depth (inches)': load.soffitDepthIn } : null);
+      part('Repair choices confirmed on page 2', claim.uiSelection || get('page2Selection'));
+      if (!claim.uiSelection) part('Page 2, not confirmed yet', get('page2Draft') || get('page2Restore'));
+      part('Carrier lines and choices', sent.displayRows); part('Page 3, not confirmed yet', get('carrierDraft')); part('Report evidence', get('reportEvidence'));
+      out.push('', '== STORED DATA, EXACTLY AS THE BROWSER HOLDS IT (one JSON object) ==', JSON.stringify(raw));
+      return out.join('\n');
+    }
+    function saveAnswers() {
+      const said = document.getElementById('saveAnswersSaid');
+      if (!sessionIsCurrent()) { showSuperseded(); return; }
+      try {
+        const name = ((readSession('carrierConfirmation') || {}).claim || {}).claim_number || 'claim';
+        const file = 'frame_answers_' + (String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'claim') + '_' + new Date().toISOString().slice(0, 10) + '.txt';
+        const url = URL.createObjectURL(new Blob([answersText()], { type: 'text/plain;charset=utf-8' }));
+        const a = document.createElement('a');
+        a.href = url; a.download = file; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        said.textContent = 'The copy was handed to the browser as ' + file + '. Open it from your downloads and check it before you start a new claim. The claim here is unchanged.';
+      } catch (e) { said.textContent = 'The copy could not be made (' + ((e && e.message) || e) + '). Nothing was changed.'; }
+    }
+    const howToKeep = () => (stuck() ? 'To keep its answers, press Cancel and use "Save a copy of the answers" on this page. This claim cannot be saved on the report page, because this '
+      + 'version cannot open it there.' : null);
+
     function restoreProjectFromConfig(cfg) {
       if (!cfg || cfg.schema_version !== 1 || !cfg.materials) return;
       project.projectId = cfg.project_id || null;
       project.fileName = (cfg.source && cfg.source.file_name) || null;
       const profiles = cfg.materials.profiles || {};
-      const sysOf = (pid) => (profiles[pid] && profiles[pid].system_id) || '';
-      project.predominant = sysOf(cfg.materials.default);
+      const sysOf = (pid) => { const r = profiles[pid] && catalogRow(profiles[pid].system_id); return r && r.profile ? r.system_id : UNKNOWN_SYSTEM; };
+      const first = cfg.materials.default ? sysOf(cfg.materials.default) : '';
+      project.predominant = first === UNKNOWN_SYSTEM ? '' : first;
       project.structures = {};
       for (const [k, pid] of Object.entries(cfg.materials.by_structure || {})) project.structures[k] = sysOf(pid);
-      project.byFacet = Object.assign({}, cfg.materials.by_facet || {});
-      project.extras = new Set(Object.values(profiles).map((p) => p.system_id)
-        .filter((sid) => sid !== project.predominant && !Object.values(project.structures).includes(sid)));
+      project.byFacet = {};
+      for (const [k, pid] of Object.entries(cfg.materials.by_facet || {})) project.byFacet[k] = sysOf(pid);
+      const placed = [project.predominant].concat(Object.values(project.structures), Object.values(project.byFacet));
+      project.extras = new Set(Object.values(profiles).map((p) => p.system_id).filter((sid) => catalogRow(sid) && !placed.includes(sid)));
+      const seen = {};
+      const doubled = new Set();
       for (const p of Object.values(profiles)) {
+        const whole = JSON.stringify([Object.entries(p.settings || {}).sort(), p.measurement_source, p.preset_id || null]);
+        if (p.system_id in seen && seen[p.system_id] !== whole) doubled.add(p.system_id);
+        seen[p.system_id] = whole;
+      }
+      project.twoProfilesOf = [...doubled];
+      project.twoProfiles = project.twoProfilesOf.map(systemLabel).join(' and ');
+      for (const p of Object.values(profiles)) {
+        if (doubled.has(p.system_id)) { project.generic[p.system_id] = {}; continue; }      // FRAME ANDINT2 (F3): left blank; showing one of the two would read as the claim's answer
         if (p.system_id === 'wood_shake') {
           document.getElementById('shakeWidth').value = p.settings.width_in;
           document.getElementById('shakeExposure').value = p.settings.exposure_in;
@@ -938,8 +1242,12 @@
           project.shakePresetId = p.preset_id || null;
           setShakeProvenance(p.measurement_source);
         } else {
+          const row = catalogRow(p.system_id), asks = (row && row.profile && row.profile.settings) || {};
           project.generic[p.system_id] = {};
-          for (const [k, v] of Object.entries(p.settings || {})) project.generic[p.system_id][k] = v === null ? NULL_CHOICE : String(v);
+          for (const [k, v] of Object.entries(p.settings || {})) {        // FRAME ANDLOAD1 E: an answer no longer offered is asked again, not kept unseen
+            const offered = k in asks && (v === null ? asks[k].nullable : !Array.isArray(asks[k].choices) || asks[k].choices.includes(v));
+            if (offered) project.generic[p.system_id][k] = v === null ? NULL_CHOICE : String(v);
+          }
         }
       }
       document.getElementById('predominantSystem').value = project.predominant;
@@ -1063,6 +1371,7 @@
         state.estimateText = '';                       // a new estimate invalidates the old text (the stored claim is unchanged)
         state.restoredEstimate = null;
       }
+      if (file) wantEngine();                          // FRAME ANDINT1: the first file is what starts the engine
       clearStatus();
       showFile(kind, file);
       updateNextState();
@@ -1197,8 +1506,83 @@
     }
 
     async function checkHealth() {
+      wantEngine();
       await ready();
     }
+    // FRAME ANDINT1 (N3): waits through a Try again. A load that was replaced by a newer one is not a failure; the newer one decides.
+    async function engineSettled() {
+      wantEngine();
+      while (engine.state === 'loading') await new Promise((resolve) => setTimeout(resolve, 60));
+      if (engine.state !== 'ready') throw engine.error || new Error('The roof tools could not be loaded.');
+    }
+
+    // ===================== FRAME ANDLOAD1 D — GETTING READY, AND TRYING AGAIN =====================
+    // The page is 'loading', 'ready' or 'failed' as a whole. Roof-system choices and profile questions exist on screen only when ready, so a failed
+    // load can never show part of a declaration. Trying again keeps the page: the chosen file, the saved claim and the saved answers stay.
+    // FRAME ANDINT1 (N3): counted from the start of the load, whatever has moved since. One that never settles can be tried again well inside a minute.
+    const OFFER_RETRY_S = FrameGate.RETRY_AFTER_MS / 1000;
+    // 'idle' = nothing has asked for the engine yet: an empty page downloads none
+    const engine = { state: 'idle', run: 0, startedAt: Date.now(), progress: null, error: null, tookMs: 0 };
+    const KEPT = ' Your chosen file, saved answers and stored claim are kept.';
+
+    function showEngine() {
+      const panel = document.getElementById('enginePanel'), text = document.getElementById('engineText'), time = document.getElementById('engineTime');
+      const p = engine.progress, since = Math.floor((Date.now() - engine.startedAt) / 1000);
+      const stuck = engine.state === 'loading' && Date.now() - engine.startedAt >= OFFER_RETRY_S * 1000;
+      document.body.setAttribute('data-engine', engine.state);
+      panel.setAttribute('data-state', engine.state);
+      let words = '', clock = '';
+      if (engine.state === 'idle') {
+        words = 'The roof tools load when you choose the EagleView file.';
+      } else if (engine.state === 'loading') {
+        words = 'Getting the roof tools ready' + (p && p.step ? ' · step ' + p.step + ' of ' + p.steps + ': ' + p.label : '…');
+        clock = since + ' s' + (p && p.total ? ' · ' + p.done + ' of ' + p.total + ' files' : '');
+        if (stuck) words += '. This is taking longer than usual. A slow connection can cause this. You can keep waiting, or try again.' + KEPT;
+      } else if (engine.state === 'ready') {
+        words = 'Roof tools ready.';
+        clock = 'Took ' + Math.max(1, Math.round(engine.tookMs / 1000)) + ' s.';
+      } else {
+        const e = engine.error || {};
+        words = 'The roof tools could not be loaded' + (e.step ? ' (step ' + e.step + ', ' + e.stepLabel + ')' : '') + '. '
+          + String(e.message || 'Unknown error').replace(/[.\s]*$/, '.') + KEPT + ' Check the connection, then try again.';
+      }
+      if (text.textContent !== words) text.textContent = words;           // announced only when it changes; the clock is not announced
+      time.textContent = clock;
+      document.getElementById('engineRetry').classList.toggle('visible', engine.state === 'failed' || stuck);
+      if (waitingFor) setStatus('loading', 'Getting the roof tools ready', words.replace(/[.\s]*$/, '. ') + clock + '. ' + waitingFor);      // FRAME ANDINT1 (N7)
+    }
+    // FRAME ANDINT1 (N7): Next or Continue pressed before the engine is ready. The same progress is then shown right above the button, with the time.
+    let waitingFor = '';
+    if (typeof Bridge.onEngineProgress === 'function') {
+      Bridge.onEngineProgress(function (p) { engine.progress = p; if (engine.state === 'loading') showEngine(); });
+    }
+    setInterval(function () { if (engine.state === 'loading') showEngine(); }, 1000);
+
+    async function startEngine(again) {
+      if (again && typeof Bridge.retryEngine !== 'function') { window.location.reload(); return; }       // an older bridge can only start over with the page
+      const run = ++engine.run;
+      Object.assign(engine, { state: 'loading', startedAt: Date.now(), progress: null, error: null });
+      const loading = again ? Bridge.retryEngine() : ready();
+      showEngine();
+      try {
+        await loading;
+        await loadCatalog();
+        if (run !== engine.run) return;
+        applyStoredAnswers();
+        engine.state = 'ready';
+        engine.tookMs = Date.now() - engine.startedAt;
+      } catch (error) {
+        if (run !== engine.run) return;
+        engine.state = 'failed';
+        engine.error = error;
+        waitingFor = '';
+      }
+      showEngine();
+      if (engine.state === 'ready' && again && state.xmlText && !state.roofData) layOutRestoredRoof();
+      else if (state.xmlText && state.roofData && !state.xmlFile && !state.estimateFile && !waitingFor) showRestoredIntake();      // FRAME ANDINT1: says what is true now
+    }
+    function wantEngine() { if (engine.state === 'idle') startEngine(false); }
+    document.getElementById('engineRetry').addEventListener('click', function () { startEngine(true); });
 
     async function loadRoof(xmlText) {
       return await roofLayout(xmlText);
@@ -1212,25 +1596,28 @@
 
       nextButton.disabled = true;
       continueButton.classList.remove('visible');
-      processingRoof = true;
-      stage('Reading your files…',true);
-      setStatus('loading','Loading roof…','The first load may take a minute. Please keep this tab open.');
+      wantEngine();
+      if (engine.state === 'failed') startEngine(true);                  // FRAME ANDLOAD1 D: Next after a failed load is also a try again
+      if (engine.state === 'ready') setStatus('loading', 'Reading the roof…', 'Reading the roof measurement…');
+      else { waitingFor = 'The file is read as soon as they are ready.'; showEngine(); }
 
       let title = 'Could not load roof';
+      let engineFailed = false;
       try {
         // Everything below is read into local values first; the page takes them only at the end.
         const xmlText = file ? await readFileAsText(file) : state.xmlText;
         if (!xmlText.trim()) throw new Error('The selected file is empty.');
 
         try {
-          stage('Preparing the roof engine…');
-          await checkHealth();
+          await engineSettled();
         } catch (healthError) {
-          throw new Error('The engine failed to load in the browser. Refresh and try again.');
+          engineFailed = true;
+          throw healthError;
         }
+        waitingFor = '';
+        setStatus('loading', 'Reading the roof…', 'Reading the roof measurement…');
+        await new Promise((resolve) => setTimeout(resolve, 30));          // the message is on screen before the reading holds the page
 
-        stage('Calculating roof geometry…');
-        await new Promise(resolve => setTimeout(resolve,40));
         const roofData = file ? await loadRoof(xmlText) : state.roofData;
         if (!roofData || !Array.isArray(roofData.facets) || !roofData.facets.length) {
           throw new Error('No roof was found in that file.');
@@ -1249,7 +1636,6 @@
           : 'No estimate — carrier reconciliation will be skipped.';
         if (estimateFile) {
           title = 'Could not read the carrier estimate';
-          stage('Reading the carrier estimate…');
           estimateText = await extractEstimateText(estimateFile);
           title = 'Could not load roof';
           // v73 DEFECT 3: a scan / "Microsoft: Print To PDF" has NO text layer — the reader returns
@@ -1298,6 +1684,7 @@
         state.roofData = roofData;
         state.estimateText = estimateText;
         renderProjectUi();   // ARC-03a: the XML now identifies its structures
+        if (!project.predominant) document.getElementById('projectSetup').scrollIntoView({ block: 'start' });      // FRAME ANDLOAD1 E: the next question
 
         setStatus(
           'success',
@@ -1307,13 +1694,27 @@
         );
         continueButton.classList.add('visible');
       } catch (error) {
+        waitingFor = '';
+        if (engineFailed) {          // FRAME ANDLOAD1 D: nothing is wrong with the file, so it stays chosen
+          if (state.xmlFile === file && state.estimateFile === estimateFile) {
+            setStatus('error', 'The file has not been read yet', 'The roof tools could not be loaded. Your file is still chosen. Press Next to try again.' + unchanged);
+            offerRetryHere();
+          }
+          return;
+        }
         if (file) keepCurrentRoof();
         else continueButton.classList.remove('visible');
         setStatus('error', title, (error && error.message ? error.message : 'An unknown error occurred.') + unchanged);
       } finally {
-        processingRoof = false; endStage();
         updateNextState();
       }
+    }
+
+    function offerRetryHere() {             // FRAME ANDINT1: the same Try again, where the person is looking
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'secondary visible'; b.textContent = 'Try again'; b.setAttribute('data-retry-here', '');
+      b.addEventListener('click', () => { if (state.xmlFile) handleNext(); else startEngine(true); });
+      statusPanel.appendChild(b);
     }
 
     function forgetRoofAssignments() {
@@ -1329,11 +1730,21 @@
       if (!storageReadable()) { showStorageProblem(); return; }          // FRAME IMPFIX5
       button.disabled = true;
       let result = '';
+      const waited = document.getElementById('claimError');
+      if (!document.getElementById('claimRetry').hidden || /^(Checking the claim file|The claim file is checked)/.test(waited.textContent)) {
+        waited.textContent = 'The claim file was not opened, because Start new claim was pressed. Your current claim is unchanged. Choose the file again to open it.';
+      }
+      document.getElementById('claimRetry').hidden = true;
+      const mine = ++claimAsk;   // FRAME ANDINT6 (A6-4): a claim file still waiting is dropped, and this wait has an end too
+      let late = null;
       try {
-        const codec = await import('./claim_codec.js');
+        const codec = await Promise.race([askClaimReader(),
+          new Promise((_resolve, reject) => { late = setTimeout(() => reject(new Error('no answer')), CLAIM_READER_WAIT_MS); })]);
+        if (mine !== claimAsk) return;                                     // a claim file was chosen since
         if (pageMark !== null && !sessionIsCurrent()) { showSuperseded(); return; }
         result = codec.startNewClaim(window, {
           inUse: workAtRisk(),
+          ...(howToKeep() ? { toKeep: howToKeep() } : {}),                 // FRAME ANDINT2 (F3)
           close: function () {     // a Continue, file check or claim load still waiting can no longer write
             draftOff = true;       // FRAME IMPLAYER1: nor can this page's own draft
             intakeOp += 1;
@@ -1341,8 +1752,8 @@
           }
         });
       } catch (_e) {
-        window.alert('Start new claim could not be loaded. Nothing was cleared. Check the connection and try again.');
-      } finally { if (result !== 'started') button.disabled = false; }
+        if (mine === claimAsk) window.alert('Start new claim could not be loaded. Nothing was cleared. Check the connection and try again.');
+      } finally { clearTimeout(late); if (result !== 'started') button.disabled = false; }
     });
 
     setupDropZone('xmlDrop', xmlInput, 'xml');
@@ -1372,11 +1783,10 @@
     document.getElementById('shakePresetButton').addEventListener('click', applyShakePreset);
     document.getElementById('predominantSystem').addEventListener('change', function (e) {
       project.predominant = e.target.value || '';
-      project.extras.delete(project.predominant);
-      for (const k of Object.keys(project.structures)) if (project.structures[k] === project.predominant) delete project.structures[k];
       renderProjectUi();
     });
     refreshProfileWarning();
+    renderProjectUi();
 
     nextButton.addEventListener('click', handleNext);
 
@@ -1385,13 +1795,31 @@
         alert('Load the roof first.');
         return;
       }
+      if (engine.state !== 'ready') {                                   // FRAME ANDLOAD1 D / ANDINT1 (N7)
+        if (waitingFor) return;
+        const plain = !page1Draft && !FrameGate.sessionFromElsewhere() && !state.replaced;      // a claim this version has checked, with nothing new in it
+        waitingFor = plain ? 'The claim is checked and page 2 opens as soon as they are ready.' : 'Your answers come back then, for you to check.';
+        continueButton.setAttribute('aria-busy', 'true'); continueButton.disabled = true;
+        if (engine.state === 'failed') startEngine(true); else wantEngine();
+        showEngine();
+        const asked = intakeOp;
+        try { await engineSettled(); } catch (_e) { return; }                                   // showRestoredIntake has said so, beside Try again
+        finally { waitingFor = ''; continueButton.removeAttribute('aria-busy'); continueButton.disabled = false; }
+        if (asked !== intakeOp || !state.roofData) return;
+        if (!plain || project.twoProfiles) { showRestoredIntake(); return; }
+      }
       if (!sessionIsCurrent()) { showSuperseded(); return; }             // FRAME IMPFIX3 (checked again before anything is stored)
       const op = ++intakeOp;
       const soffit = soffitDepthIn();
+      const onScreen = () => JSON.stringify([page1Answers(), project.byFacet]);       // FRAME ANDLOAD1 E
+      const asAsked = onScreen();
       // FRAME ARC-03a: the project must be DECLARED and must pass THE Python validator before anything is carried.
       let built;
       try { built = await buildProjectConfig(); }
-      catch (e) { setStatus('error', 'Declare the project first', e.message); return; }
+      catch (e) {
+        if (project.twoProfiles) showTwoProfiles(); else setStatus('error', 'Declare the project first', e.message);
+        return;
+      }
       try {
         if (typeof Bridge.validateProjectConfig !== 'function') throw new Error('this engine build cannot validate a project');
         const verdict = await Bridge.validateProjectConfig(state.xmlText, built.header, null);
@@ -1406,6 +1834,10 @@
       // FRAME IMPFIX3: from here to the last write nothing waits, so the session checked here is the session written.
       if (op !== intakeOp) {
         setStatus('loading', 'Not continued', 'Something else was started on this page while the project was checked. Nothing was stored.');
+        return;
+      }
+      if (onScreen() !== asAsked) {
+        setStatus('error', 'Not continued', 'An answer was changed while the project was checked. Nothing was stored. Press Continue again.');
         return;
       }
       if (!sessionIsCurrent()) { showSuperseded(); return; }
@@ -1441,6 +1873,7 @@
       if (!sameEstimate || (sessionStorage.getItem(SESSION + 'carrierConfirmation') !== null && !confirmation)) removes.push('carrierConfirmation');
       else if (confirmation && otherRoof) writes.carrierConfirmation = JSON.stringify(Object.assign({}, confirmation, { roofReview: true }));
 
+      writes[FrameGate.RELEASE_KEY.slice(SESSION.length)] = FRAME_RELEASE.id;      // FRAME ANDINT1 (N1): which release checked this claim; pages 2 to 4 ask
       writes.sessionStamp = newStamp;                                    // FRAME IMPFIX3: every page kept from before this is now out of date
       writes.projectConfig = JSON.stringify(built.header);
       writes.page2Payload = JSON.stringify({
@@ -1508,25 +1941,36 @@
         // FRAME ARC-03a r2 — THE ROOF LAYOUT IS DERIVED, NEVER IMPORTED. A session without one (a claim loaded by the
         // codec alone writes none) rebuilds it from the restored XML through the same bridge call that built it the
         // first time, before anything is shown; nothing is displayed from a layout the bridge did not build.
-        setStatus('loading', 'Restoring the roof…', 'Laying out the restored roof measurement…');
-        (async function () {
-          const xml = state.xmlText;             // FRAME IMPFIX3: a layout that arrives late is never put on another roof
-          let layout = null;
-          try { await checkHealth(); layout = await loadRoof(xml); }
-          catch (_e) { layout = null; }
-          if (state.xmlText !== xml || state.roofData) return;
-          state.roofData = layout && Array.isArray(layout.facets) ? layout : null;
-          if (state.xmlFile || state.estimateFile) { renderProjectUi(); updateNextState(); return; }      // a file chosen meanwhile keeps its message
-          if (!state.roofData || !Array.isArray(state.roofData.facets)) {
-            state.roofData = null;
-            setStatus('error', 'Roof could not be restored', 'The restored roof measurement could not be laid out. Choose the XML file again.');
-            return;
-          }
-          renderProjectUi();
-          showRestoredIntake();
-        })();
+        layOutRestoredRoof();
         return;
       }
+      showRestoredIntake();
+    }
+
+    // FRAME ANDLOAD1 D: its own function, so it can run again after a failed load. A load that failed says nothing about the measurement.
+    async function layOutRestoredRoof() {
+      const xml = state.xmlText;             // FRAME IMPFIX3: a layout that arrives late is never put on another roof
+      const chosen = () => Boolean(state.xmlFile || state.estimateFile);
+      if (!chosen()) setStatus('loading', 'Restoring the roof…', 'Laying out the restored roof measurement…');
+      try { await checkHealth(); }
+      catch (_e) {
+        if (state.xmlText === xml && !state.roofData && !chosen() && engine.state === 'failed') {
+          setStatus('error', 'Roof not restored yet', 'The roof tools have not loaded. The saved roof is kept and comes back after Try again.');
+          offerRetryHere();
+        }
+        return;
+      }
+      let layout = null;
+      try { layout = await loadRoof(xml); }
+      catch (_e) { layout = null; }
+      if (state.xmlText !== xml || state.roofData) return;
+      state.roofData = layout && Array.isArray(layout.facets) ? layout : null;
+      if (chosen()) { renderProjectUi(); updateNextState(); return; }      // a file chosen meanwhile keeps its message
+      if (!state.roofData) {
+        setStatus('error', 'Roof could not be restored', 'The restored roof measurement could not be laid out. Choose the XML file again.');
+        return;
+      }
+      renderProjectUi();
       showRestoredIntake();
     }
 
@@ -1538,6 +1982,21 @@
         ? 'Carrier estimate still attached: ' + (state.restoredEstimate.name || 'attached') + '.'
         : 'No estimate — carrier reconciliation will be skipped.';
 
+      // FRAME ANDINT1 (P1-STATE-01 / N7): what is true at this moment. Nothing invites anyone to go on while the claim cannot be checked.
+      if (engine.state === 'failed') {
+        continueButton.classList.remove('visible');
+        setStatus('error', 'Your saved claim is kept, but it cannot be opened yet', 'The roof tools could not be loaded, so its roof systems and answers are not shown. '
+          + 'Nothing was calculated or changed.');
+        offerRetryHere();
+        return;
+      }
+      if (engine.state !== 'ready') {
+        setStatus('loading', 'Restoring your claim', 'The saved roof is here (' + facetCount + ' facets). Its roof systems and answers come back when the roof tools are ready.');
+        continueButton.classList.add('visible');
+        updateNextState();
+        return;
+      }
+      if (project.twoProfiles) { showTwoProfiles(); updateNextState(); return; }          // FRAME ANDINT2 (F3): said at once, not after a Continue that cannot work
       setStatus('success', 'Roof loaded (restored)',
         'Restored in-progress claim: ' + facetCount + ' facets · ' + valleyCount + ' valleys · '
         + penetrationCount + ' penetrations. ' + estimateNote
@@ -1584,7 +2043,7 @@
       const known = (sid) => Boolean(catalogRow(sid));
       const plain = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
       project.predominant = known(a.predominant) ? a.predominant : '';
-      project.structures = Object.fromEntries(Object.entries(plain(a.structures)).filter(([, sid]) => known(sid)));
+      project.structures = Object.fromEntries(Object.entries(plain(a.structures)).map(([k, sid]) => [k, known(sid) ? sid : UNKNOWN_SYSTEM]));
       project.extras = new Set((Array.isArray(a.extras) ? a.extras : []).filter(known));
       project.generic = Object.fromEntries(Object.entries(plain(a.generic)).filter(([sid]) => known(sid)).map(([sid, g]) => [sid, Object.assign({}, plain(g))]));
       for (const id of DRAFT_FIELDS) if (typeof plain(a.fields)[id] === 'string') document.getElementById(id).value = a.fields[id];
@@ -1608,12 +2067,31 @@
     page1Draft = pageMark === null ? null : readPage1Draft();
     restoreIntakeOnLoad();
     // ARC-03a: the installed systems come from the engine; a stored declaration is re-applied once they are known.
-    loadCatalog().then(function () {
+    // FRAME ANDLOAD1 D: only then, and only once. After a failed load it is still in the browser, untouched, for Try again. With no roof stored
+    // this is a fresh intake: a declaration left behind by itself, or one of another project, preselects nothing.
+    const soffitAtOpen = document.getElementById('soffitDepth').value;
+    let answersApplied = false;
+    function applyStoredAnswers() {
+      if (answersApplied) return;
+      answersApplied = true;
+      const soffit = document.getElementById('soffitDepth');
+      const typed = soffit.value;                                              // typed while the engine was loading
       if (pendingProjectRestore) restoreProjectFromConfig(pendingProjectRestore);
-      else { const cfg = readStoredProjectConfig(); if (cfg && !state.roofData) restoreProjectFromConfig(cfg); }
       if (state.replaced) { forgetRoofAssignments(); renderProjectUi(); }      // FRAME IMPFIX2: the declaration came back after a replacement
-      if (project.catalog.length) applyPage1Draft();                           // FRAME IMPLAYER1
-    });
+      soffit.value = soffitAtOpen;                                             // the draft baseline is what the page opened with
+      applyPage1Draft();                                                       // FRAME IMPLAYER1
+      if (typed !== soffitAtOpen) soffit.value = typed;
+    }
+    // FRAME ANDINT1 (P1-LOAD-01/02): a fresh, empty page waits for a file. A claim that comes back needs the engine to show its answers.
+    if (state.xmlText || pendingProjectRestore) startEngine(false); else showEngine();
+    if (state.xmlText && FrameGate.sessionFromElsewhere()) {
+      const note = document.getElementById('draftNote');
+      note.textContent = 'The app was updated after this claim was last checked. Check the roof systems and answers, then press Continue to Scope. The scope is calculated again.';
+      note.classList.add('visible');
+    }
+    // A file chosen while the page was still starting is in the picker already; nobody has to choose it twice.
+    if (xmlInput.files && xmlInput.files[0]) assignFile('xml', xmlInput.files[0]);
+    if (estimateInput.files && estimateInput.files[0]) assignFile('estimate', estimateInput.files[0]);
 
     // ===================== Report branding (per-device, NOT per-claim) =====================
     // The logo + "Prepared by" text live in localStorage under keys deliberately SEPARATE from the
@@ -1736,6 +2214,7 @@
     logoInput.addEventListener('change', function () {
       handleLogoFile(logoInput.files && logoInput.files[0] ? logoInput.files[0] : null);
     });
+    if (logoInput.files && logoInput.files[0]) logoInput.dispatchEvent(new Event('change'));      // FRAME ANDINT1: chosen while the page was still starting
 
     (function setupLogoDrop() {
       const drop = document.getElementById('logoDrop');
@@ -1787,21 +2266,67 @@
     // is refused here, by name); (2) THE Python validator checks the project and selection against the file's own XML;
     // (3) the bridge lays out that XML and the codec checks the derived copies against it (ARC-03a r2); (4) only then
     // is the session replaced, atomically. Any refusal leaves the current claim byte-identical.
+    // FRAME ANDINT6 (A6-4): the claim reader is asked for here with an end to the wait. A request that never answers used to hold this page until a
+    // reload. Each choice of a file makes its own request; the next choice, Try again or Start new claim drops the one before, and nothing
+    // that still arrives for a dropped request is used. The bytes are checked against this release exactly as the entry gate checks them.
+    const CLAIM_READER_WAIT_MS = 20000;
+    let claimAsk = 0;            // the latest claim file, Try again or Start new claim
+    let claimReader = null;      // once loaded and checked, kept for the life of the page
+    let dropReader = null;
+    function askClaimReader() {
+      if (dropReader) dropReader();
+      const control = new AbortController();
+      dropReader = () => control.abort();
+      const load = async () => {
+        if (claimReader) return claimReader;
+        const response = await fetch(new URL('claim_codec.js', document.baseURI).href, { cache: 'no-store', signal: control.signal });
+        if (!response.ok) throw new Error('claim_codec.js did not arrive');
+        const bytes = await response.arrayBuffer();
+        const got = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+        if (got !== FRAME_RELEASE.codec) { const error = new Error('claim_codec.js is from another version of the app than this page'); error.mismatch = true; throw error; }
+        claimReader = await import(URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' })));
+        return claimReader;
+      };
+      const answer = load();
+      answer.catch(() => {});
+      return answer;
+    }
     async function handleClaimFile(file) {
+      const mine = ++claimAsk;
       const err = document.getElementById('claimError');
+      const retry = document.getElementById('claimRetry');
       err.classList.remove('visible'); err.textContent = '';
-      const refuse = (msg) => { err.textContent = msg; err.classList.add('visible'); };
+      retry.hidden = true; retry.onclick = null;
+      const refuse = (msg, again) => {                                   // an older choice says nothing over a newer one
+        if (mine !== claimAsk) return;
+        err.textContent = msg; err.classList.add('visible');
+        retry.hidden = !again; retry.onclick = again ? () => handleClaimFile(file) : null;
+      };
       if (!storageReadable()) { refuse(STORAGE_PROBLEM); return; }        // FRAME IMPFIX5 (M-02)
       const op = ++intakeOp;     // FRAME IMPFIX3
+      refuse(engine.state === 'ready' ? 'Checking the claim file…' : 'The claim file is checked as soon as the roof tools are ready.');    // FRAME ANDLOAD1 D
       let text;
       try { text = await file.text(); }
       catch (_e) { refuse('That file could not be read. Your current claim is unchanged.'); return; }
+      if (mine !== claimAsk) return;
       let codec;
-      try { codec = await import('./claim_codec.js'); }
-      catch (_e) { refuse('The claim reader could not be loaded. Your current claim is unchanged.'); return; }
+      const slow = setTimeout(() => refuse('The claim reader (claim_codec.js) has not loaded yet, so this claim file is not open. Your current claim is '
+        + 'unchanged. You can keep waiting, press Try again, or choose a file again.', true), CLAIM_READER_WAIT_MS);
+      try { codec = await askClaimReader(); }
+      catch (e) {
+        refuse(e && e.mismatch ? 'The claim reader could not be used: ' + e.message + '. Your current claim is unchanged. Reload this page, then choose the file again.'
+          : 'The claim reader could not be loaded. Your current claim is unchanged. Check the connection, then press Try again.', true);
+        return;
+      } finally { clearTimeout(slow); }
+      if (mine !== claimAsk) return;
+      refuse(engine.state === 'ready' ? 'Checking the claim file…' : 'The claim file is checked as soon as the roof tools are ready.');
       let obj;
       try { obj = codec.decodeClaimText(text); }                       // (1) the envelope
       catch (e) { refuse(e.message); return; }
+      try { await engineSettled(); }                                   // FRAME ANDLOAD1 D: a failed load is not a bad file
+      catch (_e) { refuse('The roof tools could not be loaded, so this claim file was not checked. Your current claim is unchanged. Press Try again '
+        + 'under “Project and roof system”, then choose the file again.'); return; }
+      if (mine !== claimAsk) return;
       try {                                                            // (2) THE validator, on the file's own XML
         if (typeof Bridge.validateProjectConfig !== 'function') throw new Error('this engine build cannot validate a claim');
         const st = obj.state;
@@ -1828,6 +2353,7 @@
         refuse('This claim file could not be checked against its roof (' + (e && e.message ? e.message : e) + '). Your current claim is unchanged.');
         return;
       }
+      if (mine !== claimAsk) return;
       if (op !== intakeOp) { refuse('The claim file was not opened, because something else was started on this page. Choose it again.'); return; }
       if (!storageReadable()) { refuse(STORAGE_PROBLEM); return; }
       if (!sessionIsCurrent()) { showSuperseded(); refuse('The claim file was not opened, because the claim in this browser changed after '
@@ -1837,13 +2363,23 @@
       if (workAtRisk() && !window.confirm('Open this saved claim?\n\n'
           + 'It replaces the claim open in this browser tab, with its scope, carrier lines, photos and report, and anything entered on '
           + 'this page. The tool cannot tell whether you have saved that claim.\n\n'
-          + 'To keep it, press Cancel and use Save claim on the report page first. A claim can be saved there once its scope is '
-          + 'confirmed. A claim file keeps photo names and captions, not the images.')) {
+          + (howToKeep() || 'To keep it, press Cancel and use Save claim on the report page first. A claim can be saved there once its scope is '
+          + 'confirmed. A claim file keeps photo names and captions, not the images.'))) {
         refuse('The claim file was not opened. Your current claim is unchanged.');
         return;
       }
-      try { codec.applyClaimToSession(sessionStorage, obj); }          // (4) atomic replace
-      catch (e) { refuse(e.message); return; }
+      // FRAME ANDINT1 (N1): the file was checked just above by this release's own validator, so the claim is marked with it. The mark is off while the
+      // claim is replaced, and goes back with the old claim if the write is refused.
+      const mark = sessionStorage.getItem(FrameGate.RELEASE_KEY);
+      try {
+        sessionStorage.removeItem(FrameGate.RELEASE_KEY);
+        codec.applyClaimToSession(sessionStorage, obj);                // (4) atomic replace
+      } catch (e) {
+        if (mark !== null && !(e instanceof codec.ClaimSettlePending)) { try { sessionStorage.setItem(FrameGate.RELEASE_KEY, mark); } catch (_e) { /* page 1 marks it on Continue */ } }
+        refuse(e.message);
+        return;
+      }
+      try { sessionStorage.setItem(FrameGate.RELEASE_KEY, FRAME_RELEASE.id); } catch (_e) { /* unmarked: the next page sends the user back to page 1 */ }
       window.location.href = './page4.html';            // resume at the report; Back reaches pages 3 & 2
     }
 
@@ -1869,6 +2405,7 @@
         const fl = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
         if (fl) handleClaimFile(fl);
       });
+      if (input.files && input.files[0]) input.dispatchEvent(new Event('change'));      // FRAME ANDINT1: chosen while the page was still starting
     })();
   </script>
 </body>

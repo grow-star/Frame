@@ -26,7 +26,7 @@
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45;
       font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-    .wrap { max-width: 900px; margin: 0 auto; padding: 16px 14px 88px; }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 16px 14px var(--bar-room, 88px); }
     header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
     h1 { font-size: 19px; margin: 0; }
     .step { font-size: 12px; color: var(--muted); }
@@ -77,13 +77,16 @@
     .addbtn { display: inline-block; padding: 9px 14px; border: 1px dashed #b6c2d2; border-radius: 10px;
       background: #f6f9fc; color: var(--accent); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
     .authoring-actions { display: flex; gap: 10px; align-items: center; margin-top: 14px;
-      border-top: 1px dashed var(--line); padding-top: 12px; }
+      border-top: 1px dashed var(--line); padding-top: 12px; flex-wrap: wrap; }
+    .authoring-actions .mode-head { flex: 1 1 8em; max-width: max-content; }      /* A6-8: Update now goes below only when the text is large */
     .warn { font-size: 12.5px; color: var(--warn); margin-top: 8px; display: none; }
     .warn.show { display: block; }
     .bar { position: fixed; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.96);
       border-top: 1px solid var(--line); padding: 10px 14px; display: flex; gap: 10px;
-      align-items: center; justify-content: space-between; }
-    .bar .grp { display: flex; gap: 8px; }
+      align-items: center; justify-content: space-between;
+      flex-wrap: wrap; box-sizing: border-box; max-height: 60vh; overflow-y: auto; }   /* FRAME ANDINT6 (A6-8): large text takes more rows, never more width */
+    .bar .grp { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+    .bar .btn { box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere; }
     .btn { font: inherit; font-size: 14px; font-weight: 600; padding: 11px 16px; border-radius: 10px;
       border: 1px solid var(--line); background: #eef2f8; color: var(--ink); text-decoration: none;
       cursor: pointer; display: inline-flex; align-items: center; }
@@ -184,20 +187,210 @@
     </div>
   </div>
 
+  <script>
+    // FRAME ANDINT6 (A6-8): the end of the page, and a control reached by keyboard, always scroll clear of the bar, however many rows it takes.
+    if (window.ResizeObserver) new ResizeObserver(() => {
+      const room = Math.max(88, Math.ceil(document.querySelector('.bar').getBoundingClientRect().height) + 24) + 'px';
+      document.documentElement.style.setProperty('--bar-room', room);
+      document.documentElement.style.scrollPaddingBottom = room;
+    }).observe(document.querySelector('.bar'));
+  </script>
   <script type="module">
     // PAGE 4 = THE REPORT. It CALLS the proven Module 3 engine through the bridge and DISPLAYS what
     // comes back. Nothing here re-authors the comparison, the divergences, the operation analysis,
     // or the repair-logic explanations — that is all engine output. The §10.5 language guard runs
     // inside the engine's safe_export; this page never bypasses or duplicates it.
 
-    import { ready, buildModule3Report, roofLayout } from './pyodide_bridge.js?v=577';
+// BEGIN GENERATED FRAME_RELEASE (tools/engine_identity.py --write; never edit by hand)
+const FRAME_RELEASE = { id: "109657303195cab8ad602b77d84fde6bbce01bc3462b275b4a8d167843e9c35c",
+  bridge: "bdab8d8280f6452c9e432cf3a181c291bd781e3ac029a232f3f6698f5a40987d",
+  codec: "c83871a945a7e555ddc16c407f284d4963e0d1de791c5af379f6ab4f7ee22b3e" };
+// FRAME ANDINT1 (N1/N6) — ONE RELEASE, OR NOTHING RUNS. This block is the same on all four pages; its one source is tools/entry_gate.js, and
+// tools/engine_identity.py writes it here. FRAME_RELEASE above it names the release this page was built in and the hash of the two script files the
+// page uses. The page fetches each, checks it, and runs the very bytes it checked, so an old page with a new engine, a new page with an old engine
+// or a half-finished update stops here, on screen, before anything is calculated, reopened or reported. What was typed, chosen or stored stays.
+const FrameGate = (() => {
+  const RELEASE_KEY = 'woodShakeWorkbench.release';
+  const CLAIM_KEYS = ['page2Payload', 'claimState', 'projectConfig', 'carrierConfirmation', 'claimLoadTxn'];
+  const SCRIPT_WAIT_MS = 20000;                 // a script that has not come by then: offer to ask again
+  const RETRY_AFTER_MS = 45000;                 // an engine load still running then: offer Try again (counted from its start, not its last sign of life)
+  const never = () => new Promise(() => {});
+  const seconds = (from) => Math.floor((Date.now() - from) / 1000);
+  let bridgeAddress = '', codecModule = null, coverBox = null;
+
+  function uncover() { if (coverBox) coverBox.remove(); coverBox = null; }
+  // A full-screen notice over the page. The page under it is left exactly as it is.
+  function cover(kind, text, actions) {
+    uncover();
+    coverBox = document.createElement('div');
+    coverBox.setAttribute('role', 'alert');
+    coverBox.setAttribute('data-frame-refused', kind);
+    coverBox.style.cssText = 'position:fixed;inset:0;z-index:99998;overflow:auto;background:#fff;color:#7a1b1b;padding:28px 20px;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;';
+    const p = document.createElement('p'); p.textContent = text; coverBox.appendChild(p);
+    for (const [label, act] of actions) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label;
+      b.style.cssText = 'font:inherit;min-height:48px;padding:10px 18px;margin:0 12px 12px 0;';
+      b.addEventListener('click', act); coverBox.appendChild(b);
+    }
+    document.body.appendChild(coverBox);
+  }
+
+  async function scriptAddress(name, want, signal) {
+    const response = await fetch(new URL(name, document.baseURI).href, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error(name + ' did not arrive (HTTP ' + response.status + ')');
+    const bytes = await response.arrayBuffer();
+    if (!(globalThis.crypto && crypto.subtle)) throw new Error('This address is not a secure (https) address, so the app files cannot be checked');
+    const got = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+    if (got !== want) {
+      const error = new Error(name + ' is from another version of the app than this page');
+      error.mismatch = true;
+      throw error;
+    }
+    return URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));      // kept for the life of the page: page 2's worker opens it too
+  }
+
+  // Asks until the script is here and is this release's. `use` runs it. Whatever goes wrong is said over the page, with Try again.
+  async function insist(name, want, use, say) {
+    for (;;) {
+      const control = new AbortController();
+      let timer = null;
+      const again = new Promise((resolve) => {
+        timer = setTimeout(() => cover('slow', say.slow, [['Try again', () => resolve('again')]]), SCRIPT_WAIT_MS);
+      });
+      try {
+        const load = scriptAddress(name, want, control.signal);
+        load.catch(() => {});
+        const got = await Promise.race([load, again]);
+        clearTimeout(timer);
+        if (got === 'again') { control.abort(); uncover(); continue; }
+        const made = await use(got);
+        uncover();
+        return made;
+      } catch (error) {
+        clearTimeout(timer);
+        const why = String((error && error.message) || error).replace(/[.\s]*$/, '');
+        await new Promise((resolve) => cover(error && error.mismatch ? 'mismatch' : 'missing', say.failed(why, Boolean(error && error.mismatch)),
+          error && error.mismatch ? [['Reload this page', () => window.location.reload()], ['Try again', resolve]] : [['Try again', resolve]]));
+        uncover();
+      }
+    }
+  }
+  function openBridge() {
+    return insist('pyodide_bridge.js', FRAME_RELEASE.bridge, async (got) => {
+      const bridge = await import(got);
+      bridge.openRelease({ release: FRAME_RELEASE.id, base: document.baseURI });
+      bridgeAddress = got;
+      return bridge;
+    }, {
+      slow: 'FRAME is still waiting for pyodide_bridge.js. You can keep waiting, or try again. What you chose or saved is kept.',
+      failed: (why, mismatch) => 'FRAME cannot start: ' + why + '. Nothing was calculated. Your saved claim is unchanged'
+        + (mismatch ? '. Reload to get one matching version; a file you have only just chosen has to be chosen again.' : ', and what you chose here is kept.')
+    });
+  }
+
+  // The claim codec, checked the same way. One copy a page; a failed request can be asked for again.
+  function codec() {
+    if (!codecModule) {
+      codecModule = scriptAddress('claim_codec.js', FRAME_RELEASE.codec).then((address) => import(address));
+      codecModule.catch(() => { codecModule = null; });
+    }
+    return codecModule;
+  }
+  // FRAME ANDINT2 (F5): for a page that cannot tell what is stored without the codec. It waits and says so, and never goes on to guess: a reader that
+  // did not load is not a replaced roof, an old confirmation or a cleared choice.
+  async function needCodec() {
+    if (codecModule) { try { return await codecModule; } catch (_e) { /* asked for again below, on screen */ } }
+    const made = await insist('claim_codec.js', FRAME_RELEASE.codec, (got) => import(got), {
+      slow: 'The claim reader (claim_codec.js) has not loaded yet, so your saved choices cannot be shown. You can keep waiting, or try again. Nothing was changed.',
+      failed: (why, mismatch) => 'The claim reader did not load: ' + why + '. Your saved choices cannot be shown until it does. The saved claim, its roof and every '
+        + 'saved choice are unchanged.' + (mismatch ? ' Reload to get one matching version.' : ' Check the connection, then try again.')
+    });
+    codecModule = Promise.resolve(made);
+    return made;
+  }
+
+  // Was the claim in this browser tab last checked by THIS release? Page 1 records it on Continue and when it opens a claim file.
+  function sessionFromElsewhere() {
+    try { return CLAIM_KEYS.some((k) => sessionStorage.getItem('woodShakeWorkbench.' + k) !== null) && sessionStorage.getItem(RELEASE_KEY) !== FRAME_RELEASE.id; }
+    catch (_e) { return false; }                // storage that cannot be read: each page has its own words for that
+  }
+  // continuing: pages 2 to 4, which go on from what another page stored
+  async function open({ continuing }) {
+    if (continuing) {
+      if (sessionFromElsewhere()) {
+        cover('session', 'The app was updated after this claim was last checked. Nothing was calculated, and no earlier result is shown. Your saved answers are kept. '
+          + 'Open page 1. It shows whether this version can check the claim, and what to do next.',
+          [['Open page 1', () => { window.location.href = './index.html'; }]]);
+        await never();
+      }
+      window.addEventListener('pageshow', (event) => { if (event.persisted && sessionFromElsewhere()) window.location.reload(); });
+    }
+    return openBridge();
+  }
+
+  // ---- pages 2 to 4: how the engine load is going, and starting it again without leaving the page
+  let box = null, tap = null;
+  const engine = { state: 'idle', startedAt: 0, progress: null };
+  function stepWords(p) { return p && p.step ? ' · step ' + p.step + ' of ' + p.steps + ': ' + p.label + (p.total ? ' (' + p.done + ' of ' + p.total + ')' : '') : ''; }
+  function draw(error) {
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'frameEngineBox';
+      box.style.cssText = 'position:sticky;top:0;z-index:9000;box-sizing:border-box;width:100%;padding:10px 14px;background:#fff8e6;border-bottom:1px solid #e6c98a;'
+        + 'color:#5b4300;font:14px/1.4 system-ui,sans-serif;overflow-wrap:anywhere;';
+      box.innerHTML = '<span role="status"></span> <span data-clock></span> <button type="button" style="font:inherit;min-height:44px;padding:8px 16px;margin-left:8px">Try again</button>';
+      box.querySelector('button').addEventListener('click', () => { if (tap) tap(); });
+      document.body.prepend(box);
+    }
+    box.hidden = engine.state === 'ready';
+    box.setAttribute('data-state', engine.state);
+    const late = engine.state === 'loading' && Date.now() - engine.startedAt >= RETRY_AFTER_MS;
+    const words = engine.state === 'failed'
+      ? 'The roof tools could not be loaded' + (error && error.step ? ' (step ' + error.step + ', ' + error.stepLabel + ')' : '') + '. '
+        + String((error && error.message) || error || 'Unknown error').replace(/[.\s]*$/, '.') + ' Your saved claim and what you entered are kept. Check the connection, then try again.'
+      : 'Getting the roof tools ready' + stepWords(engine.progress) + (late ? '. This is taking longer than usual. You can keep waiting, or try again. Your answers are kept.' : '');
+    const said = box.querySelector('[role=status]');
+    if (engine.state !== 'failed' || error) { if (said.textContent !== words) said.textContent = words; }
+    box.querySelector('[data-clock]').textContent = engine.state === 'loading' ? seconds(engine.startedAt) + ' s' : '';
+    box.querySelector('button').hidden = !(late || engine.state === 'failed');
+  }
+  setInterval(() => { if (engine.state === 'loading') draw(); }, 1000);
+  // start(again) -> a promise of a working engine. Resolves once, when an attempt has really succeeded; until then the page waits and can be retried.
+  async function untilReady(start) {
+    for (let again = false; ; again = true) {
+      Object.assign(engine, { state: 'loading', startedAt: Date.now(), progress: null });
+      const pressed = new Promise((resolve) => { tap = () => resolve('again'); });
+      draw();
+      const run = Promise.resolve(start(again)).then(() => 'ready', (error) => ({ error }));
+      const result = await Promise.race([run, pressed]);
+      if (result === 'ready') { engine.state = 'ready'; draw(); return true; }
+      if (result === 'again') continue;
+      engine.state = 'failed';
+      draw(result.error);
+      await pressed;
+    }
+  }
+  return {
+    open, codec, needCodec, untilReady, sessionFromElsewhere, RELEASE_KEY, RETRY_AFTER_MS,
+    bridgeAddress: () => bridgeAddress,
+    progress(p) { engine.progress = p; if (engine.state === 'loading') draw(); },
+    engineState: () => engine.state
+  };
+})();
+// END GENERATED FRAME_RELEASE
+    const bridge = await FrameGate.open({ continuing: true });             // FRAME ANDINT1 (N1): checked, and of this page's own release
+    const { buildModule3Report, roofLayout } = bridge;
+    bridge.onEngineProgress(FrameGate.progress);
+    let engineWait = null;                                                 // FRAME ANDINT1 (N3): ends when the engine really works; the notice at the top offers Try again
+    const ready = () => (engineWait = engineWait || FrameGate.untilReady((again) => (again ? bridge.retryEngine() : bridge.ready())));
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
     // showing why — so it never reads a half-written claim (claim_codec.js settleOrStop). The codec is imported only
     // while a load is pending, so an ordinary visit runs exactly as before.
     if (sessionStorage.getItem('woodShakeWorkbench.claimLoadTxn') !== null) {
-      (await import('./claim_codec.js')).settleOrStop(sessionStorage, document);
+      (await FrameGate.needCodec()).settleOrStop(sessionStorage, document);
     }
 
     // ===================== FRAME IMPFIX4 — THIS PAGE BELONGS TO ONE CLAIM SESSION =====================
@@ -659,7 +852,7 @@
         .filter((r) => r && typeof r === 'object');
       const awaiting = rainCapAwaitingAnswer(snap);                                      // FRAME AP-04b r2b
       let live = null;
-      try { live = (await import('./claim_codec.js')).workbenchRainCapRows(snap); } catch (_e) { live = null; }
+      try { live = (await FrameGate.codec()).workbenchRainCapRows(snap); } catch (_e) { live = null; }
       if (live === null) {
         const ids = Array.from(new Set(confirmed.map((r) => String(r.marker_id)).concat(awaiting))).sort();
         return ids.length ? [{ members: ids, how: 'could not be checked against page 2', rc: true }] : [];
@@ -720,7 +913,7 @@
         .filter((r) => r && typeof r === 'object');
       let live = null, awaiting = null;
       try {
-        const codec = await import('./claim_codec.js');
+        const codec = await FrameGate.codec();
         live = codec.workbenchChimneyTopRows(snap);
         awaiting = codec.workbenchChimneyTopAwaiting(snap);
       } catch (_e) { live = null; awaiting = null; }
@@ -752,7 +945,7 @@
     async function workbenchUncarried(claim, snap) {
       let res = null;
       try {
-        const codec = await import('./claim_codec.js');
+        const codec = await FrameGate.codec();
         res = (typeof codec.workbenchMatchesConfirmed === 'function')
           ? codec.workbenchMatchesConfirmed(snap, (claim && claim.uiSelection) || null, claim && claim.xmlText) : null;
       } catch (_e) { res = null; }
@@ -1251,7 +1444,7 @@
       if (!pageUsable()) return;                     // FRAME IMPFIX4: never another claim's file from this page
       let claimObj;
       try {
-        const codec = await import('./claim_codec.js');
+        const codec = await FrameGate.codec();
         if (!pageUsable()) return;
         claimObj = codec.encodeClaim(sessionStorage);
       } catch (e) {
@@ -1317,6 +1510,8 @@
       if (!pageUsable()) return;                   // FRAME IMPFIX4: checked again after every wait below (live)
       const gen = ++reportGen;                     // FRAME MB-01d K9 r1b: this build; any later build or invalidation retires it
       const live = () => gen === reportGen && pageUsable();
+      await FrameGate.needCodec();                 // FRAME ANDINT2 (F5): every check below reads the claim with it; a reader that did not load is said as that
+      if (!live()) return;
       const basis = reportBasis();                 // AP-01b r5: what this build is built from (see ensureFreshForEmit)
       const claim = readJson('woodShakeWorkbench.claimState');
       if (!claim || !claim.xmlText || !claim.uiSelection) {
@@ -1421,7 +1616,7 @@
         // FRAME IMPFIX6: and made on THIS measurement, by the project's own identity of it
         const record = ((claim.uiSelection.project_config || {}).source || {}).record_id;
         try {
-          const codec = await import('./claim_codec.js');
+          const codec = await FrameGate.codec();
           reviewedOutside = codec.estimateReviewStands(confirmation) === true                    // FRAME IMPFIX7 (Q-01): and on evidence
             && codec.estimateReviewBound(confirmation, record) === true;
         } catch (_e) { reviewedOutside = false; }
@@ -1437,7 +1632,7 @@
       // estimate again and matches them; nothing is compared until then.
       if (toCompare && !notCompared) {
         let current = false;
-        try { current = (await import('./claim_codec.js')).estimateRowsCurrent(confirmation) === true; } catch (_e) { current = false; }
+        try { current = (await FrameGate.codec()).estimateRowsCurrent(confirmation) === true; } catch (_e) { current = false; }
         if (!live()) return;
         if (!current) {
           showError('These carrier lines were confirmed before FRAME showed every line for a decision: some could be repeated, or set aside as '
@@ -1453,7 +1648,7 @@
       // never reported, even when the two roofs use the same building ids.
       {
         let current = null;
-        try { current = (await import('./claim_codec.js')).roofKeyOf(claim.xmlText); } catch (_e) { current = null; }
+        try { current = (await FrameGate.codec()).roofKeyOf(claim.xmlText); } catch (_e) { current = null; }
         if (!live()) return;
         const other = confirmation.roofReview === true || (typeof confirmation.roofKey === 'string' && confirmation.roofKey !== current);
         if (other) {
@@ -1470,7 +1665,7 @@
       // record beside the lines; the report states the limit and draws no conclusion from what is not listed.
       let readLimit = null;
       if (toCompare && comparisonIntended && !notCompared) {
-        try { readLimit = (await import('./claim_codec.js')).estimateReadLimit(confirmation); }
+        try { readLimit = (await FrameGate.codec()).estimateReadLimit(confirmation); }
         catch (_e) { readLimit = estimateAttached ? 'NOT_RECORDED' : null; }
         if (!live()) return;
       }
@@ -1784,7 +1979,7 @@
       button.disabled = true;
       let result = '';
       try {
-        const codec = await import('./claim_codec.js');
+        const codec = await FrameGate.codec();
         if (!pageUsable()) return;
         result = codec.startNewClaim(window, { close: () => closePage('Starting a new claim…') });
       } catch (_e) {

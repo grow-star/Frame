@@ -116,23 +116,21 @@
       border-radius: 8px; padding: 9px 11px; margin-bottom: 10px; display: none; }
     .blockmsg.show { display: block; }
     @media (max-width: 520px) { .fields, .editgrid { grid-template-columns: 1fr; } }
-    .line-head {flex-direction:column; align-items:stretch}
-    .line-main {flex:auto; overflow-wrap:anywhere}
-    .line-head .toggle {display:grid; grid-template-columns:repeat(4,minmax(0,1fr));border-radius:10px}
-    .line-head .toggle button {white-space:normal; overflow-wrap:anywhere; min-width:0; min-height:44px; padding:8px 5px}
-    .line-head .toggle button.on {box-shadow:inset 0 0 0 2px currentColor; border-radius:8px}
-    .line-main select,.line-main input,.line-main .cat {max-width:100%;min-width:0}
-    .rowacts {flex-wrap:wrap}
-    @media(max-width:640px){
-      .line-head .toggle {grid-template-columns:repeat(2,minmax(0,1fr))}
-      .bar {display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px;padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
-      .bar .count {grid-row:1;grid-column:1/-1;text-align:center;overflow-wrap:anywhere}
-      .bar .btn {font-size:14px;white-space:normal;min-width:0;min-height:44px;padding:9px;justify-content:center}
-      .wrap {padding-bottom:calc(145px + env(safe-area-inset-bottom))}
-      .panel,.fields>* {min-width:0}
-      .pjsize select {width:100%;min-height:42px;font-size:16px}
-      .rowacts button {min-height:40px;padding-inline:15px}
-      header.top {flex-wrap:wrap}
+    /* FRAME ANDUI1 (P3-MOBILE-01): on a phone the four disposition choices go under the line, two by two, so the line keeps the full
+       width and nothing leaves the screen. The footer takes its own height at the end of the page instead of covering it. */
+    @media (max-width: 700px) {
+      html { scroll-padding-bottom: 130px; }
+      .wrap { padding-bottom: 20px; overflow-wrap: anywhere; }
+      .fields, .editgrid { grid-template-columns: minmax(0, 1fr); }
+      .field input { width: 100%; }
+      .line-head { flex-direction: column; align-items: stretch; }
+      .toggle { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border-radius: 10px; }
+      .toggle button { min-height: 44px; padding: 7px 6px; background-color: #f2f4f7; }
+      .rowacts { flex-wrap: wrap; }
+      .rowacts button { min-height: 44px; min-width: 64px; }
+      .pjsize select { font: inherit; max-width: 100%; min-height: 40px; }
+      .pjsize label { padding: 6px 0; }
+      .bar { position: sticky; flex-wrap: wrap; gap: 6px 10px; }
     }
   </style>
 </head>
@@ -141,7 +139,7 @@
     <header class="top" style="flex-wrap:wrap">
       <h1>Confirm the carrier estimate</h1>
       <button class="btn small" id="newClaimButton" type="button">Start new claim</button>
-      <span class="step">Step 3 of 4 · v2.577</span>
+      <span class="step">Step 3 of 4</span>
     </header>
 
     <div class="banner" id="parseBanner"></div>
@@ -213,25 +211,206 @@
     // checkbox doing nothing — because none of the wiring below ever ran. Manual entry is pure JS and
     // must NEVER depend on the engine bridge's shape. Import the namespace (never throws on a missing
     // member) and fall back: op derivation -> null (uses R&R), unit list -> the built-in list.
-    import * as bridge from './pyodide_bridge.js?v=577';
+// BEGIN GENERATED FRAME_RELEASE (tools/engine_identity.py --write; never edit by hand)
+const FRAME_RELEASE = { id: "109657303195cab8ad602b77d84fde6bbce01bc3462b275b4a8d167843e9c35c",
+  bridge: "bdab8d8280f6452c9e432cf3a181c291bd781e3ac029a232f3f6698f5a40987d",
+  codec: "c83871a945a7e555ddc16c407f284d4963e0d1de791c5af379f6ab4f7ee22b3e" };
+// FRAME ANDINT1 (N1/N6) — ONE RELEASE, OR NOTHING RUNS. This block is the same on all four pages; its one source is tools/entry_gate.js, and
+// tools/engine_identity.py writes it here. FRAME_RELEASE above it names the release this page was built in and the hash of the two script files the
+// page uses. The page fetches each, checks it, and runs the very bytes it checked, so an old page with a new engine, a new page with an old engine
+// or a half-finished update stops here, on screen, before anything is calculated, reopened or reported. What was typed, chosen or stored stays.
+const FrameGate = (() => {
+  const RELEASE_KEY = 'woodShakeWorkbench.release';
+  const CLAIM_KEYS = ['page2Payload', 'claimState', 'projectConfig', 'carrierConfirmation', 'claimLoadTxn'];
+  const SCRIPT_WAIT_MS = 20000;                 // a script that has not come by then: offer to ask again
+  const RETRY_AFTER_MS = 45000;                 // an engine load still running then: offer Try again (counted from its start, not its last sign of life)
+  const never = () => new Promise(() => {});
+  const seconds = (from) => Math.floor((Date.now() - from) / 1000);
+  let bridgeAddress = '', codecModule = null, coverBox = null;
+
+  function uncover() { if (coverBox) coverBox.remove(); coverBox = null; }
+  // A full-screen notice over the page. The page under it is left exactly as it is.
+  function cover(kind, text, actions) {
+    uncover();
+    coverBox = document.createElement('div');
+    coverBox.setAttribute('role', 'alert');
+    coverBox.setAttribute('data-frame-refused', kind);
+    coverBox.style.cssText = 'position:fixed;inset:0;z-index:99998;overflow:auto;background:#fff;color:#7a1b1b;padding:28px 20px;font:16px/1.5 system-ui,sans-serif;overflow-wrap:anywhere;';
+    const p = document.createElement('p'); p.textContent = text; coverBox.appendChild(p);
+    for (const [label, act] of actions) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = label;
+      b.style.cssText = 'font:inherit;min-height:48px;padding:10px 18px;margin:0 12px 12px 0;';
+      b.addEventListener('click', act); coverBox.appendChild(b);
+    }
+    document.body.appendChild(coverBox);
+  }
+
+  async function scriptAddress(name, want, signal) {
+    const response = await fetch(new URL(name, document.baseURI).href, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error(name + ' did not arrive (HTTP ' + response.status + ')');
+    const bytes = await response.arrayBuffer();
+    if (!(globalThis.crypto && crypto.subtle)) throw new Error('This address is not a secure (https) address, so the app files cannot be checked');
+    const got = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
+    if (got !== want) {
+      const error = new Error(name + ' is from another version of the app than this page');
+      error.mismatch = true;
+      throw error;
+    }
+    return URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));      // kept for the life of the page: page 2's worker opens it too
+  }
+
+  // Asks until the script is here and is this release's. `use` runs it. Whatever goes wrong is said over the page, with Try again.
+  async function insist(name, want, use, say) {
+    for (;;) {
+      const control = new AbortController();
+      let timer = null;
+      const again = new Promise((resolve) => {
+        timer = setTimeout(() => cover('slow', say.slow, [['Try again', () => resolve('again')]]), SCRIPT_WAIT_MS);
+      });
+      try {
+        const load = scriptAddress(name, want, control.signal);
+        load.catch(() => {});
+        const got = await Promise.race([load, again]);
+        clearTimeout(timer);
+        if (got === 'again') { control.abort(); uncover(); continue; }
+        const made = await use(got);
+        uncover();
+        return made;
+      } catch (error) {
+        clearTimeout(timer);
+        const why = String((error && error.message) || error).replace(/[.\s]*$/, '');
+        await new Promise((resolve) => cover(error && error.mismatch ? 'mismatch' : 'missing', say.failed(why, Boolean(error && error.mismatch)),
+          error && error.mismatch ? [['Reload this page', () => window.location.reload()], ['Try again', resolve]] : [['Try again', resolve]]));
+        uncover();
+      }
+    }
+  }
+  function openBridge() {
+    return insist('pyodide_bridge.js', FRAME_RELEASE.bridge, async (got) => {
+      const bridge = await import(got);
+      bridge.openRelease({ release: FRAME_RELEASE.id, base: document.baseURI });
+      bridgeAddress = got;
+      return bridge;
+    }, {
+      slow: 'FRAME is still waiting for pyodide_bridge.js. You can keep waiting, or try again. What you chose or saved is kept.',
+      failed: (why, mismatch) => 'FRAME cannot start: ' + why + '. Nothing was calculated. Your saved claim is unchanged'
+        + (mismatch ? '. Reload to get one matching version; a file you have only just chosen has to be chosen again.' : ', and what you chose here is kept.')
+    });
+  }
+
+  // The claim codec, checked the same way. One copy a page; a failed request can be asked for again.
+  function codec() {
+    if (!codecModule) {
+      codecModule = scriptAddress('claim_codec.js', FRAME_RELEASE.codec).then((address) => import(address));
+      codecModule.catch(() => { codecModule = null; });
+    }
+    return codecModule;
+  }
+  // FRAME ANDINT2 (F5): for a page that cannot tell what is stored without the codec. It waits and says so, and never goes on to guess: a reader that
+  // did not load is not a replaced roof, an old confirmation or a cleared choice.
+  async function needCodec() {
+    if (codecModule) { try { return await codecModule; } catch (_e) { /* asked for again below, on screen */ } }
+    const made = await insist('claim_codec.js', FRAME_RELEASE.codec, (got) => import(got), {
+      slow: 'The claim reader (claim_codec.js) has not loaded yet, so your saved choices cannot be shown. You can keep waiting, or try again. Nothing was changed.',
+      failed: (why, mismatch) => 'The claim reader did not load: ' + why + '. Your saved choices cannot be shown until it does. The saved claim, its roof and every '
+        + 'saved choice are unchanged.' + (mismatch ? ' Reload to get one matching version.' : ' Check the connection, then try again.')
+    });
+    codecModule = Promise.resolve(made);
+    return made;
+  }
+
+  // Was the claim in this browser tab last checked by THIS release? Page 1 records it on Continue and when it opens a claim file.
+  function sessionFromElsewhere() {
+    try { return CLAIM_KEYS.some((k) => sessionStorage.getItem('woodShakeWorkbench.' + k) !== null) && sessionStorage.getItem(RELEASE_KEY) !== FRAME_RELEASE.id; }
+    catch (_e) { return false; }                // storage that cannot be read: each page has its own words for that
+  }
+  // continuing: pages 2 to 4, which go on from what another page stored
+  async function open({ continuing }) {
+    if (continuing) {
+      if (sessionFromElsewhere()) {
+        cover('session', 'The app was updated after this claim was last checked. Nothing was calculated, and no earlier result is shown. Your saved answers are kept. '
+          + 'Open page 1. It shows whether this version can check the claim, and what to do next.',
+          [['Open page 1', () => { window.location.href = './index.html'; }]]);
+        await never();
+      }
+      window.addEventListener('pageshow', (event) => { if (event.persisted && sessionFromElsewhere()) window.location.reload(); });
+    }
+    return openBridge();
+  }
+
+  // ---- pages 2 to 4: how the engine load is going, and starting it again without leaving the page
+  let box = null, tap = null;
+  const engine = { state: 'idle', startedAt: 0, progress: null };
+  function stepWords(p) { return p && p.step ? ' · step ' + p.step + ' of ' + p.steps + ': ' + p.label + (p.total ? ' (' + p.done + ' of ' + p.total + ')' : '') : ''; }
+  function draw(error) {
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'frameEngineBox';
+      box.style.cssText = 'position:sticky;top:0;z-index:9000;box-sizing:border-box;width:100%;padding:10px 14px;background:#fff8e6;border-bottom:1px solid #e6c98a;'
+        + 'color:#5b4300;font:14px/1.4 system-ui,sans-serif;overflow-wrap:anywhere;';
+      box.innerHTML = '<span role="status"></span> <span data-clock></span> <button type="button" style="font:inherit;min-height:44px;padding:8px 16px;margin-left:8px">Try again</button>';
+      box.querySelector('button').addEventListener('click', () => { if (tap) tap(); });
+      document.body.prepend(box);
+    }
+    box.hidden = engine.state === 'ready';
+    box.setAttribute('data-state', engine.state);
+    const late = engine.state === 'loading' && Date.now() - engine.startedAt >= RETRY_AFTER_MS;
+    const words = engine.state === 'failed'
+      ? 'The roof tools could not be loaded' + (error && error.step ? ' (step ' + error.step + ', ' + error.stepLabel + ')' : '') + '. '
+        + String((error && error.message) || error || 'Unknown error').replace(/[.\s]*$/, '.') + ' Your saved claim and what you entered are kept. Check the connection, then try again.'
+      : 'Getting the roof tools ready' + stepWords(engine.progress) + (late ? '. This is taking longer than usual. You can keep waiting, or try again. Your answers are kept.' : '');
+    const said = box.querySelector('[role=status]');
+    if (engine.state !== 'failed' || error) { if (said.textContent !== words) said.textContent = words; }
+    box.querySelector('[data-clock]').textContent = engine.state === 'loading' ? seconds(engine.startedAt) + ' s' : '';
+    box.querySelector('button').hidden = !(late || engine.state === 'failed');
+  }
+  setInterval(() => { if (engine.state === 'loading') draw(); }, 1000);
+  // start(again) -> a promise of a working engine. Resolves once, when an attempt has really succeeded; until then the page waits and can be retried.
+  async function untilReady(start) {
+    for (let again = false; ; again = true) {
+      Object.assign(engine, { state: 'loading', startedAt: Date.now(), progress: null });
+      const pressed = new Promise((resolve) => { tap = () => resolve('again'); });
+      draw();
+      const run = Promise.resolve(start(again)).then(() => 'ready', (error) => ({ error }));
+      const result = await Promise.race([run, pressed]);
+      if (result === 'ready') { engine.state = 'ready'; draw(); return true; }
+      if (result === 'again') continue;
+      engine.state = 'failed';
+      draw(result.error);
+      await pressed;
+    }
+  }
+  return {
+    open, codec, needCodec, untilReady, sessionFromElsewhere, RELEASE_KEY, RETRY_AFTER_MS,
+    bridgeAddress: () => bridgeAddress,
+    progress(p) { engine.progress = p; if (engine.state === 'loading') draw(); },
+    engineState: () => engine.state
+  };
+})();
+// END GENERATED FRAME_RELEASE
+    const bridge = await FrameGate.open({ continuing: true });             // FRAME ANDINT1 (N1): checked, and of this page's own release
 
     // FRAME ARC-03a r1 — FINISH A COMMITTED CLAIM LOAD BEFORE ANYTHING READS THE SESSION. A saved-claim load commits
     // with one marker key and then settles; if settling could not finish, this page finishes it now — or stops,
     // showing why — so it never reads a half-written claim (claim_codec.js settleOrStop). The codec is imported only
     // while a load is pending, so an ordinary visit runs exactly as before.
     if (sessionStorage.getItem('woodShakeWorkbench.claimLoadTxn') !== null) {
-      (await import('./claim_codec.js')).settleOrStop(sessionStorage, document);
+      (await FrameGate.needCodec()).settleOrStop(sessionStorage, document);
     }
-    const ready = bridge.ready || (async () => { throw new Error('engine unavailable'); });
+    // FRAME ANDINT1 (N3): one wait for the whole page. It ends when the engine really works; until then the notice at the top offers Try again.
+    bridge.onEngineProgress(FrameGate.progress);
+    let engineWait = null;
+    const ready = () => (engineWait = engineWait || FrameGate.untilReady((again) => (again ? bridge.retryEngine() : bridge.ready())));
     const parseCarrierEstimate = bridge.parseCarrierEstimate
       || (async () => ({ status: 'TEXT_LAYER_ABSENT', lines: [], notes: [], claim_header: {} }));
     const proposeOperation = bridge.proposeOperation || (async () => null);
     // FRAME OPFIX1 / OPFIX2: the operation with its basis. A stale bridge without it -> no basis: the line is asked for on review.
     const proposeActivity = bridge.proposeActivity || (async (d) => ({ op: await proposeOperation(d), basis: null }));
-    const carrierUnitList = bridge.carrierUnitList || (async () => null);
+    const carrierUnitList = async () => { await ready(); return bridge.carrierUnitList(); };          // FRAME ANDINT1: after a retry too
     // FRAME ARC-06a (B3): the category surfaces, from the engine. A stale bridge without it -> an EMPTY picker that says
     // so (data-category-surfaces="unavailable"), never a guessed list.
-    const categorySurfaces = bridge.categorySurfaces || (async () => { throw new Error('categorySurfaces unavailable'); });
+    const categorySurfaces = async () => { await ready(); return bridge.categorySurfaces(); };
     // v75: flag categories the engine will split into more than one operation (Detach & Reset + new
     // material). Resilient import: a stale bridge without it simply shows no notice, never breaks page 3.
     const mixedOperationCategories = bridge.mixedOperationCategories || (async () => []);
@@ -1228,23 +1407,6 @@
       });
     }
 
-    function estimateMessage(a) {
-      const lines = a.lines || [], n = lines.length, read = a.reading || {};
-      const issues = (a.notes || []).filter(note => !note.startsWith('Not found in the file (left blank for you to fill):'));
-      const hasGap = !!(read.unread_lines?.length || read.number_gaps?.length);
-      const review = !!(read.sections_uncertain || lines.some(l => l.hold || l.needs_mapping));
-      const count = n + (n === 1 ? ' line item' : ' line items') + ' found.';
-      const head = !n ? 'No line items found.' : count;
-      const detail = !n ? 'Check the estimate and enter any applicable items below.'
-        : hasGap ? 'Some lines may be missing. Check the estimate before continuing.'
-        : review ? 'Review the flagged items before continuing.'
-        : 'Check the quantities and building assignments below.';
-      const notes = issues.filter(x => n || !x.startsWith('No line items could be read'));
-      return {kind: !n || hasGap || review || notes.length ? 'warn' : 'info',
-        html:'<strong>' + head + '</strong> ' + detail +
-          (notes.length ? '<ul>' + notes.map(x => '<li>' + escapeHtml(x) + '</li>').join('') + '</ul>' : '')};
-    }
-
     function showBanner(kind, html) {
       const b = document.getElementById('parseBanner');
       b.className = 'banner show ' + kind;
@@ -1258,11 +1420,12 @@
       const text = (claim && claim.estimateText) || '';
       state.estimateAttached = Boolean(claim && claim.carrierEstimatePresent);
 
-      // FRAME IMPFIX1: which measurement is this? One implementation, in the claim codec. The page is drawn first; if the codec
-      // cannot be read, Continue stays off and says so (a confirmation that names no roof could be reused for another one).
+      // FRAME IMPFIX1: which measurement is this? One implementation, in the claim codec. The page is drawn first; until the codec is
+      // here, Continue stays off (a confirmation that names no roof could be reused for another one).
+      // FRAME ANDINT2 (F5): and nothing is restored without it. A key that is not known is not another roof, so the page waits, says that the
+      // reader did not load, and offers Try again. "The roof measurement was replaced" is kept for a roof that was.
       renderClaim(); renderRows(); updateSummary();
-      try { state.roofKey = (await import('./claim_codec.js')).roofKeyOf((claim && claim.xmlText) || ''); }
-      catch (_e) { state.roofKey = null; }
+      state.roofKey = (await FrameGate.needCodec()).roofKeyOf((claim && claim.xmlText) || '');
 
       // NO CARRIER ESTIMATE AT ALL — page 3 STILL RUNS. It is the only place claim information is ever
       // collected, and the report mode is a consequence of the DATA (are there in-scope lines?), never
@@ -1293,12 +1456,15 @@
       loadUnitList();
       loadCategorySurfaces();   // FRAME ARC-06a (B3)
 
+      let typed = null;                                    // FRAME ANDINT1 (N3): what was entered by hand while the engine was loading or being tried again
       try {
         await ready();
         const A = await parseCarrierEstimate(text);
+        if (touched) typed = { claim: { ...state.claim }, rows: state.rows.slice(), editing: state.editing, lines: typedLines(), noComparison: state.noComparison };
         state.status = A.status;
         state.notes = A.notes || [];
         const h = A.claim_header || {};
+        state.carrierNotRead = !String(h.carrier || '').trim();             // FRAME ANDINT3 (N1): the hint over the details must not say it was
         for (const k of Object.keys(state.claim)) {
           // Layer A calls it `insured`; the field is now "Job / insured name", because the same table
           // serves a claim AND a no-insurance repair job.
@@ -1309,6 +1475,20 @@
         state.rows = rowsFromLayerA(A.lines || []);
         noteReading(A);                                      // FRAME IMPFIX7 (Q-01): before any saved list replaces these rows
 
+        // FRAME ANDUI1 (P3-READ-01): what the file did not give is said by kind. A missing claim detail says nothing about the lines, so
+        // it has its own sentence, told apart as needed or optional; the parser's one combined note for it is not repeated. All of this
+        // is about the file as read, never about what is typed below.
+        const said = A.reading || {}, absent = Array.isArray(said.header_missing) ? said.header_missing.map(String) : [];
+        const headerNote = 'Not found in the file (left blank for you to fill): ' + absent.join(', ') + '.';
+        const lineNotes = state.notes.filter((n) => n !== headerNote);
+        const notesHtml = lineNotes.length
+          ? '<ul>' + lineNotes.map((n) => '<li>' + escapeHtml(n) + '</li>').join('') + '</ul>' : '';
+        const fieldKeys = absent.map((k) => (k === 'insured' ? 'job_name' : k));
+        const labels = (needed) => fieldKeys.filter((k) => REQUIRED_COMPARISON.includes(k) === needed).map((k) => escapeHtml(FIELD_LABEL[k] || k)).join(', ');
+        const detailsHtml = '<div id="headerReading"><strong>Claim details.</strong> '
+          + (labels(true) ? 'Not found in the file, needed for a carrier comparison: ' + labels(true) + '. ' : '')
+          + (labels(false) ? 'Not found in the file, optional: ' + labels(false) + '. ' : '') + 'Check the details below against the estimate.</div>';
+
         if (A.status === 'TEXT_LAYER_ABSENT') {
           // Say only what is TRUE. The user can upload any PDF; the tool does not know it was an
           // estimate. If nothing usable parsed, there is simply nothing to compare — do not assert
@@ -1317,8 +1497,22 @@
             + 'automatically.</strong> Add the lines below, or tick \u201cNo carrier comparison '
             + 'needed\u201d if there is nothing to compare. The claim fields are blank; fill in what you can.');
         } else {
-          const message = estimateMessage(A);
-          showBanner(message.kind, message.html);
+          const count = state.rows.length, flagged = state.rows.filter((r) => r.needs_mapping).length;
+          const found = count + ' line item' + (count === 1 ? '' : 's') + ' found';
+          // only the lines decide this; a reading that does not say how its lines went is taken as partial unless it was whole
+          const partial = Array.isArray(said.unread_lines) && Array.isArray(said.number_gaps)
+            ? said.unread_lines.length > 0 || said.number_gaps.length > 0 || Boolean(said.sections_uncertain) || state.rows.some((r) => r.hold)
+            : A.status !== 'PARSED';
+          if (!count) {
+            showBanner('warn', '<strong>The file has text, but no line items were found.</strong>' + notesHtml + detailsHtml);
+          } else if (partial) {
+            showBanner('warn', '<strong>Partially read \u2014 ' + found + '.</strong> Some of the estimate needs your check:' + notesHtml + detailsHtml);
+          } else if (flagged) {
+            showBanner('warn', '<strong>' + found + '. ' + flagged + (flagged === 1 ? ' was' : ' were') + ' not matched to a category.</strong>' + notesHtml + detailsHtml);
+          } else {
+            showBanner('info', '<strong>' + found + '.</strong> No unread numbered line and no gap in the line numbers was noticed. '
+              + 'That does not prove every line was read, so compare the list with the estimate.' + notesHtml + detailsHtml);
+          }
         }
       } catch (err) {
         showBanner('warn', '<strong>I couldn\u2019t read the estimate automatically.</strong> '
@@ -1327,6 +1521,13 @@
         state.status = 'TEXT_LAYER_ABSENT';
       }
       restorePriorConfirmation();
+      if (typed) {                                         // it stays, over what the file says; the file's lines come beside the ones added by hand
+        for (const [k, v] of Object.entries(typed.claim)) if (String(v || '').trim()) state.claim[k] = v;
+        const have = new Set(state.rows.map((r) => String(r.id)));
+        state.rows = state.rows.concat(typed.rows.map((r) => (have.has(String(r.id)) ? { ...r, id: 'r' + (state.nextId++) } : r)));
+        if (typed.editing === 'NEW') { state.editing = 'NEW'; typedBack = typed.lines; }
+        if (typed.noComparison && !state.rows.length) state.noComparison = true;
+      }
       renderClaim(); renderRows(); updateSummary();
       loadPipeJackScope();        // FRAME AP-04b r1b: after the rows are final (parsed, then any restored confirmation)
     }
@@ -1492,15 +1693,6 @@
       // The required SET changes with the mode, so the asterisks and the red highlights must follow it
       // live — the same table serves an adjuster argument and a no-insurance repair calculation.
       const need = requiredFields();
-      const blankField = k => !String(state.claim[k] ?? '').trim();
-      if (['PARSED','PARSED_PARTIAL'].includes(state.status)) {
-        const required = need.filter(blankField).map(k => FIELD_LABEL[k]);
-        const optional = CLAIM_FIELDS.filter(([k]) => !need.includes(k) && blankField(k)).map(([,l]) => l.toLowerCase());
-        document.getElementById('claimHint').textContent = [
-          required.length ? 'Required to continue: ' + required.join(', ') + '.' : 'Review your claim details.',
-          optional.length ? 'You can leave these optional fields blank: ' + optional.join(', ') + '.' : ''
-        ].join(' ').trim();
-      }
       for (const [k, label] of CLAIM_FIELDS) {
         const lab = document.getElementById(`l_${k}`);
         const inp = document.getElementById(`f_${k}`);
@@ -1524,11 +1716,16 @@
         el.addEventListener('input', () => {
           state.claim[el.dataset.k] = el.value;
           updateSummary();
+          sayWhereFrom();
         });
       });
+      sayWhereFrom();
+    }
+    function sayWhereFrom() {
       const hint = document.getElementById('claimHint');
       hint.textContent = (state.status === 'PARSED' || state.status === 'PARSED_PARTIAL')
-        ? 'Read from the estimate. Fix anything that\u2019s wrong.'
+        ? (state.carrierNotRead ? 'Read from the estimate, except the carrier: the file does not state one clearly. '
+          + (String(state.claim.carrier || '').trim() ? 'Check the carrier below against the estimate. ' : 'Enter it by hand. ') : 'Read from the estimate. ') + 'Fix anything that\u2019s wrong.'
         : 'Fill these in \u2014 they go on the report. Required fields depend on whether you are '
           + 'comparing against a carrier estimate.';
     }
@@ -2474,7 +2671,7 @@
       button.disabled = true;
       let result = '';
       try {
-        const codec = await import('./claim_codec.js');
+        const codec = await FrameGate.codec();
         if (pageIsStale()) { showStale(); return; }
         result = codec.startNewClaim(window, { close: () => { pageClosed = true; } });
       } catch (_e) {
@@ -2488,6 +2685,7 @@
       // reasons the gate would show and scroll them into view. (The gate normally disables the button,
       // so this path is defensive; it must still never fail silently.)
       const blockers = continueBlockers();
+      if (FrameGate.engineState() === 'failed') blockers.push('The roof tools could not be loaded. What you entered is kept. Press Try again at the top of this page.');      // FRAME ANDINT1
       if (blockers.length) {
         showBlockers(blockers);
         updateSummary();

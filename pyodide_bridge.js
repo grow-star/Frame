@@ -2,8 +2,7 @@
 // browser-side async functions mirroring the old local-server endpoints.
 // Serve over HTTP (not file://); browsers block fetch() of adjacent local files otherwise.
 
-const PYODIDE_INDEX_URL = new URL("./pyodide/", import.meta.url).href;
-const PYODIDE_SCRIPT_URL = `${PYODIDE_INDEX_URL}pyodide.js`;
+// FRAME ANDINT1 (N1): the runtime is served beside the page, in ./pyodide/. There is no other source and no fallback.
 
 const ENGINE_FILES = [
   "core/roof_selection/candidate_display.py",
@@ -68,40 +67,274 @@ const ENGINE_FILES = [
   "appurtenance_review.py",
 ];
 
+// FRAME ANDLOAD1 C — ONE VERSION OF THE ENGINE, OR NONE. The hashes and roof systems below are generated from ENGINE_FILES and the live registry
+// (never typed). The files are hashed inside the runtime before any of them is imported, so a stale, mixed or wrong download stops here, on
+// every page. This list is a check only: the pages still ask the registry itself which roof systems exist.
+// FRAME ANDINT1 (N1/N6): the block also names the release and holds the hash of every runtime file. Nothing in it can hash this file; the pages do that.
+// BEGIN GENERATED ENGINE_IDENTITY (tools/engine_identity.py --write; never edit by hand)
+const ENGINE_IDENTITY = {
+  "release": "109657303195cab8ad602b77d84fde6bbce01bc3462b275b4a8d167843e9c35c",
+  "files": {
+    "core/roof_selection/candidate_display.py": "662a0bdc760137b1bf8668853860e3eb68241f2dd45f1397890deef45c637181",
+    "core/roof_selection/candidate_emitters.py": "6bc351a809d8f7bd36b4e10833568abfcc8c06831253e47077b0295c5c6f5940",
+    "core/roof_selection/candidate_model.py": "164311886708f8c056d2d5074dbb26e2fa62485a0bfde9b8ea449aaaa8e0d8eb",
+    "core/roof_selection/confirmation_builder.py": "0718cacf1edad3c8404a005dd04b23c55c9dfe109576cbe20539315843be018a",
+    "core/geometry/eagleview_geometry_parser.py": "0a560ebec7257bbf5a3ff7bac4dc56d77ee50e6ddd13681968ba8588da4f8a6b",
+    "core/geometry/facet_basis.py": "278419399b3e6479b4991c4979c3b85e0e1f063e4804857f1f0325ddf99b7693",
+    "appurtenance_types.py": "06d9025c44de92af9df27d3aea6a0b3e6f81e705657d274b28025e5f5ab6cbdb",
+    "core/registry/roof_systems.py": "ce9b4c9330531b0db057c0517dc9fe48bb51a9f2f752f7daaec34ce8bbcb0570",
+    "geometry_core.py": "0fed93d30ac98ca28129791626bf1d42a32125fb1436ae58cfeb66e5ca2ec7a9",
+    "roof_systems/wood_shake/wood_shake_geometry.py": "b9f2b29c7c41b7ccf4ee5855f4dcf5910f4b715d798e8108714dd4f86c4fd9ad",
+    "roof_systems/modbit/modbit_geometry.py": "e517e4970e58b026a97f8cf91c96cf56c8221818db9ec85941cc9a7a9a338fb0",
+    "roof_systems/modbit/modbit_scope_expansion.py": "b71f600bf3812d8d061450c4322a2dba4330b6e2c8b71c83b4ab0784f5ab372a",
+    "module1_m2interface.py": "6cc7c8665a776271ae7144cde3aae0cfbf4aaf08c442168c12edba1dd3808152",
+    "core/roof_selection/module1_selected_valley_handoff.py": "eed3acacfc7227ede33f3057d426bfc46bddc09604757e0fe9a33da812dc7750",
+    "module1_service.py": "87d799abc52004bfaac23b593f66c08935f3534c73812ceabc5d03170e9fcaa7",
+    "module2_assembly.py": "764dfb2e25e592843e86d84b115bb4e7a5c0e7a394fb4bbc2685b48a40d1d69a",
+    "roof_systems/wood_shake/module2_scope_expansion.py": "916cea002f254b989ff46ad56cee1c66a86ee37a0bbf1d63dcb755f91140e4c6",
+    "core/contracts/scope_contract.py": "ee00309feb353c80c03b4420b541930e78bb022241464777b1cfb55be0f082f5",
+    "core/contracts/project_config.py": "d002d0d6f9038e6ae3242fb033297d945ef5d2b8aa8ff93c84805388e4500a4a",
+    "core/roof_selection/notch_candidate_emitter.py": "6c572f7761888435aa724ac3620308ff44a7eab01d75786c610b6069ab85829a",
+    "core/geometry/transition_enumerator.py": "2dc420afd3794ea529b878fc781db8243864d03077346cc650f9d72cd38a4ea7",
+    "transition_events.py": "1c80dc4e6c8bf13be64b01c67bbb49596feb1a0100adad243f38bff64f7cee4c",
+    "workbench_diagram_data.py": "e99a5c80b07b55262133a74847c37f9988fd8fb6c9c26a3e4127951a63a1fb13",
+    "core/geometry/workbench_roof_layout.py": "0955b5af6c727414c367a3f46916e3c6954b5725295426dcec336b81d026c782",
+    "workbench_seam.py": "7b2424e2bf59d932dfc7c622bb1dc6c1fe345eff3d127067a06705c3e7db2e4a",
+    "shared_category_registry.py": "09cee6f7d34df11cd4bad778577ce44dc2e5084aacb408c560adf2299a5ba9b7",
+    "roof_systems/wood_shake/wood_shake_categories.py": "820f93e39075767c397cf20704d6756f87374778e5f6fa30b4ea1cd373bcaf31",
+    "roof_systems/wood_shake/wood_shake_content.py": "c9ac2e112efed33002175e1d4dd34809e09488b3fb6169cae8895fcfd101cc87",
+    "roof_systems/modbit/modbit_categories.py": "5adcd0bfcfbafeb1de12862425ca4150d815c5304303925b0218dceadddd8633",
+    "roof_systems/modbit/modbit_content.py": "69f900b08df0670a2b49436a14e4461471269160c20658330e1da402ccd40586",
+    "core/registry/package_content.py": "9ed36360fa52bef3da259b5e5b551ed50d6d4ce50854cf54529f21495430d045",
+    "installed_packages.py": "6e54ab3bb22be368f05f24ab452ad09823224f6364db288b394612917f2c543e",
+    "module3_keying.py": "7838f5d538f96f4a6e37cc1f53203421a0b1489834db7781d2a166565afda332",
+    "operation_dimension.py": "3c67b7a7d8c60e969ad6341496d9534c191731a52abeb78665eb54cbf8bb944c",
+    "module3_comparison_oracle.py": "f776deba06f32a9110a9a80df5bc7ee57bedf1dfaa9d4322d8cb8fda0204f9df",
+    "comparison_caller.py": "3168012507b97bfd803239fc6c08f77f2db16eb8e046a0e5779831cdbec6458d",
+    "core/carrier/carrier_parser.py": "58097cf51c6b14e1b3f3991787b6a24c64b5e268540513994b711cb96e8b5b42",
+    "pipe_jack_size_verification.py": "48ca79ba8ca5a0973027f20ed00d0dda4112fe84442e651bffc94c738a1f389a",
+    "manual_carrier_entry.py": "5ef0da92971c3dabddb389ca6a20936ba1693326f74e722374bedaa812b4e54f",
+    "core/contracts/workflow_contract.py": "b7724414a6ce47a331ae943a1584956d898eaa9044b4dc838270b1817e7f0628",
+    "workflow_nodes.py": "934dd6407a180ce71b5064bd7e44423930ca0f6c5447447a40454c3906d9098e",
+    "scope_argument_builder.py": "627ba24ebdfd886ca02fec96f4d3df20069cc90876110b6c2d3974b155f9d9d6",
+    "core/comparison/argument_caller.py": "28973ea7bb2f6aaa7984615a7b6a9b5f2d36fd894e8fd568d233d0c30b653371",
+    "repair_logic_library.py": "7b1af0dfb236e62928de57e6bd4528bdf1b339feb06519133404db6286948a9b",
+    "module3_render_engine.py": "fd6e7c7881e805c5b995da84953a7cab44ad0a11e68b4880ce049c28d78eede9",
+    "module3_report_renderer.py": "f16950ae85ccfcf3d6b15ea9f06516b8e8ed38de73663dc60080cd82b73673c8",
+    "core/reporting/module3_language_guard.py": "a0acba6c43652811ebde0a88fb13c052119924700cc9526e390f9d335fb4b71d",
+    "module3_caller.py": "eefeb9a62dc92ecc77e6665129b98999a6ca294da6663c694cf24d84ac253f5b",
+    "category_display_names.py": "9ac66e3449a323e1f48da9de1a41247c41f75e86e598c963f17aa8ff671a8e3c",
+    "category_surfaces.py": "18264247d92c073c5f3a7f880b023711874e930b1d69072813ee47ee1a57a842",
+    "core/reporting/report_diagram_svg.py": "1b2a985bd6d67f68080eeeab105d60a6a2618afa1e479a1f7ba15f380282f271",
+    "carrier_layer_a.py": "dee178017f7fbfbbd2532d532e5ff8a4068fb46431b67c22d8eaa28532f55100",
+    "appurtenance_review.py": "b53b00790e37606a9fb5fdfe79068fdde2a089dfee3af8fd6f48a50d244abe07",
+  },
+  "runtime": {
+    "contourpy-1.3.1-cp313-cp313-pyodide_2025_0_wasm32.whl": "0ae34ad80db2785ed3287fbc2b12a13a28421468323a14199fc4b79276193ba2",
+    "cycler-0.12.1-py3-none-any.whl": "60140c464c2871fe5f5fd1a5af60e6fa62afb6a45f21e461400ec9e233cb0067",
+    "fonttools-4.56.0-py3-none-any.whl": "83b9708f6441f6a0f2af6335bb8e069770e541e7b01854807ca550f26fe727ed",
+    "kiwisolver-1.4.8-cp313-cp313-pyodide_2025_0_wasm32.whl": "1fa28ace818eca90ba628f4644f4481b161112519b166436822d0089b1c73b04",
+    "matplotlib-3.8.4-cp313-cp313-pyodide_2025_0_wasm32.whl": "73997b57b08e1f642f262fa20e426794abd8c0a156780b80bea21207e858d10a",
+    "numpy-2.2.5-cp313-cp313-pyodide_2025_0_wasm32.whl": "467a88e8c79f9e10c8e7052bcc32dd12d44d51098beb3b8f970e1cfc965c6757",
+    "package.json": "ed720d273e2e76e65a16fb04275eb11791a0dc44c45eb9f1f4fd2a26a9ebff73",
+    "packaging-24.2-py3-none-any.whl": "c0d9d97a17f70142e435a5c0ccbdb57f209823e325b0ce4893ceca8c36afe2b2",
+    "pillow-11.2.1-cp313-cp313-pyodide_2025_0_wasm32.whl": "426001442cb5ae22937e2eb7844c0a004c2e17daa8115de860e33d281da96a62",
+    "pyodide-lock.json": "6c6ba6e257a75193fc935a456963b0bfd3f9f4e307c52378b030e25b0b968227",
+    "pyodide.asm.js": "da195d86c80caece821124dcd4f049e6465a7a73797f1b2b4147283e445d02a2",
+    "pyodide.asm.wasm": "4ee3dc1deab639b454fdc6683651b4cf6c86fc587072e4f7b6c8eaed777d9db6",
+    "pyodide.js": "564b1acbfeb07eda9ba849ee0a0ed1eb8587aab62d9f18082ed905ed36432384",
+    "pyodide.js.map": "390643af5a4d17df06164b1dfba52bcdbfca2a3587211904e95cb2e7976d185e",
+    "pyodide.mjs": "e056e624b55134dd4723130594c4cb0f6cb7ed8d331a5653929a00fe0784469c",
+    "pyodide.mjs.map": "41ea350a0abf69bd7481a61fb532637b95b7f27d88a2d9aeef9328f0858134c4",
+    "pyparsing-3.2.1-py3-none-any.whl": "49fe027c3f845d2565591edd3e25ea951a6e785e37a2486c1fd3896a45e37b79",
+    "python_dateutil-2.9.0.post0-py2.py3-none-any.whl": "9792745fdfff19fe681a2d2ccd1b72de71650d4b09151567ff85fb266ca86291",
+    "python_stdlib.zip": "1cc90fccf52e5145bd1bd3ef3540f5e1dd8bf17c5fc66c3e037802ef06ea62af",
+    "pytz-2025.2-py2.py3-none-any.whl": "4a449e011aa4eacfa58b6c06cd4db6581cf86f62d4caa320b8c30e54f4a1accb",
+    "six-1.17.0-py2.py3-none-any.whl": "f213e36bbaae4640f256c86a6626e9122ce2b02b8b02e88a82053d0e4c50c02a",
+  },
+  "roof_systems": [
+    {"system_id": "modbit", "label": "Modified bitumen field", "profile": {"settings": {"application": {"nullable": true, "choices": ["TORCH", "COLD_ADHESIVE", "HOT_MOPPED", "SELF_ADHERING"]}}, "presets": {}}},
+    {"system_id": "wood_shake", "label": "Wood shake field", "profile": {"settings": {"exposure_in": {"nullable": false, "choices": null}, "length_in": {"nullable": false, "choices": null}, "thickness": {"nullable": false, "choices": null}, "width_in": {"nullable": false, "choices": null}}, "presets": {"standard_24in_heavy": {"label": "Standard preset (not field-measured): 7 in width, 10 in exposure, 24 in length, 3/4 heavy", "settings": {"exposure_in": 10.0, "length_in": 24.0, "thickness": "3/4", "width_in": 7.0}}}}},
+  ],
+};
+// END GENERATED ENGINE_IDENTITY
+
+function identityError(asset, message) {
+  const error = new Error(message + " Nothing was calculated.");
+  error.engineLoad = true; error.step = 3; error.stepLabel = "engine files"; error.asset = asset || "";
+  return error;
+}
+
+async function checkEngineFiles(pyodide) {
+  const listed = Object.keys(ENGINE_IDENTITY.files);
+  let wrong = ENGINE_FILES.filter((name) => !listed.includes(name)).concat(listed.filter((name) => !ENGINE_FILES.includes(name)));
+  if (!wrong.length) {
+    pyodide.globals.set("_frame_identity_json", JSON.stringify(ENGINE_IDENTITY.files));
+    try {
+      wrong = JSON.parse(await pyodide.runPythonAsync(`
+def _frame_wrong_files(expected_json):
+    import hashlib, json
+    wrong = []
+    for path, want in json.loads(expected_json).items():
+        with open(path.split("/")[-1], "rb") as f:
+            if hashlib.sha256(f.read()).hexdigest() != want:
+                wrong.append(path)
+    return json.dumps(wrong)
+_frame_wrong_files(_frame_identity_json)
+`));
+    } finally { pyodide.globals.delete("_frame_identity_json"); }
+  }
+  const first = wrong.length ? wrong[0].split("/").pop() : "";
+  if (wrong.length) throw identityError(first, `The engine files do not match this version of the app (${first}${wrong.length > 1 ? " and " + (wrong.length - 1) + " more" : ""}).`);
+}
+
 let pyodideInstance = null;
 let readyPromise = null;
 
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    if (globalThis.loadPyodide) { resolve(); return; }
-    const script = document.createElement("script");
-    script.src = src; script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Failed to load ${src}`));
-    document.head.appendChild(script);
-  });
+// FRAME ANDINT1 (N1/N6) — THE CALLER SAYS WHICH RELEASE IT BELONGS TO, OR NOTHING RUNS. A page or worker left from another version loads this file
+// by the same address, so an address proves nothing. Every load and every call is refused until the caller has named this very release.
+export const RELEASE = ENGINE_IDENTITY.release;
+let openedBase = null;                        // the address of the page's folder; the engine and runtime files are read from there and nowhere else
+export function openRelease(caller) {
+  if (!caller || caller.release !== RELEASE) {
+    throw identityError("pyodide_bridge.js", "This page and the calculation engine are from different versions of the app. Reload this page.");
+  }
+  openedBase = new URL("./", caller.base).href;
+}
+const atBase = (path) => new URL(path, openedBase).href;
+function identityGap() {
+  return openedBase ? null : identityError("pyodide_bridge.js", "This page is from another version of the app. Reload this page.");
 }
 
-async function fetchText(path) {
-  const response = await fetch(new URL(path, import.meta.url).href, { cache: "no-store" });
+// FRAME ANDLOAD1 A — A FAILED LOAD SAYS WHERE, AND CAN BE TRIED AGAIN. The load has four steps. Every failure is an Error carrying .engineLoad,
+// .step and .asset. ready() keeps its promise, failed or not, exactly as before, so no page starts a second load by accident; only
+// retryEngine() starts over, with a new runtime and every engine file requested again. Nothing from an abandoned attempt is used.
+const PYODIDE_VERSION = "0.28.0";
+const LOAD_STEPS = ["the runtime", "calculation packages", "engine files", "starting the engine"];
+const FILES_AT_ONCE = 6;
+let loadAttempt = null;                       // the attempt in progress or finished last: { stop }
+let loadProgress = { state: "idle", step: 0, steps: LOAD_STEPS.length, label: "", done: 0, total: 0, startedAt: 0, changedAt: 0, stepMs: {} };
+const progressListeners = new Set();
+
+function tellProgress(change) {
+  loadProgress = Object.assign({}, loadProgress, change, { changedAt: Date.now() });
+  for (const listener of progressListeners) { try { listener(loadProgress); } catch (_e) {} }
+}
+
+// listener({state: idle|loading|ready|failed, step, steps, label, done, total, startedAt, changedAt, stepMs}) -> a function that stops it
+export function onEngineProgress(listener) {
+  progressListeners.add(listener);
+  listener(loadProgress);
+  return () => progressListeners.delete(listener);
+}
+
+async function sha256Hex(bytes) {
+  if (!(globalThis.crypto && crypto.subtle)) throw identityError("", "This address is not a secure (https) address, so the app files cannot be checked.");
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// The bytes of one runtime file, only if they are this release's. An old copy in the browser's cache is replaced once; then it is a failure.
+async function runtimeBytes(name, attempt) {
+  const want = ENGINE_IDENTITY.runtime[name];
+  if (!want) throw loadError(1, name, `The runtime asked for ${name}, which this version does not include`);
+  for (const cache of attempt.fresh ? ["reload"] : ["default", "reload"]) {
+    let bytes;
+    try {
+      const response = await attempt.fetch(atBase("pyodide/" + name), { cache, signal: attempt.signal });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      bytes = await response.arrayBuffer();
+    } catch (error) { throw loadError(loadProgress.step || 1, name, `The runtime file ${name} did not arrive (${(error && error.message) || error})`); }
+    if (await sha256Hex(bytes) === want) return bytes;
+  }
+  const error = identityError(name, `The runtime file ${name} does not match this version of the app.`);
+  error.step = loadProgress.step || 1; error.stepLabel = LOAD_STEPS[error.step - 1];
+  throw error;
+}
+
+// While a load runs, whatever the runtime itself asks for goes through runtimeBytes. The runtime only logs a file that did not arrive, or waits for it
+// for ever, so the attempt is failed here, at once and by name.
+function guardFetch(attempt) {
+  const plain = attempt.fetch, folder = atBase("pyodide/");
+  const guarded = (input, init) => {
+    const address = new URL(typeof input === "string" || input instanceof URL ? input : input.url, openedBase).href;
+    if (!address.startsWith(folder)) return plain(input, init);
+    const name = address.slice(folder.length).split(/[?#]/)[0];
+    const answer = runtimeBytes(name, attempt).then((bytes) => new Response(bytes, { status: 200,
+      headers: { "Content-Type": name.endsWith(".wasm") ? "application/wasm" : name.endsWith(".json") ? "application/json" : "application/octet-stream" } }));
+    return new Promise((resolve) => { answer.then(resolve, attempt.fail); });                // a failed attempt simply goes quiet; it is already over
+  };
+  globalThis.fetch = guarded;
+  return () => { if (globalThis.fetch === guarded) globalThis.fetch = plain; };
+}
+
+function loadError(step, asset, message) {
+  const error = new Error(message);
+  error.engineLoad = true; error.step = step; error.stepLabel = LOAD_STEPS[step - 1]; error.asset = asset || "";
+  return error;
+}
+
+// The runtime's own two scripts, run from bytes already checked. A page adds a script tag; page 2's worker has no document and uses importScripts.
+async function runRuntimeScript(name, globalName, attempt) {
+  if (typeof globalThis[globalName] === "function") return;                                 // from an earlier attempt of this same page, checked then
+  const bytes = await runtimeBytes(name, attempt);
+  if (attempt.signal.aborted) throw loadError(1, "", "This load was replaced by a newer one");
+  const address = URL.createObjectURL(new Blob([bytes], { type: "text/javascript" }));
+  try {
+    if (typeof document === "undefined") importScripts(address);
+    else await new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = address;
+      script.onload = resolve;
+      script.onerror = () => reject(loadError(1, name, `The runtime file ${name} could not be started`));
+      document.head.appendChild(script);
+    });
+  } finally { URL.revokeObjectURL(address); }
+  if (typeof globalThis[globalName] !== "function") throw loadError(1, name, `The runtime file ${name} could not be started`);
+}
+
+async function fetchText(path, signal) {
+  const response = await fetch(atBase(path), { cache: "no-store", signal });
   if (!response.ok) throw new Error(`Failed to fetch ${path}: HTTP ${response.status}`);
   return response.text();
 }
 
-async function loadEngineFiles(pyodide) {
-  const progress = globalThis.document?.getElementById?.('loadStage');
-  const n = ENGINE_FILES.length;
-  for (let i = 0; i < n; i += 6) {
-    const batch = ENGINE_FILES.slice(i, i + 6);
-    const sources = await Promise.all(batch.map(fetchText));
-    batch.forEach((file, j) => pyodide.FS.writeFile(file.split('/').pop(), sources[j]));
-    if (progress) progress.textContent = i + batch.length < n
-      ? 'Loading roof engine files · ' + (i + batch.length) + ' of ' + n
-      : 'Starting roof calculations…';
+// Every file is in hand before the first one is written, so a broken download never leaves part of an engine behind.
+async function loadEngineFiles(pyodide, signal, onFile = () => {}) {
+  const texts = new Map();
+  const waiting = ENGINE_FILES.slice();
+  async function take() {
+    while (waiting.length) {
+      const filename = waiting.shift();
+      try { texts.set(filename, await fetchText(filename, signal)); }
+      catch (error) {
+        waiting.length = 0;
+        const name = filename.split('/').pop();
+        throw loadError(3, name, `The engine file ${name} did not arrive (${String(error.message).split(filename).join(name)})`);
+      }
+      onFile(texts.size);
+    }
   }
+  await Promise.all(Array.from({ length: FILES_AT_ONCE }, take));
+  for (const filename of ENGINE_FILES) pyodide.FS.writeFile(filename.split('/').pop(), texts.get(filename));
+}
+
+// loadPackage only logs a package that did not arrive, so the packages are imported here, where the missing one can be named.
+async function loadCalculationPackages(pyodide, moved) {
+  await pyodide.loadPackage(["numpy", "matplotlib"], { messageCallback: moved });
+  const missing = await pyodide.runPythonAsync(`
+def _frame_missing_package():
+    try:
+        import numpy, matplotlib.path
+    except ImportError as e:
+        return e.name or str(e)
+    return ""
+_frame_missing_package()
+`);
+  if (missing) throw loadError(2, missing, `The calculation package ${missing} did not arrive`);
 }
 
 async function initializePythonHelpers(pyodide) {
+  await checkEngineFiles(pyodide);          // FRAME ANDLOAD1 C: before the first engine import
   await pyodide.runPythonAsync(`
 import json
 from dataclasses import asdict, is_dataclass
@@ -173,27 +406,80 @@ def _wb_scope_summary(scope_result):
     }
     return plain
 `);
+  checkRoofSystems(JSON.parse(await pyodide.runPythonAsync(INSTALLED_SYSTEMS_PYTHON)));      // FRAME ANDINT1 (N6): on every page, before the first call
 }
 
-async function boot() {
-  await loadScript(PYODIDE_SCRIPT_URL);
-  const pyodide = await globalThis.loadPyodide({ indexURL: PYODIDE_INDEX_URL });
-  try {
-    await pyodide.loadPackage(["numpy", "matplotlib"]);
-    pyodide.runPython("import numpy\nfrom matplotlib.path import Path as _framePath\ndel _framePath");
-  } catch (err) {
-    console.error("FRAME preview 2.577 runtime failed", err);
-    throw new Error("Preview 2.577 could not start NumPy or Matplotlib. Verify the entire pyodide folder is served beside index.html, including the .whl files. No phone installation is needed.");
+async function boot(attempt) {
+  const signal = attempt.signal;
+  const startedAt = Date.now();
+  let stepStarted = startedAt;
+  let step = 0;
+  const report = (change) => { if (!signal.aborted) tellProgress(change); };
+  function enter(next) {
+    if (signal.aborted) throw loadError(step || 1, "", "This load was replaced by a newer one");
+    const now = Date.now();
+    const stepMs = step ? Object.assign({}, loadProgress.stepMs, { [LOAD_STEPS[step - 1]]: now - stepStarted }) : {};
+    step = next; stepStarted = now;
+    report({ state: "loading", step, label: LOAD_STEPS[step - 1], done: 0, total: 0, startedAt, stepMs });
   }
-  await loadEngineFiles(pyodide);
-  await initializePythonHelpers(pyodide);
-  pyodideInstance = pyodide;
-  return pyodide;
+  try {
+    enter(1);
+    await runRuntimeScript("pyodide.js", "loadPyodide", attempt);
+    await runRuntimeScript("pyodide.asm.js", "_createPyodideModule", attempt);
+    if (signal.aborted) throw loadError(1, "", "This load was replaced by a newer one");
+    const pyodide = await globalThis.loadPyodide({ indexURL: atBase("pyodide/") });
+    if (pyodide.version !== PYODIDE_VERSION) throw loadError(1, "pyodide", `The runtime is version ${pyodide.version}, and this app needs ${PYODIDE_VERSION}`);
+    enter(2);
+    await loadCalculationPackages(pyodide, () => report({}));
+    enter(3);
+    report({ total: ENGINE_FILES.length });
+    await loadEngineFiles(pyodide, signal, (done) => report({ done }));
+    enter(4);
+    await initializePythonHelpers(pyodide);
+    if (signal.aborted) throw loadError(4, "", "This load was replaced by a newer one");
+    pyodideInstance = pyodide;
+    report({ state: "ready", stepMs: Object.assign({}, loadProgress.stepMs, { [LOAD_STEPS[3]]: Date.now() - stepStarted }) });
+    return pyodide;
+  } catch (error) {
+    report({ state: "failed" });
+    throw error && error.engineLoad ? error : loadError(step, step === 1 ? "pyodide" : "", (error && error.message) || String(error));
+  }
 }
+
+let loadsStarted = 0;
+function startLoad() {
+  if (loadAttempt) loadAttempt.stop();
+  const control = new AbortController();
+  const attempt = { signal: control.signal, fresh: loadsStarted > 0, fetch: plainFetch, fail: () => {}, stop: () => control.abort() };
+  loadsStarted += 1;
+  loadAttempt = attempt;
+  // A request that never answers cannot hold the page: whoever waits on a replaced load is told so at once. Nor can a runtime that has gone quiet
+  // because one of its files failed.
+  const cut = new Promise((_resolve, reject) => {
+    attempt.fail = (error) => { if (!control.signal.aborted) { if (loadAttempt === attempt && !pyodideInstance) tellProgress({ state: "failed" }); reject(error); control.abort(); } };
+    control.signal.addEventListener("abort", () => {
+      const error = loadError(1, "", "This load was replaced by a newer one");
+      error.replaced = true;
+      reject(error);
+    });
+  });
+  const release = guardFetch(attempt);
+  readyPromise = Promise.race([boot(attempt), cut]);
+  readyPromise.then(release, release);
+  return readyPromise;
+}
+const plainFetch = globalThis.fetch.bind(globalThis);
 
 export function ready() {
-  if (!readyPromise) readyPromise = boot();
+  const gap = identityGap();                                                                // FRAME ANDINT1 (N1): never for an unnamed caller
+  if (gap) return Promise.reject(gap);
+  if (!readyPromise) startLoad();
   return readyPromise;
+}
+
+// Start over after a failed or stuck load. An engine that works is never replaced.
+export function retryEngine() {
+  return pyodideInstance || !openedBase ? ready() : startLoad();
 }
 
 // FRAME ARC-06a r1: a Python exception raised inside REAL Pyodide reaches JavaScript as a PythonError whose message is
@@ -225,7 +511,16 @@ function pythonErrorForPage(err) {
   return out;
 }
 
-async function runJson(pythonSource, globals = {}) {
+// FRAME ANDLOAD1 B — ONE CALL AT A TIME. Inputs reach Python under shared names (xml_text, …) and the call itself starts a moment later, so two
+// calls made together both read the LAST one's input: a roof could be answered with another roof's layout. Calls now wait their turn.
+let callLine = Promise.resolve();
+function runJson(pythonSource, globals = {}) {
+  const answer = callLine.then(() => runJsonNow(pythonSource, globals));
+  callLine = answer.catch(() => {});
+  return answer;
+}
+
+async function runJsonNow(pythonSource, globals) {
   const pyodide = await ready();
   for (const [name, value] of Object.entries(globals)) pyodide.globals.set(name, value);
   try {
@@ -616,7 +911,9 @@ json.dumps(mixed_operation_categories(rows))
 // JavaScript ever names a covering. Asks roof_systems.registered() after importing the engine path page 2
 // computes through (workbench_seam), so exactly the packages that path registers are listed. Each row takes
 // its package's own display label for its field covering where it declares one, else the bare id.
-// -> [{system_id, label}], sorted by system_id. With one package installed: exactly one row.
+// -> [{system_id, label, operations}], sorted by system_id. With one package installed: exactly one row.
+// FRAME ANDINT1 (N8 / REQ1): operations = the registry's own answer for each kind of work, {name: 'IMPLEMENTED' | 'NOT_DECLARED'}. A field repair
+// (field_repair_layers) and a repair across a pitch break (localized_transition_repair_scope) are separate rows of it.
 export async function registeredRoofSystems() {
   return runJson(`
 import json
@@ -631,9 +928,42 @@ for _sid in sorted(_RS.registered()):
         _label = _labels.get(_R.field_category_id(_sid)) or _sid
     except Exception:
         _label = _sid
-    _rows.append({"system_id": _sid, "label": str(_label)})
+    _rows.append({"system_id": _sid, "label": str(_label), "operations": _RS.capabilities(_sid)["operations"]})
 json.dumps(_rows)
 `, {});
+}
+
+// FRAME ANDINT1 (N8): may a localized repair START across this pitch break? The engine's own rule (transition_events.localized_transition_geometry, the
+// one that later holds or bills it) is asked before any form opens, and each side says separately whether its covering declares that work.
+// -> {ok, code, reason, surfaces: [{face_id, system_id, declared}]}
+export async function localizedRepairStart(xmlText, uiSelection, edgeId) {
+  return runJson(`
+import json
+from eagleview_geometry_parser import parse_eagleview_geometry as _parse
+from workbench_diagram_data import _confirmed_selection_from_ui as _confirmed
+from transition_events import (localized_transition_geometry as _start, confirmed_transitions as _breaks, LOCAL_TRANSITION_OPERATION as _OP,
+                               _facet_system)
+from module2_assembly import _high_slope_faces, LOCAL_TRANSITION_HIGH as _HIGH
+import roof_systems as _RS
+_sel = json.loads(ui_selection_json)
+_geom = _parse(xml_text)
+_cs = _confirmed(_geom, _sel)
+for _k in ("excluded_facets", "high_slope_facets"):
+    if _sel.get(_k):
+        _cs = {**dict(_cs), _k: list(_sel[_k])}
+_t = next((c for c in _breaks(_geom) if str(c.edge_id) == edge_id), None)
+_sides = []
+for _f in ((str(_t.face_a_id), str(_t.face_b_id)) if _t is not None else ()):
+    _s = _facet_system(_f, _cs)
+    _sides.append({"face_id": _f, "system_id": _s, "declared": bool(_s) and _RS.declares_operation(_s, _OP)})
+_g = _start(_geom, _cs, edge_id)
+_code, _why = _g["hold"], _g["problem"]
+if _code is None:
+    _high = sorted({str(f) for f in _high_slope_faces(_cs)} & {_g["lower_face_id"], _g["upper_face_id"]})
+    if _high:
+        _code, _why = _HIGH, f"{', '.join(_high)} is marked 2-story, and the settled rule does not cover that"
+json.dumps({"ok": _code is None, "code": _code, "reason": _why, "surfaces": _sides})
+`, { xml_text: xmlText, ui_selection_json: JSON.stringify(uiSelection || {}), edge_id: String(edgeId) });
 }
 
 // FRAME ARC-03a: what page 1 may ask about each INSTALLED roof system — the same registry rows page 2 lists, plus
@@ -641,7 +971,9 @@ json.dumps(_rows)
 // presets). No JavaScript catalog: a package added later appears here by registering.
 // -> [{system_id, label, profile: {settings: {name: {nullable, choices}}, presets: {id: {label, settings}}} | null}]
 export async function materialProfileCatalog() {
-  return runJson(`
+  return runJson(INSTALLED_SYSTEMS_PYTHON, {}).then(checkRoofSystems);
+}
+const INSTALLED_SYSTEMS_PYTHON = `
 import json
 import workbench_seam  # noqa: F401 — page 2's engine path
 import module1_service  # noqa: F401 — registers every installed roof-system package (its registration site)
@@ -657,7 +989,12 @@ for _sid in sorted(_RS.registered()):
         _label = _sid
     _rows.append({"system_id": _sid, "label": str(_label), "profile": _RS.profile_declaration(_sid)})
 json.dumps(_rows)
-`, {});
+`;
+
+// FRAME ANDLOAD1 C: the registry's own answer must be the one this version was built with.
+function checkRoofSystems(rows) {
+  if (JSON.stringify(rows) !== JSON.stringify(ENGINE_IDENTITY.roof_systems)) throw identityError("", "The installed roof systems do not match this version of the app.");
+  return rows;
 }
 
 // FRAME ARC-06a (B3): the ids and labels page 2 / page 3 show, from THE category authority (shared_category_registry +

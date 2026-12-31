@@ -2811,13 +2811,15 @@ export function clearClaimSession(storage) {
 let newClaimStarted = false;
 // inUse: is there anything to lose? close(): the page stops itself, so nothing on it can write after the claim is cleared.
 // -> 'cancelled' (nothing changed) | 'started' (cleared; page 1 opens in place of this page) | 'failed' (said on screen)
-export function startNewClaim(win, { inUse = true, close = null } = {}) {
+// FRAME ANDINT2 (F3): `toKeep` = how the open claim can be kept, where Save claim on the report page is not the way.
+export const KEEP_ON_REPORT_PAGE = 'To keep it, press Cancel and use Save claim on the report page. A claim can be saved there once its scope is confirmed. A '
+  + 'claim file keeps photo names and captions, not the images.';
+export function startNewClaim(win, { inUse = true, close = null, toKeep = KEEP_ON_REPORT_PAGE } = {}) {
   if (newClaimStarted) return 'started';                   // a second press while page 1 is opening
   if (inUse && !win.confirm('Start a new claim?\n\n'
       + 'This clears the claim open in this browser tab, with its scope, carrier lines, photos and report. The tool cannot tell whether '
       + 'you have saved it.\n\n'
-      + 'To keep it, press Cancel and use Save claim on the report page. A claim can be saved there once its scope is confirmed. A '
-      + 'claim file keeps photo names and captions, not the images.\n\n'
+      + toKeep + '\n\n'
       + 'Saved claim files, your logo and your settings are not cleared.')) return 'cancelled';
   newClaimStarted = true;
   try {
